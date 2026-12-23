@@ -24,43 +24,11 @@ enum BotPhase1Checks {
     }
 
     private static func run() throws {
-        try checkExecutionTarget()
         checkToolPolicy()
         try checkProfile()
         print("Phase 1 Bot model checks passed.")
     }
 
-    // MARK: - Execution target
-
-    private static func checkExecutionTarget() throws {
-        let local = BotExecutionTarget.localIOS
-        assert(local.isLocal, "localIOS must report isLocal")
-        let decodedLocal = try roundTrip(local)
-        assert(decodedLocal == local, "localIOS JSON round-trip")
-
-        let remote = BotExecutionTarget.remoteHost(hostId: "win-1", agentKind: "claude-code")
-        assert(!remote.isLocal, "remoteHost must not report isLocal")
-        let decodedRemote = try roundTrip(remote)
-        assert(decodedRemote == remote, "remoteHost JSON round-trip")
-        if case .remoteHost(let hostId, let agentKind) = decodedRemote {
-            assert(hostId == "win-1", "remoteHost hostId survives JSON")
-            assert(agentKind == "claude-code", "remoteHost agentKind survives JSON")
-        } else {
-            assertionFailure("remoteHost decoded as the wrong case")
-        }
-
-        let encoded = try JSONEncoder().encode(remote)
-        let json = String(decoding: encoded, as: UTF8.self)
-        assert(json.contains("\"remoteHost\""), "remoteHost kind is written to JSON")
-        assert(json.contains("\"hostId\""), "remoteHost hostId key is written to JSON")
-        assert(json.contains("\"agentKind\""), "remoteHost agentKind key is written to JSON")
-
-        let unknown = Data(#"{"kind":"quantum-host","hostId":"x","agentKind":"y"}"#.utf8)
-        let fallback = try JSONDecoder().decode(BotExecutionTarget.self, from: unknown)
-        assert(fallback == .localIOS, "unknown execution kind falls back to localIOS")
-    }
-
-    // MARK: - Tool policy
 
     private static func checkToolPolicy() {
         let defaults = BotToolPolicy.default
@@ -106,8 +74,7 @@ enum BotPhase1Checks {
             isMain: false,
             isPrivate: true,
             pinnedAt: pinned,
-            executionTarget: .remoteHost(hostId: "win-1", agentKind: "claude-code"),
-            modelGroupId: "group-1",
+            avatarShape: .flower,
             modelIdOverride: "model-override",
             thinkingLevelOverrideRaw: "high",
             toolPolicy: BotToolPolicy(
@@ -128,8 +95,7 @@ enum BotPhase1Checks {
         assert(decoded.id == "bot-phase1-check", "profile id survives JSON")
         assert(decoded.createdAt == created, "createdAt survives JSON")
         assert(decoded.updatedAt == updated, "updatedAt survives JSON")
-        assert(decoded.executionTarget == profile.executionTarget,
-               "execution target survives BotProfile JSON")
+        assert(decoded.avatarShape == .flower, "avatar shape survives BotProfile JSON")
         assert(decoded.toolPolicy == profile.toolPolicy,
                "tool policy survives BotProfile JSON")
 

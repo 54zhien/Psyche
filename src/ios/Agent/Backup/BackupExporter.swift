@@ -945,7 +945,7 @@ actor BackupExporter {
                 name: def.name,
                 subAgentDescription: def.description,
                 instructions: def.instructions,
-                modelGroupId: def.modelGroupId,
+                modelEntryId: def.modelEntryId,
                 thinkingLevelOverride: def.thinkingLevelOverride?.rawValue,
                 sortOrder: def.sortOrder,
                 updatedAt: def.updatedAt

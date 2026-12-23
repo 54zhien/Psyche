@@ -172,38 +172,8 @@ extension AIChatViewModel {
         // Set extended cache TTL globally for Anthropic request patching
         RequestBodyPatcher.setExtendedCacheTTL(self.enhancedCacheEnabled)
 
-        // [T-gemini-signature-restore] Signatures are applied inside
-        // `makeAgentProvider`, so every provider this loop builds (initial,
-        // group fallback, mid-stream failover, model switch during a retry
-        // countdown) gets them — not just this first one. The map is NOT
-        // cleared here: it is the session's record and later providers need it.
 
-        var activeGroupId: String?  // non-nil when using a group (enables fallback)
         var activeEntryId: String? = entry.id
-
-        // Check if this entry came from a group binding
-        if let sid = sessionId,
-           let binding = ProviderConfigStore.shared.binding(for: sid),
-           case .group(let gid, _) = binding.primarySource {
-            activeGroupId = gid
-        }
-
-        // When resolved via cachedSessionModelId (no binding at all — e.g. an
-        // iCloud-synced session whose binding row didn't sync), the entry may
-        // still belong to the default group. Enable fallback by discovering
-        // the group. Deliberately NOT applied when a .directEntry binding
-        // exists: that is an explicit user pin, and enabling group fallback
-        // would both switch models behind the user's back and overwrite the
-        // pin with a group binding on fallback success.
-        if activeGroupId == nil,
-           sessionId.flatMap({ ProviderConfigStore.shared.binding(for: $0) }) == nil {
-            let store = ProviderConfigStore.shared
-            if let gid = store.defaultPrimaryGroupId,
-               let group = store.group(for: gid),
-               group.memberEntryIds.contains(entry.id) {
-                activeGroupId = gid
-            }
-        }
         // [T-user-ask] Decide user_ask exposure once for the run (tool list
         // and system prompt read the same answer).
         let userAskDecision = computeUserAskExposure()
@@ -505,12 +475,6 @@ extension AIChatViewModel {
                     let promptModel = ProviderConfigStore.shared.entry(for: activeEntryId ?? "")?.model ?? activeModel
                     provider = await makeAgentProvider(for: newEntry)
                     activeEntryId = newEntry.id
-                    activeGroupId = nil
-                    if let sid = sessionId,
-                       let binding = ProviderConfigStore.shared.binding(for: sid),
-                       case .group(let gid, _) = binding.primarySource {
-                        activeGroupId = gid
-                    }
                     activeModel = newEntry.model
                     // Swap only the model-specific fragments. They always sit
                     // right after the base prompt (both the setup code and the
@@ -690,9 +654,6 @@ extension AIChatViewModel {
             // can change mid-loop, e.g. the helper wrap-up path) so the guards
             // below and the calibration pair see the real fixed share.
             contextFixedTokens = ContextSizeMeter.estimateFixedTokens(systemPrompt: userSystemPrompt, tools: tools)
-            // [T-ctx-count-reasoning] Ask the provider that will send this
-            // request whether past reasoning rides along; refreshed every
-            // iteration because a group fallback can swap the provider.
             contextEchoesReasoning = provider.echoesReasoningContent(thinkingLevel: currentThinkingLevel)
             contextProviderMaxOutput = provider.defaultMaxTokens
 
@@ -735,12 +696,12 @@ extension AIChatViewModel {
             // to give: go to the next level now (collapse-first or a summary)
             // instead of re-planning every few requests just under the line.
             if inLoopVerdict == .ok, inLoopCompactAvailable, lastTrimPlanEscalates,
-               !canTryFirstRequest(for: activeModelForOffload) {
+               !canTryFirstRequest() {
                 logger.info("[ctx-trim] the re-plan recovered too little without collapse - escalating to the compaction branch")
                 inLoopVerdict = .needsCompact
             }
             lastTrimPlanEscalates = false
-            if !inLoopCompactAvailable, trimmedOverHard(), !canTryFirstRequest(for: activeModelForOffload) {
+            if !inLoopCompactAvailable, trimmedOverHard(), !canTryFirstRequest() {
                 // Over the hard line by the calibrated size AND the raw
                 // estimate: no ratio can be blamed, nothing is left to try.
                 logger.warning("[ctx-trim] trimmed request still over the hard watermark - stopping (context full)")
@@ -948,8 +909,6 @@ extension AIChatViewModel {
             AgentRequestTrace.shared.step("streamAgentMessage.call", detail: "maxTokens=\(provider.defaultMaxTokens)")
             #endif
             let iterationStreamStart = Date()
-            let prevEntryId = activeEntryId
-            fallbackReasons.removeAll()
             // Phase B: route through effectiveAgentHistory() so compact summary is
             // synthesized at inference time instead of baked into agentHistory.
             var contextHistory = effectiveAgentHistory()
@@ -991,24 +950,6 @@ extension AIChatViewModel {
                     }
                 }
             }
-            // [T-request-imgsize-primary-path] Apply the request-level image
-            // budget HERE, on the primary request.
-            //
-            // It was previously applied only on the empty-response retry and
-            // the two group-fallback paths — every one of which runs AFTER a
-            // request has already failed. The request that actually carries the
-            // conversation was never budgeted, so a session that accumulated
-            // enough screenshots / read_image results went out at full size and
-            // the provider rejected it with request_too_large; the fallback
-            // attempts then budgeted correctly but were pointed at the same
-            // oversized history, so every model in the group failed in turn.
-            // Present since the original port (74661a2eb), which wired up the
-            // three fallback call sites and missed this one. Android's mirror
-            // (ChatViewModel.kt) has always applied it at its single send site.
-            // [T-ctx-measure-outbound] Record our estimate of THIS request so the
-            // provider's count for it can calibrate the meter, and size
-            // `max_tokens` from it. Taken before the image budget, like every
-            // other measurement, so estimate and calibration stay comparable.
             let dispatchInputTokens = recordContextDispatch(history: contextHistory, model: activeModel)
             logger.info("[CtxMeter] dispatch model=\(activeModel.id) estimate=\(self.lastDispatchEstimate) ratio=\(String(format: "%.3f", self.lastDispatchRatio)) predicted=\(dispatchInputTokens) maxTokens=\(self.dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: dispatchInputTokens))")
             contextHistory = applyRequestImageBudget(contextHistory)
@@ -1043,17 +984,14 @@ extension AIChatViewModel {
             if let preset = takePresetToolStream(tools: tools) {
                 stream = preset
             } else {
-                stream = try await streamWithGroupFallback(
+                stream = try await streamWithAutoRetry(
                     provider: provider,
                     messages: contextHistory,
-                    baseSystemPrompt: baseSystemPrompt,
                     systemPrompt: userSystemPrompt,
                     tools: tools,
-                    model: activeModel,
-                    lastContextTokens: dispatchInputTokens,
+                    maxTokens: dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: dispatchInputTokens),
                     chatMessage: messages[msgIdx],
-                    activeGroupId: &activeGroupId,
-                    activeEntryId: &activeEntryId
+                    entryId: activeEntryId
                 )
                 // [T-queued-callback-reminder] Dispatched: these jobs have
                 // now been mentioned once and are not listed again.
@@ -1062,9 +1000,6 @@ extension AIChatViewModel {
                     logger.info("[CallbackReminder] marked \(queuedCallbackReminderIds.count) queued callback(s) reminded")
                 }
             }
-            // [T-agent-model-identity] activeEntryId is now the entry this
-            // turn is served on (group fallback inside the call above may
-            // have moved it) — record it before any event is consumed.
             noteEffectiveEntry(activeEntryId)
             // [StreamDiag] (#181) The stream object now exists. Note this is
             // "request accepted / stream handle obtained", NOT first byte — the
@@ -1073,117 +1008,6 @@ extension AIChatViewModel {
             // line but no event #1, the connection produced no first byte; if
             // event #1 appeared and it stalled later, the stream died mid-flight.
             logger.info("[StreamDiag] req#\(diagReqSeq) STREAM-OPEN elapsed=\(String(format: "%.2f", Date().timeIntervalSince(iterationStreamStart)))s at=\(Self.diagTimestamp(Date()))")
-
-            // Helper: update provider & system prompt when fallback switched entries.
-            // Returns true if a switch occurred.
-            @discardableResult
-            func applyFallbackSwitch() async -> Bool {
-                noteEffectiveEntry(activeEntryId)
-                guard activeEntryId != prevEntryId, let newEntryId = activeEntryId,
-                      let newEntry = ProviderConfigStore.shared.entry(for: newEntryId) else {
-                    return false
-                }
-                logger.info("🔀AGENT_LOOP provider updated after fallback: \(prevEntryId ?? "nil") → \(newEntryId)")
-                provider = await makeAgentProvider(for: newEntry)
-                // [T-provider-live-check] The limits follow the member now in
-                // use. This stayed on the model the run started with, which
-                // may since have been removed with its provider.
-                activeModel = newEntry.model
-                userSystemPrompt = baseSystemPrompt
-                if let capFragment = newEntry.model.capabilityPromptFragment {
-                    userSystemPrompt += "\n\n" + capFragment
-                }
-                if let behaviorFragment = newEntry.model.agentBehaviorPromptFragment {
-                    userSystemPrompt += "\n\n" + behaviorFragment
-                }
-                if let bot = activeBotProfile, !isHelper {
-                    userSystemPrompt = assembleBotSystemPrompt(base: baseSystemPrompt, model: newEntry.model, bot: bot)
-                } else {
-                    // [T-ios-helper-fallback-parent-skills] Same key as the setup
-                    // path: a helper uses its PARENT's skill / MCP enablement.
-                    // Keying on the child id here made a sub-agent that fell back
-                    // lose the parent's skills and MCP servers mid-run.
-                    // [WP-4] Same Bot allowlists as the initial build.
-                    let allowedSkills = policyBotProfile?.toolPolicy.allowedSkillIds.map { Set($0) }
-                    if let sid = helperConfig?.parentSessionId ?? sessionId,
-                       let skillFragment = SkillStore.shared.skillPromptFragment(for: sid, allowedSkillIds: allowedSkills) {
-                        userSystemPrompt += "\n\n" + skillFragment
-                    }
-                    // [T-mcp-integration-ios] Inject Top-20 enabled MCP metadata.
-                    let allowedMCPs = policyBotProfile?.toolPolicy.allowedMCPServerIds.map { Set($0) }
-                    if let sid = helperConfig?.parentSessionId ?? sessionId,
-                       let mcpFragment = MCPStore.shared.systemPromptSnippet(for: sid, allowedServerIds: allowedMCPs) {
-                        userSystemPrompt += "\n\n" + mcpFragment
-                    }
-                    // [T-memory-toggle-gates-injection-and-tools-ios] Mirror
-                    // the gate from the first injection site — fallback to a
-                    // new provider must respect the per-session memoryEnabled
-                    // toggle the same way the initial system prompt did.
-                    // [WP-4] Per-Bot memory: the Bot's own memory dir replaces
-                    // the global one, except for Private Bots which never read
-                    // GLOBAL.md.
-                    if effectiveMemoryEnabled {
-                        if let bot = activeBotProfile {
-                            if let memoryFragment = Self.loadBotMemoryFragment(botId: bot.id, isPrivate: bot.isPrivate) {
-                                userSystemPrompt += "\n\n" + memoryFragment
-                            }
-                            if let dailyFragment = Self.loadRecentDailyMemoryFragment(botId: bot.id) {
-                                userSystemPrompt += "\n\n" + dailyFragment
-                            }
-                        } else {
-                            if let memoryFragment = Self.loadGlobalMemoryFragment() {
-                                userSystemPrompt += "\n\n" + memoryFragment
-                            }
-                            if let dailyFragment = Self.loadRecentDailyMemoryFragment() {
-                                userSystemPrompt += "\n\n" + dailyFragment
-                            }
-                        }
-                    }
-                    userSystemPrompt += memoryStatusFragment
-                }
-                fallbackTrigger += 1
-                if !fallbackReasons.isEmpty {
-                    // Resync the assistant message index by its stable id before
-                    // mutating `messages`. applyFallbackSwitch performs several
-                    // awaits above (makeAgentProvider, fragment loads), during
-                    // which a concurrent path (user delete, reloadMessagesFromDB,
-                    // compactBefore, session switch) may have shrunk the array —
-                    // the captured `msgIdx` then points past the end and the raw
-                    // `messages[msgIdx]` subscript traps with "Index out of range"
-                    // (crash on AsyncRenderer-adjacent path, AIChatViewModel.swift
-                    // 2855). Every other messages[msgIdx] write in this loop already
-                    // resyncs-or-guards; this site was the lone unguarded one
-                    // (T-ios-fallback-switch-msgidx-oob). If the message is gone,
-                    // skip the notice — it's a non-critical UI hint.
-                    if let resynced = messages.firstIndex(where: { $0.id == runMsgId }) {
-                        msgIdx = resynced
-                        let trailLines = fallbackReasons.map { "⚠️ \($0.model) (\($0.instance)): \($0.reason)" }
-                        let instanceLabel = ProviderConfigStore.shared.instance(for: newEntry.providerInstanceId)?.label ?? newEntry.model.provider
-                        let noticeText = trailLines.joined(separator: "\n") + "\n" + AppLocalized("Switched to \(newEntry.model.displayName) (\(instanceLabel))")
-                        let infoBlock = AssistantBlock(kind: .info, content: noticeText)
-                        messages[msgIdx].blocks.insert(infoBlock, at: 0)
-                        // [T-retry-log-sheet] The switch already has an open
-                        // stream on the new model, so it is a success; earlier
-                        // pending rows settle when that reply completes.
-                        if let first = fallbackReasons.first {
-                            RetryLogStore.shared.record(RetryLogEvent(
-                                kind: .modelSwitch,
-                                reason: fallbackReasons.map(\.reason).joined(separator: "; "),
-                                model: "\(first.model) (\(first.instance))",
-                                switchedTo: "\(newEntry.model.displayName) (\(instanceLabel))",
-                                outcome: .succeeded
-                            ), key: retryLogKey)
-                        }
-                        fallbackReasons.removeAll()
-                    } else {
-                        logger.error("🔀AGENT_LOOP applyFallbackSwitch: assistant message id=\(runMsgId) no longer in messages (count=\(self.messages.count)) — skipping fallback notice")
-                        fallbackReasons.removeAll()
-                    }
-                }
-                return true
-            }
-
-            await applyFallbackSwitch()
             scrollToBottomSignal.send()
 
             // Helper: check if a StreamResult is empty (no content produced).
@@ -1228,20 +1052,9 @@ extension AIChatViewModel {
                 return r.assistantText.isEmpty && r.toolEntries.isEmpty
                     && !r.isStreamInterrupted
                     && r.stopReason != .maxTokens
-                    // A refusal (Anthropic safety classifier decline) is deterministic:
-                    // the content is empty but retrying the identical request just gets
-                    // declined again and burns tokens. Don't route it through the
-                    // transient-retry / group-fallback path; let the .refusal branch in
-                    // the stop-reason handler surface it directly. [T-ios-fable5-empty-response]
                     && r.stopReason != .refusal
             }
 
-            // Process SSE stream events on a background thread to keep
-            // CFNetwork HTTP/2 HPACK decoding off the main RunLoop.
-            // If a retryable error (transient 5xx / network) occurs mid-stream,
-            // retry the entire request via streamWithAutoRetry before giving up.
-            // If auto-retry is also exhausted, re-enter streamWithGroupFallback
-            // to try the next model in the group.
             let streamResult: StreamResult
             do {
                 let result = try await processStreamEvents(
@@ -1308,25 +1121,6 @@ extension AIChatViewModel {
                     }
                     let reminderHistory = applyRequestImageBudget(tailIsToolResult ? historyWithEmptyToolResultReminder() : historyWithEmptyCallbackReminder())
                     let reminderStream: AsyncThrowingStream<AgentStreamEvent, Error>
-                    if providerProblem(forEntryId: activeEntryId) != nil {
-                        // [T-provider-live-check] The provider went away since
-                        // the request above: the reminder goes through the
-                        // group path, which moves to the next member (or fails
-                        // with the reason).
-                        reminderStream = try await streamWithGroupFallback(
-                            provider: provider,
-                            messages: reminderHistory,
-                            baseSystemPrompt: baseSystemPrompt,
-                            systemPrompt: userSystemPrompt,
-                            tools: tools,
-                            model: activeModel,
-                            lastContextTokens: dispatchInputTokens,
-                            chatMessage: messages[msgIdx],
-                            activeGroupId: &activeGroupId,
-                            activeEntryId: &activeEntryId
-                        )
-                        await applyFallbackSwitch()
-                    } else {
                         reminderStream = try await streamWithAutoRetry(
                             provider: provider,
                             messages: reminderHistory,
@@ -1336,7 +1130,6 @@ extension AIChatViewModel {
                             chatMessage: messages[msgIdx],
                             entryId: activeEntryId
                         )
-                    }
                     let reminderResult = try await processStreamEvents(
                         stream: reminderStream,
                         msgIdx: msgIdx,
@@ -1354,7 +1147,7 @@ extension AIChatViewModel {
                 } else {
                     streamResult = result
                 }
-            } catch let streamError as LLMError where streamError.isRetryable || streamError.isFallbackable {
+            } catch let streamError as LLMError where streamError.isRetryable {
                 // [T-fallback-midstream-fallbackable] `isRetryable` and
                 // `isFallbackable` are DISJOINT sets (see LLMError's two
                 // switches): retryable = networkError/transientError,
@@ -1365,7 +1158,7 @@ extension AIChatViewModel {
                 // even though the same error before the stream opened does fall
                 // back immediately. The inner catch below already uses this
                 // wider condition; this aligns the outer one with it.
-                logger.error("🔁STREAM mid-stream error (retryable=\(streamError.isRetryable) fallbackable=\(streamError.isFallbackable)): \(streamError.localizedDescription)")
+                logger.error("🔁STREAM mid-stream error (retryable=\(streamError.isRetryable)): \(streamError.localizedDescription)")
                 // Resync msgIdx by stable id before touching messages — the
                 // array may have been shrunk by a concurrent path (user
                 // delete, reloadMessagesFromDB, compactBefore) during the
@@ -1401,45 +1194,6 @@ extension AIChatViewModel {
                     reason: Self.retryLogReason(streamError),
                     model: retryLogModelLabel(entryId: activeEntryId)
                 ), key: retryLogKey)
-                // If group uses "always" fallback strategy, skip auto-retry and go straight
-                // to group fallback for mid-stream errors too.
-                let midStreamFbStrategy = activeGroupId
-                    .flatMap { ProviderConfigStore.shared.group(for: $0) }?.fallbackStrategy ?? .limited
-                // [T-fallback-midstream-fallbackable] A fallbackable error takes
-                // the same direct-fallback path regardless of strategy, exactly
-                // as it does before the stream opens (streamWithGroupFallback's
-                // `catch ... where error.isFallbackable` advances immediately
-                // rather than spending the retry ladder). Retrying the SAME
-                // model on a 400/401 cannot succeed — the request is malformed
-                // or the key is bad — and on a 429 it is actively harmful.
-                if midStreamFbStrategy == .always || streamError.isFallbackable {
-                    logger.error("🔀STREAM \(midStreamFbStrategy == .always ? "always-strategy" : "fallbackable error"), skipping autoRetry — direct group fallback: \(streamError.localizedDescription)")
-                    if let eid = activeEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
-                        let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
-                        fallbackReasons.append((model: entry.model.displayName, instance: inst, reason: streamError.fallbackReason))
-                    }
-                    // Re-resync after the await above — another task may have
-                    // mutated `messages` during the MainActor.run suspension.
-                    guard let resynced = messages.firstIndex(where: { $0.id == runMsgId }) else {
-                        logger.error("🔀STREAM always-strategy: assistant message id=\(runMsgId) vanished post-await (count=\(messages.count)) — aborting fallback")
-                        throw streamError
-                    }
-                    msgIdx = resynced
-                    streamResult = try await streamWithGroupFallbackUntilContent(
-                        provider: provider,
-                        messages: applyRequestImageBudget(effectiveAgentHistory()),
-                        baseSystemPrompt: baseSystemPrompt,
-                        systemPrompt: userSystemPrompt,
-                        tools: tools,
-                        model: activeModel,
-                        lastContextTokens: dispatchInputTokens,
-                        chatMessage: messages[msgIdx],
-                        msgIdx: msgIdx,
-                        activeGroupId: &activeGroupId,
-                        activeEntryId: &activeEntryId
-                    )
-                    await applyFallbackSwitch()
-                } else {
                     // Re-resync after the MainActor.run above before the next
                     // messages[msgIdx] read in the retry call.
                     guard let resynced = messages.firstIndex(where: { $0.id == runMsgId }) else {
@@ -1447,7 +1201,6 @@ extension AIChatViewModel {
                         throw streamError
                     }
                     msgIdx = resynced
-                    do {
                         let retryStream = try await streamWithAutoRetry(
                             provider: provider,
                             messages: applyRequestImageBudget(effectiveAgentHistory()),
@@ -1462,66 +1215,10 @@ extension AIChatViewModel {
                             msgIdx: msgIdx,
                             provider: provider
                         )
-                        // If the retried stream is also empty, the provider is persistently
-                        // failing (e.g. Anthropic overloaded).  Trigger group fallback.
                         if isEmptyResponse(retryResult) {
-                            logger.error("🔁STREAM autoRetry also returned empty — triggering group fallback")
                             throw LLMError.providerError(message: "Server is overloaded")
                         }
                         streamResult = retryResult
-                    } catch let retryError as LLMError where retryError.isFallbackable || retryError.isRetryable {
-                        // Auto-retry exhausted or still empty — attempt group fallback.
-                        logger.error("🔀STREAM retries exhausted, attempting group fallback: \(retryError.localizedDescription)")
-                        if let eid = activeEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {
-                            let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
-                            fallbackReasons.append((model: entry.model.displayName, instance: inst, reason: retryError.fallbackReason))
-                        }
-                        // Resync before mutating — same rationale as outer catch.
-                        if let resynced = messages.firstIndex(where: { $0.id == runMsgId }) {
-                            msgIdx = resynced
-                        } else {
-                            logger.error("🔀STREAM retry-exhausted catch: assistant message id=\(runMsgId) gone (count=\(messages.count)) — aborting fallback")
-                            throw retryError
-                        }
-                        await MainActor.run {
-                            guard msgIdx < messages.count else { return }
-                            // [T-ios-stream-retry-text-disappear] Same committed-tail
-                            // guard as the outer catch — preserve persisted prior-round
-                            // blocks, clear only the failed in-flight tail.
-                            Self.clearUncommittedStreamTail(messages[msgIdx], committedBlockCount: committedBlockCount)
-                            messages[msgIdx].streamInterruptCount += 1
-                            messages[msgIdx].isAwaitingModelResponse = true
-                        }
-                        RetryLogStore.shared.record(RetryLogEvent(
-                            kind: .streamInterrupted,
-                            reason: Self.retryLogReason(retryError),
-                            model: retryLogModelLabel(entryId: activeEntryId)
-                        ), key: retryLogKey)
-                        // Re-resync after MainActor.run before the messages[msgIdx]
-                        // read below — see outer catch for rationale.
-                        guard let resynced2 = messages.firstIndex(where: { $0.id == runMsgId }) else {
-                            logger.error("🔀STREAM retry-exhausted fallback: assistant message id=\(runMsgId) vanished post-await (count=\(messages.count)) — aborting")
-                            throw retryError
-                        }
-                        msgIdx = resynced2
-                        // Use streamWithGroupFallbackUntilContent to keep cycling through
-                        // group entries until one returns non-empty content.
-                        streamResult = try await streamWithGroupFallbackUntilContent(
-                            provider: provider,
-                            messages: applyRequestImageBudget(effectiveAgentHistory()),
-                            baseSystemPrompt: baseSystemPrompt,
-                            systemPrompt: userSystemPrompt,
-                            tools: tools,
-                            model: activeModel,
-                            lastContextTokens: dispatchInputTokens,
-                            chatMessage: messages[msgIdx],
-                            msgIdx: msgIdx,
-                            activeGroupId: &activeGroupId,
-                            activeEntryId: &activeEntryId
-                        )
-                        await applyFallbackSwitch()
-                    }
-                }
             }
 
             let streamEnd = Date()
@@ -1549,12 +1246,6 @@ extension AIChatViewModel {
             // first-crossing detector now instead of waiting for turn end.
             if turnUsage.latestContextTokens > 0 {
                 noteContextUsageMidLoop(liveContextTokens: turnUsage.latestContextTokens)
-                // [T-ctx-measure-outbound] Pair the report with our estimate of
-                // the same request. The pair (not the raw report) is what the
-                // capacity guard uses from here on, and what a reopened session
-                // re-seeds from.
-                // The model that actually served it: a group fallback may have
-                // switched entries during this call.
                 let servedModelId = ProviderConfigStore.shared.entry(for: activeEntryId ?? "")?.model.id ?? activeModel.id
                 if calibrateContextSize(reportedTokens: turnUsage.latestContextTokens, servedModelId: servedModelId) {
                     turnUsage.estimatedRequestTokens = lastDispatchEstimate
@@ -1735,12 +1426,6 @@ extension AIChatViewModel {
             for tu in toolEntries {
                 if let sig = tu.metadata?.thoughtSignature { sigMap[tu.id] = sig }
             }
-            // [T-gemini-signature-restore] Keep them on the session too, not
-            // just on the row we are about to write. A provider built LATER in
-            // this same run (group fallback, mid-stream failover) starts with an
-            // empty metadata map and would otherwise treat the calls this turn
-            // just made as unsigned — downgrading history the loop itself
-            // produced seconds earlier.
             for (id, sig) in sigMap {
                 pendingThoughtSignatures[id] = ToolCallMetadata(thoughtSignature: sig)
             }
@@ -1824,15 +1509,6 @@ extension AIChatViewModel {
                     // dropping (ChatStore's empty-assistant filter would otherwise
                     // erase the row entirely).
                     logger.warning("Agent loop ended at endTurn with empty content")
-                    // [T-error-persist-ios] If the context is nearly full, the empty
-                    // response is most likely a context-overflow symptom — steer the
-                    // user toward compacting rather than a blind retry.
-                    // Re-fetch the entry from the store: `entry` was captured at
-                    // loop start, so a context-window edit made during a long
-                    // agent run would otherwise judge by the stale value here.
-                    // [T-ios-switch-model-next-request] Judge against the entry
-                    // that actually served this request (`activeEntryId` follows
-                    // a mid-turn switch and group fallback), not the turn start.
                     let freshModel = ProviderConfigStore.shared.entry(for: activeEntryId ?? entry.id)?.model ?? activeModel
                     let maxCtx = effectiveContextWindow(for: freshModel)
                     let curCtx = estimateContextTokens()

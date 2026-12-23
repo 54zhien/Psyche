@@ -319,7 +319,7 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let api = source("Providers/OpenAI/OpenAIModelsAPI.swift")
-let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 let provider = source("Providers/OpenAI/OpenAIProvider.swift")
 if api.isEmpty {
     print("  ⏭  source not readable from this sandbox")
@@ -407,7 +407,7 @@ if api.isEmpty {
     } ?? []
     check("iOS hidden visibilities == Android HIDDEN_VISIBILITIES (\(androidSet.sorted()))",
           !androidSet.isEmpty && androidSet == OpenAIModelsAPI.hiddenCodexVisibilities)
-    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     check("an app update with a new client version refreshes once without waiting out the window",
           store.contains("let versionChanged = UserDefaults.standard.string(forKey: versionKey) != OpenAIProvider.codexClientVersion")
           && store.contains("if !versionChanged, let lastRefresh, Date().timeIntervalSince(lastRefresh) < Self.modelsRefreshWindow {")

@@ -8,31 +8,17 @@ extension AIChatViewModel {
 
     // MARK: - Context Compaction
 
-    /// Before the first provider response, the prompt estimate has no local
-    /// calibration. A rejected request and an explicit group cap still apply.
-    func canTryFirstRequest(for model: LLMModel) -> Bool {
-        guard !sentPastExtrapolatedLimitThisLoop, cachedLatestMarker == nil,
-              agentHistory.count <= 1, agentHistory.first?.role != .assistant,
-              !resolvedContextWindow(for: model).isUserCap else { return false }
-        return true
+    func canTryFirstRequest() -> Bool {
+        !sentPastExtrapolatedLimitThisLoop && cachedLatestMarker == nil &&
+        agentHistory.count <= 1 && agentHistory.first?.role != .assistant
     }
 
-    /// Check context usage against the model's policy thresholds.
-    /// Resolves the entry via `resolveCurrentEntry()` — the SAME resolution the
-    /// send path uses (availability re-routing, cachedSessionModelId fallback,
-    /// default group) — so capacity is always judged against the model that
-    /// will actually serve the request. The previous manual dig through
-    /// `binding.primarySource` could disagree with the send path in two ways:
-    /// a group's stale resolvedEntryId (member since disabled/hidden) judged
-    /// capacity by the WRONG member's window, and sessions without a binding
-    /// (e.g. iCloud-synced) skipped capacity checks entirely.
     func checkContextBeforeSend(site: String = "pre-send") -> ContextPolicy.CheckResult {
         guard let entry = resolveCurrentEntry() else { return .ok }
-        let resolved = resolvedContextWindow(for: entry.model)
-        let contextWindow = resolved.window
+        let contextWindow = effectiveContextWindow(for: entry.model)
         guard contextWindow > 0 else { return .ok }
 
-        let policy = ContextPolicy(contextWindow: contextWindow, isUserCap: resolved.isUserCap)
+        let policy = ContextPolicy(contextWindow: contextWindow)
         // [T-ctx-measure-outbound] Judge the request that is about to go out.
         //
         // This used to be `max(estimateContextTokens(), lastReportedContextTokens())`.
@@ -74,13 +60,13 @@ extension AIChatViewModel {
         // assistant turn means there is nothing to compact, offload or trim, so
         // send once and let the provider's own limit — or `noteContextOverflow`
         // — answer. That error names the real ceiling; this estimate cannot.
-        if result != .ok, canTryFirstRequest(for: entry.model) {
+        if result != .ok, canTryFirstRequest() {
             logger.info("[CtxMeter] first-request overflow site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) window=\(contextWindow) boundary=\(inputBoundary) → \(String(describing: result)) - sending once for the provider to decide")
             return .ok
         }
         // [CtxMeter] decide — every capacity decision with its inputs, so a
         // field log can replay why a turn compacted, stopped or was sent.
-        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) threshold=\(policy.compactThreshold) window=\(contextWindow) userCap=\(resolved.isUserCap) → \(String(describing: result))")
+        logger.info("[CtxMeter] decide site=\(site) model=\(entry.model.id) history=\(m.history) fixed=\(m.fixed) ratio=\(String(format: "%.3f", m.ratio))(\(m.source)) echo=\(self.contextEchoesReasoning) measured=\(measured) threshold=\(policy.compactThreshold) window=\(contextWindow) → \(String(describing: result))")
         let markerInfo: String
         if let m = cachedLatestMarker {
             let ageSec = Int(Date().timeIntervalSince(m.createdAt))
@@ -88,7 +74,7 @@ extension AIChatViewModel {
         } else {
             markerInfo = "marker=nil"
         }
-        logger.verbose("[CompactDiag] checkContextBeforeSend: model=\(entry.model) window=\(contextWindow) userCap=\(resolved.isUserCap) measured=\(measured) fixed=\(self.contextFixedTokens) ratio=\(String(format: "%.2f", self.contextCalibrationRatio())) compactThreshold=\(policy.compactThreshold) offloadThreshold=\(policy.offloadThreshold) exhaustedOnly=\(policy.exhaustedOnly) → \(String(describing: result)) | \(markerInfo) | agentHistory.count=\(self.agentHistory.count)")
+        logger.verbose("[CompactDiag] checkContextBeforeSend: model=\(entry.model) window=\(contextWindow) measured=\(measured) fixed=\(self.contextFixedTokens) ratio=\(String(format: "%.2f", self.contextCalibrationRatio())) compactThreshold=\(policy.compactThreshold) offloadThreshold=\(policy.offloadThreshold) exhaustedOnly=\(policy.exhaustedOnly) → \(String(describing: result)) | \(markerInfo) | agentHistory.count=\(self.agentHistory.count)")
         return result
     }
 
@@ -145,7 +131,7 @@ extension AIChatViewModel {
         // [T-ctx-overflow-attribute-dispatch] Remember WHICH model this request
         // went to, so a rejection is scored against it (see noteContextOverflow).
         lastDispatchModelId = modelId
-        lastDispatchWindow = resolvedContextWindow(for: model).window
+        lastDispatchWindow = effectiveContextWindow(for: model)
         lastDispatchRatio = contextCalibrationRatio(for: modelId)
         lastDispatchPredicted = ContextSizeMeter.calibrated(lastDispatchEstimate, ratio: lastDispatchRatio)
         return lastDispatchPredicted
@@ -182,16 +168,10 @@ extension AIChatViewModel {
     @discardableResult
     func noteContextOverflow(errorText: String, modelId: String?) -> Bool {
         guard ContextSizeMeter.isContextOverflow(errorText) else { return false }
-        // [T-ctx-overflow-attribute-dispatch] Score the rejection against the
-        // model the rejected request was dispatched to. The session binding can
-        // name a different model (a group member, or a mid-turn switch), and
-        // its window then fails the stated-count plausibility band and pins
-        // the WRONG model's ratio at the ceiling. Falls back to the binding
-        // only when nothing was dispatched yet.
         let model = modelId ?? lastDispatchModelId ?? currentContextModelId()
         let window = lastDispatchWindow > 0
             ? lastDispatchWindow
-            : (resolveCurrentEntry().map { resolvedContextWindow(for: $0.model).window } ?? 0)
+            : (resolveCurrentEntry().map { effectiveContextWindow(for: $0.model) } ?? 0)
         let current = contextCalibrationRatio(for: model)
         let requested = ContextSizeMeter.requestedTokens(inOverflowMessage: errorText)
         let raised = ContextSizeMeter.ratioAfterOverflow(current: current, estimated: lastDispatchEstimate,
@@ -278,10 +258,10 @@ extension AIChatViewModel {
     func trimWarmUpToFit(_ warmUp: [AgentMessage], rest: [AgentMessage], summaryText: String) -> (kept: [AgentMessage], decided: Bool) {
         guard !warmUp.isEmpty else { return (warmUp, true) }
         guard let entry = resolveCurrentEntry() else { return (warmUp, false) }
-        let resolved = resolvedContextWindow(for: entry.model)
-        guard resolved.window > 0, contextFixedTokens > 0 else { return (warmUp, false) }
-        let policy = ContextPolicy(contextWindow: resolved.window, isUserCap: resolved.isUserCap)
-        let line = policy.compactThreshold > 0 ? policy.compactThreshold : resolved.window
+        let window = effectiveContextWindow(for: entry.model)
+        guard window > 0, contextFixedTokens > 0 else { return (warmUp, false) }
+        let policy = ContextPolicy(contextWindow: window)
+        let line = policy.compactThreshold > 0 ? policy.compactThreshold : window
         let budget = Int(Double(line) / contextCalibrationRatio(for: entry.model.id)) - contextFixedTokens
         let echo = contextEchoesReasoning
         let restTokens = ContextSizeMeter.estimateTokens(rest, includeReasoning: echo) + ContextSizeMeter.estimateTokens(summaryText)
@@ -305,7 +285,7 @@ extension AIChatViewModel {
     func settleWithoutCompacting() -> (step: ContextPolicy.InLoopStep, measurement: ContextMeasurement) {
         let m = contextMeasurement()
         let model = resolveCurrentEntry()?.model
-        let window = model.map { resolvedContextWindow(for: $0).window } ?? 0
+        let window = model.map { effectiveContextWindow(for: $0) } ?? 0
         let inputBoundary = ContextPolicy.lastResortInputBoundary(
             window: window, maxOutput: model?.maxOutputTokens ?? contextProviderMaxOutput
         )
@@ -320,9 +300,9 @@ extension AIChatViewModel {
     /// The policy and window of the model that will serve the next request.
     func currentContextPolicy() -> (policy: ContextPolicy, window: Int)? {
         guard let entry = resolveCurrentEntry() else { return nil }
-        let resolved = resolvedContextWindow(for: entry.model)
-        guard resolved.window > 0 else { return nil }
-        return (ContextPolicy(contextWindow: resolved.window, isUserCap: resolved.isUserCap), resolved.window)
+        let window = effectiveContextWindow(for: entry.model)
+        guard window > 0 else { return nil }
+        return (ContextPolicy(contextWindow: window), window)
     }
 
     /// False for the exhausted-only tiers (windows under 64K), where a model
@@ -336,7 +316,7 @@ extension AIChatViewModel {
     /// is unknown.
     func currentWatermarks() -> ContextTrimPlanner.Watermarks? {
         guard let entry = resolveCurrentEntry() else { return nil }
-        let window = resolvedContextWindow(for: entry.model).window
+        let window = effectiveContextWindow(for: entry.model)
         guard window > 0 else { return nil }
         ensureContextFixedTokens()
         let fixed = ContextTrimPlanner.calibratedFixed(contextFixedTokens, ratio: contextCalibrationRatio(for: entry.model.id))
@@ -1101,11 +1081,6 @@ extension AIChatViewModel {
             return
         }
         guard let sessionId else { return }
-        // [T-ios-compact-model-fallback] Per-RUN state: a model that was out of
-        // quota an hour ago may be fine now, so the burn list must not persist
-        // across compactions. `isCompacting` above makes runs non-overlapping,
-        // so a plain reset here is safe.
-        Self.compactFailedEntryIds.removeAll()
 
         // Find the boundary UI message.
         guard let boundaryIndex = messages.firstIndex(where: { $0.id == chatMessageId }) else { return }
@@ -1530,11 +1505,7 @@ extension AIChatViewModel {
         // heavy tool output that would bloat the context on the next API call.
         let activeModel: LLMModel
         if let binding = ProviderConfigStore.shared.binding(for: sessionId) {
-            let eid: String
-            switch binding.primarySource {
-            case .directEntry(let id, _): eid = id
-            case .group(_, let id): eid = id
-            }
+            let eid = binding.primarySource.preferredReference
             activeModel = ProviderConfigStore.shared.entry(for: eid)?.model ?? selectedModel
         } else {
             activeModel = selectedModel
@@ -1762,12 +1733,7 @@ extension AIChatViewModel {
             case .cancelled, .networkError:
                 return false
             case .rateLimited, .invalidAPIKey:
-                // [T-ios-compact-model-fallback] Quota / auth exhaustion is not
-                // a size problem, so halving the input cannot fix it — it just
-                // re-runs a dead model on smaller inputs, up to 8 leaf calls,
-                // and fails anyway. The fallback loop in generateCompactSummary
-                // has already walked every candidate by the time one of these
-                // escapes, so reaching here means there is nothing left to try.
+                // Splitting input cannot fix a rate limit or an invalid key.
                 return false
             case .transientError:
                 // [T-ios-compact-no-timeout] Our stall/overall deadlines land
@@ -1792,127 +1758,13 @@ extension AIChatViewModel {
         return true
     }
 
-    // MARK: - [T-ios-compact-model-fallback] Model fallback for compaction
-
-    /// Entries whose compact call has already failed in THIS compaction run.
-    ///
-    /// Two jobs. It stops the fallback loop cycling back onto a model that just
-    /// returned 429/402/5xx, and — because it outlives the loop for the
-    /// duration of the run — it also stops a re-resolve (the user switching
-    /// group mid-compact, or the split path re-entering) from picking the same
-    /// dead entry again. Cleared at the start of every compaction.
-    private static var compactFailedEntryIds: Set<String> = []
-
-    /// Candidate entries to try for a compact call, best first.
-    ///
-    /// Mirrors the chat path's routing rather than inventing a second policy:
-    ///   * a group-bound session walks its group via `ModelGroupRouter`, which
-    ///     already filters hidden / disabled / credential-less members;
-    ///   * a DIRECT-entry session has no group to walk, so it borrows the
-    ///     default primary group's members as fallbacks (requirement 3). Without
-    ///     this a hand-picked single model had nowhere to go and compaction
-    ///     simply died with it.
-    /// Entries that already failed this run are dropped, not merely
-    /// deprioritised — retrying a model that just reported an exhausted quota
-    /// spends a round-trip to learn what we were told a moment ago.
-    private func compactFallbackCandidates(startingAt first: ModelEntry) -> [ModelEntry] {
-        let store = ProviderConfigStore.shared
-        var ordered: [ModelEntry] = [first]
-        var seen: Set<String> = [first.id]
-
-        func appendGroupMembers(_ groupId: String?) {
-            guard let groupId, let group = store.group(for: groupId) else { return }
-            var cursor = first.id
-            // Walk the ring once; `nextFallback` wraps, so bound the walk by
-            // the member count instead of trusting it to terminate.
-            for _ in 0..<max(1, group.memberEntryIds.count) {
-                guard let nextId = ModelGroupRouter.nextFallback(
-                    group: group, currentEntryId: cursor, store: store) else { break }
-                cursor = nextId
-                if seen.contains(nextId) { continue }
-                guard let e = store.entry(for: nextId) else { continue }
-                seen.insert(nextId)
-                ordered.append(e)
-            }
-        }
-
-        if let sid = sessionId, let binding = store.binding(for: sid),
-           case .group(let groupId, _) = binding.primarySource {
-            appendGroupMembers(groupId)
-        } else {
-            // Direct entry (or no binding): borrow the default primary group.
-            appendGroupMembers(store.defaultPrimaryGroupId)
-        }
-
-        let usable = ordered.filter { !Self.compactFailedEntryIds.contains($0.id) }
-        // Never return empty: if every candidate is burned, let the caller try
-        // the primary once more and surface its real error rather than a
-        // synthetic "no model" that hides what actually happened.
-        return usable.isEmpty ? [first] : usable
-    }
-
-    /// Generate a compact summary, walking model candidates when one is
-    /// exhausted or failing.
-    ///
-    /// Previously this was a single call on `resolveCurrentEntry()`. When that
-    /// model was rate-limited or out of balance the error propagated to
-    /// `generateCompactSummaryWithSplitting`, which classified it as
-    /// segment-retryable and halved the input — re-running the SAME dead model
-    /// up to eight times. Splitting only helps when the input is too large; a
-    /// 429 is not a size problem, so that was pure round-trip waste ending in
-    /// failure anyway.
-    ///
-    /// Each candidate gets its own attempt, so a model that dies first cannot
-    /// consume the budget of the ones after it.
     private func generateCompactSummary(conversationText: String, statusMsg: ChatMessage? = nil) async throws -> String {
-        // Resolve the model entry the same way the chat path does — this falls back to the
-        // default group when the session has no binding (e.g. sessions synced from iCloud on
-        // another device, whose provider binding doesn't travel with the CloudKit record).
-        //
-        // [T-ios-compact-model-fallback] Resolved fresh on every call, and the
-        // resolve cache is keyed on `configRevision` / `authRevision`, so a
-        // model or group the user switches to mid-compact is picked up
-        // immediately rather than served from a stale entry (requirement 3).
         guard let primary = resolveCurrentEntry() else {
             throw NSError(domain: "Compact", code: -1, userInfo: [NSLocalizedDescriptionKey: "No model available for summarization"])
         }
 
-        let candidates = compactFallbackCandidates(startingAt: primary)
-        var lastError: Error?
-        for (idx, entry) in candidates.enumerated() {
-            do {
-                if idx > 0 {
-                    logger.info("[Compact] falling back to candidate \(idx + 1)/\(candidates.count): \(entry.model.id)")
-                    // Requirement 5: the status line names the model actually
-                    // doing the work, so a long compact on a fallback model is
-                    // not mistaken for the primary being slow.
-                    statusMsg?.content = "Compacting with \(entry.model.displayName)..."
-                }
-                let summary = try await generateCompactSummaryOnce(
-                    conversationText: conversationText, entry: entry, statusMsg: statusMsg)
-                if idx > 0 {
-                    // Requirement 2: a fallback that SUCCEEDS becomes the
-                    // session's effective model, exactly as the agent loop does
-                    // — otherwise the next chat turn would go straight back to
-                    // the model we just proved is unusable.
-                    noteEffectiveEntry(entry.id)
-                    logger.info("[Compact] fallback succeeded on \(entry.model.id) — adopted as effective entry")
-                }
-                return summary
-            } catch let error as LLMError where error.isFallbackable || error.isServerCapacityTransient {
-                // Quota / auth / capacity: this model cannot serve the request
-                // at all, so move on rather than retrying or splitting.
-                Self.compactFailedEntryIds.insert(entry.id)
-                lastError = error
-                logger.warning("[Compact] candidate \(entry.model.id) failed (fallbackable): \(error.localizedDescription)")
-                continue
-            }
-            // Any other error (size, decode, cancellation, network) belongs to
-            // the caller: splitting or aborting is the right response there, and
-            // walking to another model would not help.
-        }
-        throw lastError ?? NSError(domain: "Compact", code: -2,
-            userInfo: [NSLocalizedDescriptionKey: "All model candidates failed to summarize"])
+        return try await generateCompactSummaryOnce(
+            conversationText: conversationText, entry: primary, statusMsg: statusMsg)
     }
 
     /// One compact attempt against one specific entry.

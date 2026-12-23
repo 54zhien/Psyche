@@ -135,7 +135,7 @@ let AG = "Providers/Antigravity/AntigravityAgentProvider.swift"
 let ANT = "Providers/Anthropic/AnthropicAgentProvider.swift"
 let ANTP = "Providers/Anthropic/AnthropicProvider.swift"
 let OAUTH = "Providers/Anthropic/OAuthHTTPClient.swift"
-let VGR = "Providers/VisionGroupResolver.swift"
+let VGR = "Providers/VisionModelResolver.swift"
 let CPC = "Agent/Chat/ContentPart+ProviderConversion.swift"
 let MISC = "Agent/Chat/AIChatViewModel+Misc.swift"
 let RB = "Agent/Chat/AIChatViewModel+RequestBudget.swift"
@@ -197,7 +197,7 @@ emit(decl(RB, "    static func jpegEncode("))
 emit("}")
 
 emit(decl(CPC, "func parseJSONToDict(_ json: String) -> [String: Any] {"))
-emit("enum VisionGroupResolver {")
+emit("enum VisionModelResolver {")
 emit("    nonisolated static var isConfiguredCached: Bool { false }")
 emit(decl(VGR, "nonisolated static func visionImagePathNote(linuxPath: String?) -> String? {"))
 emit(decl(VGR, "nonisolated static func attachmentPlaceholder(linuxPath: String?) -> String {"))

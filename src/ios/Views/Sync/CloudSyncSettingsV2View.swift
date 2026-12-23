@@ -112,10 +112,7 @@ struct CloudSyncSettingsV2View: View {
     }
 
     private var deviceSection: some View {
-        PsycheSettingsNovaSection(
-            "Upload (This Device)",
-            footer: "This device name is broadcast to your other devices in the iCloud Sync zone."
-        ) {
+        PsycheSettingsNovaSection("Upload (This Device)") {
             PsycheSettingsNovaActionRow("Name", systemImage: nil, showsDisclosure: true, action: {
                 deviceNameDraft = deviceName
                 showDeviceNameEditor = true
@@ -129,7 +126,7 @@ struct CloudSyncSettingsV2View: View {
 
     private var uploadSection: some View {
         PsycheSettingsNovaSection(
-            footer: "Choose which data this device pushes to iCloud. API keys and secrets are synced securely via iCloud Keychain."
+            footer: "API keys and secrets sync via iCloud Keychain."
         ) {
             ForEach(UploadPolicy.Category.allCases, id: \.self) { category in
                 if category != UploadPolicy.Category.allCases.first {
@@ -179,10 +176,7 @@ struct CloudSyncSettingsV2View: View {
     }
 
     private var remoteDevicesSection: some View {
-        PsycheSettingsNovaSection(
-            "Other Devices",
-            footer: "Devices that are signed in to the same iCloud account and have sync enabled. Last seen reflects the most recent push from that device."
-        ) {
+        PsycheSettingsNovaSection("Other Devices") {
             if remoteDevices.isEmpty {
                 Text("No other devices found yet. Devices appear here once they enable iCloud Sync.")
                     .font(PsycheTypography.bodySmall)

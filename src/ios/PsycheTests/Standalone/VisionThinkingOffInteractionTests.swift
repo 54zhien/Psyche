@@ -1,5 +1,5 @@
 // Tests for [T-vision-thinking-off-400] + [T-vision-silent-image-drop] +
-// [T-thinking-off-custom-provider] — an image routed through the Vision Group
+// [T-thinking-off-custom-provider] — an image routed through the vision model
 // with thinking OFF must neither 400 on a thinking field the model rejects nor
 // quietly lose the image.
 //
@@ -13,7 +13,7 @@
 //     vendor family name is NOT the predicate — the first version keyed on
 //     deepseek/glm/kimi/minimax and silently took thinking-off away from 161
 //     catalog entries that document an off tier.
-//   * The modality gate in VisionGroupResolver.describeOnce (4209a8dc1): the
+//   * The modality gate in VisionModelResolver.describeOnce (4209a8dc1): the
 //     request carries the image only if the PROVIDER's model record declares
 //     imageInput; otherwise the candidate throws into the failure path rather
 //     than asking a text-only model to describe pixels it never received.
@@ -202,11 +202,11 @@ func sourceOf(_ rel: String) -> String {
     return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let resolver = sourceOf("Providers/Thinking/ThinkingRuleResolver.swift")
-let vision = sourceOf("Providers/VisionGroupResolver.swift")
+let vision = sourceOf("Providers/VisionModelResolver.swift")
 let openai = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { sourceOf("Providers/OpenAI/" + $0) }.joined(separator: "\n")
 let types = sourceOf("Providers/LLMTypes.swift")
 check("ThinkingRuleResolver read", !resolver.isEmpty)
-check("VisionGroupResolver read", !vision.isEmpty)
+check("VisionModelResolver read", !vision.isEmpty)
 check("guard requires an authoritative declaration",
       resolver.contains("guard ctx.effortDeclarationIsAuthoritative else { return false }"))
 check("guard checks the declared set against every off spelling",
@@ -226,12 +226,12 @@ check("provider passes provenance into the context",
       openai.contains("effortDeclarationIsAuthoritative: model.effortDeclarationIsAuthoritative ?? false,"))
 check("LLMModel carries provenance as an Optional (synthesized Codable safety)",
       types.contains("var effortDeclarationIsAuthoritative: Bool?"))
-check("Vision Group describe uses thinkingLevel .off", vision.contains("thinkingLevel: .off"))
+check("vision model describe uses thinkingLevel .off", vision.contains("thinkingLevel: .off"))
 check("describeOnce gates on the PROVIDER's model record",
       vision.contains("guard provider.model.capabilities.supportedModalities.contains(.imageInput) else {"))
 check("…and throws rather than substituting a placeholder",
-      vision.contains("throw VisionError.allCandidatesFailed(\n                \"model does not accept image input (its catalog entry declares no image \""))
-check("a blind reply is treated as a failed candidate", vision.contains("if looksBlind(trimmed) {"))
+      vision.contains("throw VisionError.failed(\n                \"model does not accept image input (its catalog entry declares no image \""))
+check("a blind reply is treated as a failed candidate", vision.contains("guard !looksBlind(trimmed) else { throw VisionError.failed("))
 
 print("\n\(failures == 0 ? "✅ ALL PASSED" : "❌ \(failures) FAILURE(S)")")
 exit(failures == 0 ? 0 : 1)

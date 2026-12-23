@@ -2,40 +2,6 @@ import Foundation
 
 private let logger = AppLogger(category: "SubAgentStore")
 
-/// [T-subagent-own-store] The sub agent roster's own persistence.
-///
-/// ## Why this is not part of ProviderConfig
-///
-/// Sub agents used to live in `ProviderConfig.subAgents`. The original
-/// reasoning was that a definition points at a ModelGroup, so it looked like
-/// the same shape as `defaultSubGroupId` / `visionGroupId`, and ProviderConfig
-/// already synced as one blob — so it cost "zero wiring points".
-///
-/// That produced a data-loss bug. `ProviderConfigStore.save()` deliberately
-/// writes TWO mirrors of one in-memory config: `provider-config.json` (the
-/// complete, downgrade-safe source) and the v3 SQLite DB. The mirror design is
-/// fine, but sub agents only ever existed in ONE of them — `bulkReplace` has no
-/// sub-agent table, so `dumpProviderConfig()` rebuilt a ProviderConfig with
-/// `subAgents` defaulted to `[]`. On every launch where v3 is on and the DB is
-/// non-empty (i.e. the user has at least one provider — the normal case), the
-/// store does `self.config = <that dump>`, so the lossy mirror overwrote the
-/// complete one and every custom agent was gone. It was not *visibly* empty
-/// only because the read accessor ran `SubAgentRoster.normalize`, which
-/// re-inserts the built-in — so the roster silently collapsed to just "general".
-///
-/// Patching the mirror would have worked. Moving out makes the whole class of
-/// bug structurally impossible, and is also the honest modelling: name /
-/// description / instructions are agent-behaviour fields with no provider
-/// relationship. Only `modelGroupId` reaches into provider-land, and that is a
-/// plain foreign key — the same way a session binding references a group.
-///
-/// ## Shape
-///
-/// Modelled on `EnvVarStore`: a `@MainActor` singleton over one atomic JSON
-/// file in `Library/PsycheChat`, publishing its list, emitting per-item
-/// `markDirty` on every mutation. Sync is per-record (`SubAgentV3`) rather than
-/// whole-file, so two devices editing different agents merge as a natural union
-/// instead of one overwriting the other.
 @MainActor
 final class SubAgentStore: ObservableObject {
     static let shared = SubAgentStore()
@@ -180,15 +146,11 @@ final class SubAgentStore: ObservableObject {
         apply(normalized, dirtyIds: normalized.map(\.id))
     }
 
-    /// Clear a dangling group reference. Called when a model group is emptied or
-    /// deleted out from under a definition — the agent stays, it just reverts to
-    /// letting the delegating model choose.
-    func clearModelGroup(_ groupId: String) {
+    func clearModelEntries(_ ids: Set<String>) {
         var list = subAgents
         var touched: [String] = []
-        for i in list.indices where list[i].modelGroupId == groupId {
-            logger.warning("[SubAgents] '\(list[i].name)' pointed at a removed group — reverting to model-chosen")
-            list[i].modelGroupId = nil
+        for i in list.indices where list[i].modelEntryId.map(ids.contains) == true {
+            list[i].modelEntryId = nil
             list[i].updatedAt = Date()
             touched.append(list[i].id)
         }

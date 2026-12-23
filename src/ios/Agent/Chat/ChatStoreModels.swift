@@ -151,11 +151,6 @@ struct ChatSession: Identifiable, Codable, Hashable {
 
 /// A user-created folder that groups sessions on the home list.
 ///
-/// Named "Folder" rather than "Group" on purpose: the codebase already has
-/// three other "group"s — `ModelGroup` (the LLM provider fallback group behind
-/// the home FAB's "New Chat with Group"), the `__grp__` draft-session id
-/// encoding (which embeds a ModelGroup id), and SwiftUI's `Group {}`.
-///
 /// Identity is a locally generated UUID, and `name` deliberately carries no
 /// uniqueness constraint:
 ///
@@ -180,9 +175,6 @@ struct ChatFolder: Identifiable, Codable, Hashable {
     var origin: String        // "manual" | "ai" — provenance only, no behavior
     var sortIndex: Int        // reserved for V2 drag-reorder
     var pinnedAt: Date?       // non-nil = folder pinned above unpinned folders
-    /// One-sentence description (≤100 chars). Auto-grouping context; never
-    /// rendered in the home list, but shown as the Move-to-Group picker row
-    /// subtitle and surfaced for editing in the rename dialog.
     var desc: String?
     let createdAt: Date
     var updatedAt: Date

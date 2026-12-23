@@ -197,12 +197,11 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-routine-checks"
           "$RUNNER_TEMP/psyche-bot-routine-checks"
 
-      - name: Verify Bot approval & pause policy
+      - name: Verify Bot approval policy
         run: |
           set -euo pipefail
           xcrun swiftc src/ios/Agent/Bots/BotModels.swift \
             src/ios/Agent/Bots/BotApprovalPolicy.swift \
-            src/ios/Agent/Bots/BotPausePolicy.swift \
             src/ios/PsycheTests/Standalone/BotApprovalChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-approval-checks"
           "$RUNNER_TEMP/psyche-bot-approval-checks"
@@ -281,7 +280,6 @@ jobs:
             src/ios/Agent/Bots/BotRoomEngine.swift \
             src/ios/Agent/Bots/BotRoomContext.swift \
             src/ios/Agent/Bots/BotRoomModels.swift \
-            src/ios/Agent/Bots/BotRoomPlanStore.swift \
             src/ios/PsycheTests/Standalone/BotRoomSettingsChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-room-settings-checks"
           "$RUNNER_TEMP/psyche-bot-room-settings-checks"

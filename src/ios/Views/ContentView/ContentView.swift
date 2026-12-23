@@ -84,19 +84,6 @@ struct ContentView: View {
         "\(newSessionPrefix)\(UUID().uuidString)"
     }
 
-    private static let groupSeparator = "__grp__"
-
-    /// Generate a draft session ID that also carries a model group selection.
-    static func makeNewSessionId(groupId: String) -> String {
-        "\(newSessionPrefix)\(UUID().uuidString)\(groupSeparator)\(groupId)"
-    }
-
-    /// Extract the group ID embedded in a draft session ID, if present.
-    static func extractGroupId(from id: String) -> String? {
-        guard let range = id.range(of: groupSeparator) else { return nil }
-        let groupId = String(id[range.upperBound...])
-        return groupId.isEmpty ? nil : groupId
-    }
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) var reduceMotion

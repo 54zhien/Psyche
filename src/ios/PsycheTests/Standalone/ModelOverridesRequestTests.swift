@@ -64,7 +64,7 @@ func source(_ r: String) -> String {
 }
 let prov = source("Providers/OpenAI/OpenAIProvider.swift")
 let fac = source("Providers/LLMProviderFactory.swift")
-let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 let agent = source("Agent/Chat/AIChatViewModel+ProviderFactory.swift")
 if prov.isEmpty { print("  ⏭  sources not readable from this sandbox") } else {
     ck("provider has the override channel",

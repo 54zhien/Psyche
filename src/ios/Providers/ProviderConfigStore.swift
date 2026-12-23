@@ -9,7 +9,7 @@ private let logger = AppLogger(category: "ProviderConfigStore")
 
 // MARK: - ProviderConfigStore
 
-/// Single source of truth for provider instances, model entries, groups, and bindings.
+/// Single source of truth for provider instances, model entries, and bindings.
 /// Replaces scattered APIKeyStore, ActiveProviderStore, LastModelStore, AgentModelSettingsStore.
 @MainActor
 final class ProviderConfigStore: ObservableObject {
@@ -58,7 +58,7 @@ final class ProviderConfigStore: ObservableObject {
     /// invalidates cached resolveCurrentEntry results.
     @Published var authRevision: UInt = 0
 
-    /// Bumped in `save()` — i.e. on ANY provider/group/member add/update/remove.
+    /// Bumped in `save()` — i.e. on ANY provider or model add/update/remove.
     /// An L1 cache key component: any config mutation invalidates cached
     /// resolveCurrentEntry results. [T-new-session-hang-credential-cache]
     private(set) var configRevision: UInt = 0
@@ -91,7 +91,7 @@ final class ProviderConfigStore: ObservableObject {
     /// by inbound sync (a peer's entry record's uuid / legacyUuid → composite
     /// key, computed from the record's instanceId+modelId). `entry(for:)` uses
     /// it to resolve a still-uuid reference; `normalizeReferences(using:)`
-    /// rewrites group/binding/agent-loop references that match a known
+    /// rewrites binding and agent-loop references that match a known
     /// legacyUuid to the composite key. Persisted in provider_local_kv so it
     /// survives restarts and deferred (out-of-order) record arrival.
     var legacyUuidToCompositeKey: [String: String] = [:]
@@ -114,22 +114,6 @@ final class ProviderConfigStore: ObservableObject {
         let baseURL = libraryURL.appendingPathComponent("PsycheChat", isDirectory: true)
         try? FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
         self.fileURL = baseURL.appendingPathComponent("provider-config.json")
-        // First-frame value comes from the V2 JSON so the UI has something to
-        // render before the SQLite DB finishes opening. Once the DB is ready
-        // and V3 is the authoritative store (migration done), we overwrite
-        // `config` from `dumpProviderConfig()` — the V3 path that preserves
-        // group members verbatim — so the JSON's (potentially member-truncated
-        // from an older build) snapshot never becomes the persisted/pushed
-        // source of truth. [T-icloud-modelgroup-member-loss]
-        // [T-ios-reboot-config-loss] Load with missing-vs-unreadable
-        // discrimination. After a device reboot iOS can relaunch the app in
-        // the background BEFORE first unlock (BGTask / CloudKit push /
-        // location session); the default file-protection class
-        // (completeUntilFirstUserAuthentication) makes provider-config.json
-        // unreadable then, and the old silent `.empty` fallback plus any
-        // later save() overwrote the real JSON, bulk-replaced the V3 DB from
-        // the empty snapshot, and pushed the wipe to iCloud — the "blank app
-        // after reboot" field report.
         let loaded = Self.loadGuarded(from: fileURL)
         self.config = loaded.config
         self.loadDegradation = loaded.degradation
@@ -172,74 +156,36 @@ final class ProviderConfigStore: ObservableObject {
                 // authoritative config is loaded below, so it operates on the
                 // real config, not the JSON seed).
                 await self.loadLegacyUuidMap()
-                // V3 authoritative-load: replace the JSON-seeded config with
-                // the DB dump when V3 is enabled. dumpProviderConfig() never
-                // truncates group memberEntryIds.
-                //
-                // [T-icloud-fresh-restore-provider-groups] Previously this also
-                // required the `migrationCompleted` flag — but that flag is ONLY
-                // set when a local `provider-config.json` was migrated at first
-                // launch. A fresh device restored from iCloud has no JSON, so the
-                // flag stayed false forever, and providers/model-groups that
-                // arrived via inbound sync (written into the V3 DB) were never
-                // loaded authoritatively — they vanished on every relaunch even
-                // though the rows were in the DB. Treat the DB as authoritative
-                // whenever V3 is on AND the DB is non-empty (or migration ran),
-                // and stamp the flag so the rest of the store stays consistent.
                 let migratedFlag = UserDefaults.standard.bool(forKey: "cloudSync.providerV3.migrationCompleted")
                 let dbNonEmpty = !(await db.isEmpty())
                 guard ProviderV3Bootstrap.isEnabled, (migratedFlag || dbNonEmpty) else {
-                    logger.info("[GroupLoad] init: staying on V2 JSON config (v3Enabled=\(ProviderV3Bootstrap.isEnabled) migrated=\(migratedFlag) dbNonEmpty=\(dbNonEmpty))")
+                    logger.info("[ProviderLoad] init: staying on V2 JSON config (v3Enabled=\(ProviderV3Bootstrap.isEnabled) migrated=\(migratedFlag) dbNonEmpty=\(dbNonEmpty))")
                     return
                 }
                 if !migratedFlag && dbNonEmpty {
                     UserDefaults.standard.set(true, forKey: "cloudSync.providerV3.migrationCompleted")
-                    logger.info("[GroupLoad] init: V3 DB is authoritative via inbound sync (no local JSON migration) — stamping migrationCompleted")
+                    logger.info("[ProviderLoad] init: V3 DB is authoritative via inbound sync (no local JSON migration) — stamping migrationCompleted")
                 }
                 let fresh = await db.dumpProviderConfig()
-                let jsonGroupMembers = self.config.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
-                let dbGroupMembers = fresh.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
                 // [T-icloud-provider-sync-consistency] Heal any cross-device
                 // duplicate entries already on disk at load time (e.g. a DB
                 // that accumulated dup rows before this fix shipped). The fold
                 // is deterministic so it converges with peers; pruned rows are
                 // deleted + tombstoned so they don't resurrect.
                 let (deduped, prunedAtLoad) = Self.dedupeEntriesByModel(fresh)
-                // [T-group-order-log] The JSON mirror and the V3 database can
-                // disagree; from here on the database's order is the one used.
-                GroupOrderLog.noteAll(reason: "reload-db", before: self.config.modelGroups,
-                                      after: deduped.modelGroups, detail: "stage=init json-vs-db")
                 self.config = deduped
                 self.lastSavedSnapshot = deduped
-                // [T-provider-entry-composite-key] Build the legacyUuid map from
-                // the local entries (each entry's random uuid → its composite
-                // key), then normalize any group/binding/agent-loop reference
-                // still pointing at a uuid to the composite key. This is what
-                // heals group memberEntryIds that were written as uuids before
-                // the entry id became a composite key. Detailed logging so the
-                // migration/normalization is auditable in the field.
                 var localPairs: [String: String] = [:]
                 for e in deduped.modelEntries where e.uuid != e.compositeKey {
                     localPairs[e.uuid] = e.compositeKey
                 }
-                let danglingBefore = deduped.modelGroups.reduce(0) { acc, g in
-                    acc + g.memberEntryIds.filter { ref in !deduped.modelEntries.contains { $0.id == ref || $0.uuid == ref } }.count
-                }
-                logger.info("[CompositeKeyMigrate] init: entries=\(deduped.modelEntries.count) localUuid→ckPairs=\(localPairs.count) danglingGroupRefs(before)=\(danglingBefore) lmapSize(persisted)=\(self.legacyUuidToCompositeKey.count)")
                 for (u, ck) in localPairs where self.legacyUuidToCompositeKey[u] != ck {
                     self.legacyUuidToCompositeKey[u] = ck
                 }
                 if self.normalizeReferences() {
                     self.lastSavedSnapshot = self.config
                     self.save()
-                    let danglingAfter = self.config.modelGroups.reduce(0) { acc, g in
-                        acc + g.memberEntryIds.filter { ref in !self.config.modelEntries.contains { $0.id == ref || $0.uuid == ref } }.count
-                    }
-                    logger.info("[CompositeKeyMigrate] init: normalizeReferences rewrote refs → danglingGroupRefs(after)=\(danglingAfter); persisted+saved")
-                } else {
-                    logger.info("[CompositeKeyMigrate] init: normalizeReferences no-op (no uuid refs matched lmap; \(danglingBefore) dangling refs need a cloud entry record to normalize)")
                 }
-                logger.info("[GroupLoad] init: loaded authoritative config from V3 DB — groups=\(deduped.modelGroups.count) entries=\(deduped.modelEntries.count) groupMembers(json=\(jsonGroupMembers)→db=\(dbGroupMembers)) prunedDuplicates=\(prunedAtLoad.count)")
                 self.ensureVoiceTemplateModels()
                 self.objectWillChange.send()
                 if !prunedAtLoad.isEmpty {
@@ -331,7 +277,7 @@ final class ProviderConfigStore: ObservableObject {
             lastSavedSnapshot = reloaded.config
             ensureVoiceTemplateModels()
             objectWillChange.send()
-            logger.info("[RebootGuard] recovered provider config after unlock — instances=\(reloaded.config.instances.count) entries=\(reloaded.config.modelEntries.count) groups=\(reloaded.config.modelGroups.count)")
+            logger.info("[RebootGuard] recovered provider config after unlock — instances=\(reloaded.config.instances.count) entries=\(reloaded.config.modelEntries.count)")
         case .unreadable:
             // Still locked (e.g. didBecomeActive raced the unlock) — keep waiting.
             return
@@ -494,93 +440,6 @@ final class ProviderConfigStore: ObservableObject {
         if config.modelEntries.count != entryCountBefore {
             logger.warning("[ModelList] load dropped \(entryCountBefore - config.modelEntries.count) duplicate model entr(ies) (same uuid); \(config.modelEntries.count) remain")
         }
-        // Migrate group memberEntryIds from legacy composite keys to stable UUIDs.
-        //
-        // [T-icloud-modelgroup-member-loss] CRITICAL: this path must NOT drop a
-        // member just because the referenced entry isn't in `modelEntries`
-        // right now. The entry can be legitimately absent for a transient
-        // reason (its own ProviderModelEntryV3 record hasn't merged in yet,
-        // or a per-instance model refresh is still in flight) — dropping it
-        // here would truncate the fully-synced member list, then `save()`
-        // would write the truncated list back to the V2 JSON *and* re-push a
-        // truncated V3
-        // group record, propagating the deletion to every device. A member
-        // that is a syntactically valid UUID but currently unresolved is the
-        // ModelGroupRouter's problem to filter at ROUTE time, NOT ours to
-        // delete from the persisted group. We only rewrite legacy composite
-        // keys → UUID; anything that already looks like a UUID is preserved
-        // verbatim even when unresolved.
-        let compositeToUUID = Dictionary(
-            config.modelEntries.map { ($0.compositeKey, $0.id) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let validEntryIds = Set(config.modelEntries.map(\.id))
-        func looksLikeUUID(_ s: String) -> Bool { UUID(uuidString: s) != nil }
-        for i in config.modelGroups.indices {
-            let before = config.modelGroups[i].memberEntryIds
-            var unresolvedPreserved = 0
-            config.modelGroups[i].memberEntryIds = before.compactMap { entryId in
-                // 1. Already valid UUID resolvable in the current store → keep.
-                if validEntryIds.contains(entryId) { return entryId }
-                // 2. Legacy composite key → map to UUID.
-                if let mapped = compositeToUUID[entryId] { return mapped }
-                // 3. Looks like a UUID but isn't in the store yet → PRESERVE.
-                //    Do not treat a transient sync gap as a permanent stale id.
-                if looksLikeUUID(entryId) {
-                    unresolvedPreserved += 1
-                    return entryId
-                }
-                // 3.5. Built-in System engine member (sentinel-prefixed) → PRESERVE.
-                //    These never live in the store (synthetic, local-only) and are
-                //    resolved by id-prefix at route time, so they'd otherwise be
-                //    wrongly dropped as "unrecognisable" on a V2 JSON load.
-                if entryId == SystemVoiceProvider.builtinProviderId
-                    || entryId.hasPrefix(SystemVoiceProvider.builtinProviderId + "/") {
-                    return entryId
-                }
-                // 4. Neither a known composite key nor a UUID → genuinely
-                //    unrecognisable; drop (this is the only safe drop).
-                logger.warning("[GroupLoad] group \(config.modelGroups[i].id.prefix(8)) dropping unrecognisable member token '\(entryId.prefix(12))' (not a UUID, not a known composite key)")
-                return nil
-            }
-            // [T-group-order-log] Legacy composite keys are mapped to ids and
-            // unrecognisable tokens dropped just above.
-            GroupOrderLog.note(reason: "normalize", groupId: config.modelGroups[i].id,
-                               name: config.modelGroups[i].name,
-                               before: before.map { compositeToUUID[$0] ?? $0 },
-                               after: config.modelGroups[i].memberEntryIds, warnOnReorder: true,
-                               detail: "stage=load-json")
-            if unresolvedPreserved > 0 {
-                logger.info("[GroupLoad] group \(config.modelGroups[i].id.prefix(8)) (\(config.modelGroups[i].name)) preserved \(unresolvedPreserved) unresolved UUID member(s) across load — entries may still be syncing; members=\(before.count)→\(config.modelGroups[i].memberEntryIds.count)")
-            }
-        }
-        // Remove groups that became empty after cleanup and fix up default
-        // pointers. With step 3 above preserving unresolved UUIDs, a group
-        // only becomes empty here if it genuinely had zero members or only
-        // unrecognisable (non-UUID, non-composite) tokens — never from a
-        // transient sync gap.
-        let emptyGroupIds = Set(config.modelGroups.filter { $0.memberEntryIds.isEmpty }.map(\.id))
-        if !emptyGroupIds.isEmpty {
-            logger.warning("[GroupLoad] removing \(emptyGroupIds.count) group(s) that are empty after member normalisation: \(emptyGroupIds.map { $0.prefix(8) }.joined(separator: ","))")
-            config.modelGroups.removeAll { emptyGroupIds.contains($0.id) }
-            if let def = config.defaultPrimaryGroupId, emptyGroupIds.contains(def) {
-                config.defaultPrimaryGroupId = config.modelGroups.first?.id
-            }
-            if let def = config.defaultSubGroupId, emptyGroupIds.contains(def) {
-                config.defaultSubGroupId = nil
-            }
-            // [T-sub-agents-v1] Same reference cleanup as the pointers above: a
-            // sub agent pinned to a group that just went away must fall back to
-            // "chosen per task", not keep a dangling id the resolver would have
-            // to re-check on every delegation.
-            for gid in emptyGroupIds {
-                SubAgentStore.shared.clearModelGroup(gid)
-            }
-        }
-        // Restore default group pointer if lost (e.g. missing key in JSON) but groups exist.
-        if config.defaultPrimaryGroupId == nil, let firstGroup = config.modelGroups.first {
-            config.defaultPrimaryGroupId = firstGroup.id
-        }
         // Infer output modalities from model names for entries that don't have modalityOverride yet.
         for i in config.modelEntries.indices {
             let entry = config.modelEntries[i]
@@ -686,9 +545,6 @@ final class ProviderConfigStore: ObservableObject {
                 // Plan-X: V3 entry record is keyed by uuid (= DB primary key).
                 await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: entry.uuid, operation: "upsert")
             }
-            for group in current.modelGroups {
-                await ChatStore.shared.markDirty(recordType: "ProviderModelGroupV3", recordId: group.id, operation: "upsert")
-            }
             return
         }
 
@@ -718,7 +574,7 @@ final class ProviderConfigStore: ObservableObject {
             }
         }
         // [T-icloud-provider-sync-consistency] Do NOT diff-infer instance
-        // deletions — same reasoning as entries/groups below. A "prior had it,
+        // deletions — same reasoning as entries below. A "prior had it,
         // current doesn't" gap is also produced when dumpProviderConfig drops
         // an instance it couldn't parse (e.g. a providerType from a newer build)
         // or when the in-memory config is transiently incomplete; inferring a
@@ -737,29 +593,18 @@ final class ProviderConfigStore: ObservableObject {
                 await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: uuid, operation: "upsert")
             }
         }
-        // [T-icloud-provider-sync-consistency] Do NOT diff-infer entry/group
+        // [T-icloud-provider-sync-consistency] Do NOT diff-infer entry
         // deletions here. A "prior had it, current doesn't" gap is NOT proof of
         // a user deletion — it also happens when the in-memory config is
         // transiently incomplete (a peer's entry record hasn't merged in yet, a
         // refresh is mid-flight, a reload raced). Diff-inferred deletes were the
         // amplifier that propagated member/entry loss to every device. Real
-        // deletions are emitted explicitly by removeEntry/removeGroup/
+        // deletions are emitted explicitly by removeEntry/
         // removeInstance via markDirtyDelete(...) at the moment the user acts.
         for id in priorEntries.keys where curEntries[id] == nil {
             logger.info("[v3] emitV3MarkDirty: entry \(id.prefix(8)) absent in current snapshot — NOT auto-deleting (explicit removal emits its own tombstone)")
         }
 
-        // Groups
-        let priorGroups = Self.dictByIdLastWins(prior.modelGroups.map { ($0.id, $0) })
-        let curGroups = Self.dictByIdLastWins(current.modelGroups.map { ($0.id, $0) })
-        for (id, group) in curGroups {
-            if priorGroups[id] != group {
-                await ChatStore.shared.markDirty(recordType: "ProviderModelGroupV3", recordId: id, operation: "upsert")
-            }
-        }
-        for id in priorGroups.keys where curGroups[id] == nil {
-            logger.info("[v3] emitV3MarkDirty: group \(id.prefix(8)) absent in current snapshot — NOT auto-deleting (explicit removal emits its own tombstone)")
-        }
     }
 
     /// Build `[String: T]` from a sequence of `(id, value)` pairs where
@@ -767,7 +612,7 @@ final class ProviderConfigStore: ObservableObject {
     /// `Dictionary(uniqueKeysWithValues:)` — that initializer traps on
     /// duplicate keys (Swift stdlib precondition), which has crashed
     /// the app when sync-merge paths or external Share Extension flows
-    /// produce arrays containing the same provider/entry/group id more
+    /// produce arrays containing the same provider/entry id more
     /// than once.
     static func dictByIdLastWins<T>(_ pairs: [(String, T)]) -> [String: T] {
         var out: [String: T] = [:]
@@ -776,22 +621,7 @@ final class ProviderConfigStore: ObservableObject {
         return out
     }
 
-    /// Reload config from disk (e.g. after iCloud sync overwrites the file).
-    ///
-    /// [T-icloud-modelgroup-member-loss] When V3 is the authoritative store,
-    /// reload from the SQLite DB (dumpProviderConfig — preserves group members
-    /// verbatim) instead of the V2 JSON. The legacy whole-file V2 sync path
-    /// (CloudSyncEngine) calls this after merging; routing it through the
-    /// member-truncating `load(from:)` is exactly what propagated group-member
-    /// deletions. The JSON branch remains for pre-migration / kill-switched
-    /// devices.
     func reloadFromDisk() async {
-        // [T-icloud-fresh-restore-provider-groups] Mirror the init gate: the V3
-        // DB is authoritative when V3 is on AND (migration ran OR the DB is
-        // non-empty). On a fresh iCloud-restore device the migrationCompleted
-        // flag is never set (no local JSON to migrate), so without the
-        // dbNonEmpty clause a reload here would fall back to the truncating
-        // V2 JSON path and drop inbound-synced group members.
         let migratedFlag = UserDefaults.standard.bool(forKey: "cloudSync.providerV3.migrationCompleted")
         var dbAuthoritative = false
         if let db, ProviderV3Bootstrap.isEnabled {
@@ -802,21 +632,13 @@ final class ProviderConfigStore: ObservableObject {
             }
         }
         if let db, dbAuthoritative {
-            let priorMembers = config.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
             let fresh = await db.dumpProviderConfig()
-            let freshMembers = fresh.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
-            GroupOrderLog.noteAll(reason: "reload-db", before: config.modelGroups,
-                                  after: fresh.modelGroups, detail: "stage=reloadFromDisk")   // [T-group-order-log]
             config = fresh
             lastSavedSnapshot = fresh
-            logger.info("[GroupLoad] reloadFromDisk: V3 DB dump — groups=\(fresh.modelGroups.count) groupMembers(\(priorMembers)→\(freshMembers))")
             objectWillChange.send()
             return
         }
-        logger.info("[GroupLoad] reloadFromDisk: V2 JSON path (no DB / v3 disabled / not migrated)")
         let reloadedFromJSON = Self.load(from: fileURL)
-        GroupOrderLog.noteAll(reason: "reload-json", before: config.modelGroups,
-                              after: reloadedFromJSON.modelGroups, detail: "stage=reloadFromDisk")   // [T-group-order-log]
         config = reloadedFromJSON
         objectWillChange.send()
     }

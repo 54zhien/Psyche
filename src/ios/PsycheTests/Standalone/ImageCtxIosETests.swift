@@ -152,7 +152,7 @@ let MSGS = C + "ChatStore+Messages.swift", DEL = C + "SessionDeletionSupport.swi
 let BUM = "Agent/BrowserUse/BrowserUseManager+Navigation.swift"
 let OAI = "Providers/OpenAI/OpenAIAgentProvider.swift", GEM = "Providers/Gemini/GeminiAgentProvider.swift", GEMP = "Providers/Gemini/GeminiProvider.swift"
 let AG = "Providers/Antigravity/AntigravityAgentProvider.swift", ANT = "Providers/Anthropic/AnthropicAgentProvider.swift"
-let ANTP = "Providers/Anthropic/AnthropicProvider.swift", OAUTH = "Providers/Anthropic/OAuthHTTPClient.swift", VGR = "Providers/VisionGroupResolver.swift"
+let ANTP = "Providers/Anthropic/AnthropicProvider.swift", OAUTH = "Providers/Anthropic/OAuthHTTPClient.swift", VGR = "Providers/VisionModelResolver.swift"
 
 // MARK: - Wiring: production goes through what the tests run
 
@@ -354,7 +354,7 @@ func baseReal() -> String {
 func providers() -> String {
     var out = ""
     func emit(_ s: String) { out += s + "\n" }
-    emit("enum VisionGroupResolver {")
+    emit("enum VisionModelResolver {")
     emit("    nonisolated static var isConfiguredCached: Bool { false }")
     emit(decl(VGR, "nonisolated static func visionImagePathNote(linuxPath: String?) -> String? {"))
     emit(decl(VGR, "nonisolated static func attachmentPlaceholder(linuxPath: String?) -> String {"))

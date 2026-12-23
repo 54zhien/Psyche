@@ -21,8 +21,7 @@ struct BackupBotRecord: Codable, Equatable {
     var isMain: Bool
     var isPrivate: Bool
     var pinnedAt: Date?
-    var executionTarget: BotExecutionTarget
-    var modelGroupId: String?
+    var avatarShape: BotAvatarShape
     var modelIdOverride: String?
     /// `ThinkingLevel.rawValue`, kept as a string like `BotProfile` does.
     var thinkingLevelOverride: String?
@@ -39,8 +38,7 @@ struct BackupBotRecord: Codable, Equatable {
         isMain = bot.isMain
         isPrivate = bot.isPrivate
         pinnedAt = bot.pinnedAt
-        executionTarget = bot.executionTarget
-        modelGroupId = bot.modelGroupId
+        avatarShape = bot.avatarShape
         modelIdOverride = bot.modelIdOverride
         thinkingLevelOverride = bot.thinkingLevelOverrideRaw
         toolPolicy = bot.toolPolicy
@@ -59,8 +57,7 @@ struct BackupBotRecord: Codable, Equatable {
         isMain = try c.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
         isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         pinnedAt = try c.decodeIfPresent(Date.self, forKey: .pinnedAt)
-        executionTarget = (try? c.decodeIfPresent(BotExecutionTarget.self, forKey: .executionTarget)) ?? .localIOS
-        modelGroupId = try c.decodeIfPresent(String.self, forKey: .modelGroupId)
+        avatarShape = (try? c.decode(BotAvatarShape.self, forKey: .avatarShape)) ?? .circle
         modelIdOverride = try c.decodeIfPresent(String.self, forKey: .modelIdOverride)
         thinkingLevelOverride = try c.decodeIfPresent(String.self, forKey: .thinkingLevelOverride)
         toolPolicy = (try? c.decodeIfPresent(BotToolPolicy.self, forKey: .toolPolicy)) ?? .default
@@ -85,8 +82,7 @@ struct BackupBotRecord: Codable, Equatable {
             isMain: id == BotProfile.defaultMainId,
             isPrivate: isPrivate,
             pinnedAt: pinnedAt,
-            executionTarget: executionTarget,
-            modelGroupId: modelGroupId,
+            avatarShape: avatarShape,
             modelIdOverride: modelIdOverride,
             thinkingLevelOverrideRaw: thinkingLevelOverride,
             toolPolicy: toolPolicy,

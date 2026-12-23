@@ -263,7 +263,7 @@ struct ProviderInstancesView: View {
         await ForceSyncHelper.bidirectionalSync(recordTypes: [
             "ProviderConfig", "ProviderConfigV2",
             "ProviderInstanceV3", "ProviderModelEntryV3",
-            "ProviderModelGroupV3", "ProviderThinkingRuleV3",
+            "ProviderThinkingRuleV3",
             "SubAgentV3",
         ])
         forceSyncToast = AppLocalized("Syncing providers via iCloud")

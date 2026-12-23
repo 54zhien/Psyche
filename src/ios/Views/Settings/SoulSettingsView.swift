@@ -100,7 +100,7 @@ struct SoulSettingsView: View {
                 dismiss()
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle(AppLocalized("Soul"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
@@ -139,8 +139,10 @@ struct SoulSettingsView: View {
 
     private var profileHeader: some View {
         VStack(spacing: PsycheSpacing.sm) {
-            BotAvatarView(name: name.isEmpty ? "Psyche" : name, size: 72)
-                .overlay { Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
+            let bot = botId.flatMap { BotStore.shared.bot(id: $0) }
+            BotAvatarView(name: name.isEmpty ? "Psyche" : name, size: 72,
+                          shape: bot?.avatarShape ?? .circle, accentHex: bot?.accentHex,
+                          ringColor: PsycheSettingsHairline.strokeColor, ringWidth: PsycheSpacing.px)
             Text(verbatim: name.isEmpty ? "Psyche" : name)
                 .font(PsycheTypography.titleLarge.weight(.bold))
                 .foregroundStyle(PsycheColors.textPrimary)

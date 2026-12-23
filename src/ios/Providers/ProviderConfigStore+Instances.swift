@@ -209,49 +209,16 @@ extension ProviderConfigStore {
     }
 
     func removeInstance(_ instanceId: String) {
-        // Collect entry UUIDs to remove from groups before deleting entries
         let removedEntryIds = Set(config.modelEntries.filter { $0.providerInstanceId == instanceId }.map(\.id))
-        // Capture groups that go empty as a side effect of this removal so we
-        // can tombstone them too — otherwise the other device's snapshot of
-        // those groups would resurrect them post-merge with no members.
-        let removedGroupIds = Set(config.modelGroups.filter { g in
-            // group will be empty after removing the entries we're about to drop
-            !g.memberEntryIds.isEmpty &&
-            g.memberEntryIds.allSatisfy { removedEntryIds.contains($0) }
-        }.map(\.id))
         config.instances.removeAll { $0.id == instanceId }
         // Remove associated model entries
         config.modelEntries.removeAll { $0.providerInstanceId == instanceId }
-        // Remove from groups — stamp member-removal tombstones so the removal
-        // survives the inbound union-merge on peers.
-        let nowTs = Date()
-        let groupsBeforePrune = config.modelGroups   // [T-group-order-log]
-        for i in config.modelGroups.indices {
-            let hit = config.modelGroups[i].memberEntryIds.filter { removedEntryIds.contains($0) }
-            guard !hit.isEmpty else { continue }
-            config.modelGroups[i].memberEntryIds.removeAll { removedEntryIds.contains($0) }
-            for e in hit {
-                config.modelGroups[i].removedMembers[e] = nowTs
-                config.modelGroups[i].addedMembers[e] = nil
-            }
-        }
-        GroupOrderLog.noteAll(reason: "entry-prune", before: groupsBeforePrune, after: config.modelGroups,
-                              detail: "cause=remove-instance instance=\(instanceId.prefix(8))")
-        // [T-icloud-provider-sync-consistency] Remove ONLY the groups that
-        // became empty as a direct result of THIS instance removal (computed
-        // above as removedGroupIds). The old code removed EVERY empty group —
-        // which also deleted a user's intentionally-empty group (newly created,
-        // or temporarily cleared) and propagated that deletion via tombstone.
-        config.modelGroups.removeAll { removedGroupIds.contains($0.id) }
-        // Remove from agent loop list
+        clearSelections(for: removedEntryIds)
         config.agentLoopModelEntryIds.removeAll { removedEntryIds.contains($0) }
         // Stamp tombstones so iCloud sync can propagate the delete instead
         // of resurrecting these ids from the peer's snapshot.
         Self.recordTombstone(in: &config.deletedInstances, ids: [instanceId])
         Self.recordTombstone(in: &config.deletedModelEntries, ids: Array(removedEntryIds))
-        if !removedGroupIds.isEmpty {
-            Self.recordTombstone(in: &config.deletedModelGroups, ids: Array(removedGroupIds))
-        }
         // Clean up credentials from Keychain
         ProviderKeychainHelper.deleteAPIKey(instanceId: instanceId)
         ProviderKeychainHelper.deleteOAuthToken(instanceId: instanceId)
@@ -259,19 +226,11 @@ extension ProviderConfigStore {
         ProviderKeychainHelper.deleteOAuthString(instanceId: instanceId, account: "oauth-gcp-project")
         ProviderKeychainHelper.deleteOAuthString(instanceId: instanceId, account: "manual-oauth-token")
         save()
-        // [T-icloud-provider-sync-consistency] Explicit V3 delete tombstones —
-        // emitV3MarkDirty no longer diff-infers deletions, so the instance, its
-        // cascaded entries, and any groups emptied by the removal must each
-        // emit their own delete record here.
         let entryIds = removedEntryIds
-        let groupIds = removedGroupIds
         Task {
             await ChatStore.shared.markDirty(recordType: "ProviderInstanceV3", recordId: instanceId, operation: "delete")
             for eid in entryIds {
                 await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: eid, operation: "delete")
-            }
-            for gid in groupIds {
-                await ChatStore.shared.markDirty(recordType: "ProviderModelGroupV3", recordId: gid, operation: "delete")
             }
         }
     }

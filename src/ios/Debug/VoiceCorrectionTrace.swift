@@ -112,7 +112,7 @@ actor VoiceCorrectionTrace {
         var changed: Bool?
         var appliedPairs: [[String: String]]?
         var rejectedReason: String?
-        var modelGroup: String?
+        var modelName: String?
         var totalMs: Int?
     }
 
@@ -155,7 +155,7 @@ actor VoiceCorrectionTrace {
             promptVocabTerms: promptVocabTerms, promptConfusionLines: promptConfusionLines,
             blockChars: blockChars, prompt: String(prompt.prefix(Self.maxPromptChars)),
             corrected: nil, changed: nil, appliedPairs: nil,
-            rejectedReason: nil, modelGroup: nil, totalMs: nil))
+            rejectedReason: nil, modelName: nil, totalMs: nil))
         if entries.count > maxEntries { entries.removeFirst(entries.count - maxEntries) }
         return id
     }
@@ -166,14 +166,14 @@ actor VoiceCorrectionTrace {
                 changed: Bool,
                 appliedPairs: [(from: String, to: String)],
                 rejectedReason: String?,
-                modelGroup: String,
+                modelName: String,
                 totalMs: Int) {
         guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[idx].corrected = corrected
         entries[idx].changed = changed
         entries[idx].appliedPairs = appliedPairs.map { ["from": $0.from, "to": $0.to] }
         entries[idx].rejectedReason = rejectedReason
-        entries[idx].modelGroup = modelGroup
+        entries[idx].modelName = modelName
         entries[idx].totalMs = totalMs
     }
 

@@ -139,27 +139,21 @@ enum BotRoomEngineChecks {
         let archived = BotRosterMember(id: "archived", name: "Archived", isHidden: true)
         let privateBot = BotRosterMember(id: "secret", name: "Secret", isPrivate: true)
         let held = BotRosterMember(id: "held", name: "Held")
-        let paused = BotRosterMember(id: "paused", name: "Paused")
         let dead = BotRosterMember(id: "dead", name: "Dead", activity: .dead)
         let atlas = BotRosterMember(id: "atlas", name: "Atlas")
 
-        let members = [writer, archived, privateBot, held, paused, dead, atlas]
+        let members = [writer, archived, privateBot, held, dead, atlas]
         let turnMembers = BotRoomEngine.roomTurnMembers(
             members,
-            heldInRoom: { $0.id == "held" },
-            botHeld: { $0.id == "paused" }
+            heldInRoom: { $0.id == "held" }
         )
         expect(
-            turnMembers.availableMembers.map(\.id) == ["writer", "held", "paused", "dead", "atlas"],
+            turnMembers.availableMembers.map(\.id) == ["writer", "held", "dead", "atlas"],
             "availableMembers excludes hidden and Private bots"
         )
         expect(
-            turnMembers.goalMembers.map(\.id) == ["writer", "paused", "dead", "atlas"],
-            "goalMembers excludes heldInRoom"
-        )
-        expect(
             turnMembers.routableMembers.map(\.id) == ["writer", "atlas"],
-            "routableMembers excludes heldInRoom, botHeld, and dead/unavailable"
+            "routableMembers excludes heldInRoom and dead/unavailable"
         )
 
         expect(
@@ -786,16 +780,12 @@ enum BotRoomEngineChecks {
             "requested reset triggers even with autoCompact off"
         )
 
-        // Engine displacement.
-        rooms.dispatched(threadId: "t4", botId: "editor1", engineId: "claude")
-        rooms.record(threadId: "t4", botId: "editor1", tokens: 162_000, window: 200_000)
-        expect(rooms.requestCompact(threadId: "t4", botId: "editor1"), "editor1 compact requested")
-        rooms.dispatched(threadId: "t4", botId: "codex-bot", engineId: "codex")
-        rooms.record(threadId: "t4", botId: "codex-bot", tokens: 30_000, window: 200_000)
-        expect(!rooms.dispatched(threadId: "t4", botId: "codex-bot", engineId: "codex"), "same bot dispatch does not displace")
-        expect(Set(rooms.forThread("t4").map { Array($0.keys) } ?? []) == ["editor1", "codex-bot"], "different engine keeps editor1")
-        expect(rooms.dispatched(threadId: "t4", botId: "editor3", engineId: "claude"), "same engine claude displaces editor1")
-        expect(rooms.forThread("t4") == ["codex-bot": BotRoomMemberContext(tokens: 30_000, window: 200_000)], "only codex-bot remains")
+        // The active speaker keeps the warm session until another member speaks.
+        rooms.record(threadId: "t4", botId: "editor1", tokens: 30_000, window: 200_000)
+        _ = rooms.dispatch(threadId: "t4", botId: "editor1", settings: nil)
+        expect(rooms.forThread("t4")?["editor1"] != nil, "same member keeps its reading")
+        _ = rooms.dispatch(threadId: "t4", botId: "editor3", settings: nil)
+        expect(rooms.forThread("t4") == nil, "previous member's reading is cleared")
         expect(rooms.takeReset(threadId: "t4", botId: "editor1", settings: nil) == nil, "displaced bot has no reset")
 
         // Idle expiration & keep-warm hold.

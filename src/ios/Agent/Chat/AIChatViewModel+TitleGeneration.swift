@@ -33,7 +33,7 @@ extension AIChatViewModel {
     }
 
     /// Call after each LLM stream completes to asynchronously generate a session title.
-    /// Retries up to 3 times across agent loop iterations if the title is still missing.
+    /// Retries up to 2 times across agent loop iterations if the title is still missing.
     /// Skips if a generation request is already in-flight to avoid wasting tokens.
     func generateSessionTitleIfNeeded(toolEntries: [(name: String, args: [String: Any])] = []) {
         // [T-p1-delegate-task] A helper session keeps its "Agent · <title>"
@@ -147,17 +147,12 @@ extension AIChatViewModel {
                 // title then blocked every later attempt via the title-exists
                 // guard above — a single transient 429 froze "title = prompt
                 // text" permanently. Manual regenerate always worked because it
-                // walks regenerateTitleCandidates; do the same here: up to 3
-                // candidate models (session sub → session primary → other
-                // eligible entries), short backoff between tries, and the
+                // walks regenerateTitleCandidates; do the same here: up to 2
+                // candidate models (secondary then primary), with a
+                // short backoff between tries, and the
                 // fallback only after ALL of them fail.
                 var candidates = await Self.regenerateTitleCandidates(sessionId: sessionId)
                 if candidates.isEmpty, let subEntry { candidates = [subEntry] }
-                // [T-titlegen-group-order] Candidates now include the FULL
-                // bound group in router order (A→B→C…) before cross-tier
-                // degradation; cap at 6 so a typical 6-member sub group can be
-                // exhausted before the first-message fallback, without letting
-                // a huge model pool spin forever.
                 let tries = Array(candidates.prefix(6))
                 var trimmed = ""
                 var category: String? = nil

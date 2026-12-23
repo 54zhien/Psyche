@@ -66,8 +66,6 @@ extension Notification.Name {
     /// Posted when the user wants to move input (text + attachments) to another session.
     /// userInfo: ["targetId": String]
     static let moveInputToSession = Notification.Name("moveInputToSession")
-    /// Posted when a session's model binding changes (group or direct entry).
-    /// userInfo: ["sessionId": String] and optionally ["groupId": String] when bound to a group.
     static let sessionModelBindingChanged = Notification.Name("sessionModelBindingChanged")
 
     /// Posted by any path that's about to take over the screen (incoming
@@ -442,8 +440,6 @@ struct PsycheApp: App {
                     // [T-tools-granular-switches] Carry the one-round master
                     // Tools switch forward into the per-tool Agents switch.
                     AgentToolSwitch.migrateLegacyIfNeeded()
-                    // For existing users with no model groups, create a default group silently
-                    Task { await ProviderConfigStore.shared.createDefaultGroupIfNeeded() }
                     shareLog.info("[Share] onAppear — checking for pending share")
                     shareCoordinator.checkForPendingShare()
                     // Set up background keep-alive manager

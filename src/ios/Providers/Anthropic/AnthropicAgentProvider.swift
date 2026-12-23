@@ -22,12 +22,6 @@ final class AnthropicAgentProvider: AgentProvider {
     /// network error. 2 retries = up to 3 total attempts, with 1s + 2s backoff.
     private static let maxStreamConnectRetries = 2
 
-    /// True for transient connection drops that are safe to retry transparently:
-    /// the request never reached the server intent (or the socket died before any
-    /// bytes), so re-issuing it can't duplicate work. Scoped to NSURLError codes
-    /// only — auth (401), rate-limit (429), and HTTP 4xx/5xx are NOT in
-    /// NSURLErrorDomain (the SDK surfaces them as decoding/provider errors), so
-    /// they never match here and continue to flow to mapError() → group fallback.
     private static func isTransientNetworkError(_ error: Error) -> Bool {
         let nsError = error as NSError
         guard nsError.domain == NSURLErrorDomain else { return false }
@@ -211,16 +205,6 @@ final class AnthropicAgentProvider: AgentProvider {
         #if DEBUG
         AgentRequestTrace.shared.step("anthropic.streamMessage", detail: "calling provider.service.streamMessage")
         #endif
-        // Bounded transparent retry for transient network drops while OPENING the
-        // stream. A `-1005` (NetworkConnectionLost) / `-1009` (NotConnectedToInternet)
-        // here means the connection died before any event was yielded to the
-        // consumer, so retrying is invisible — nothing has been emitted to replay.
-        // Retries are intentionally confined to this establishment phase: a drop
-        // mid-stream (after deltas have been yielded, see the consumer Task below)
-        // CANNOT be transparently retried without duplicating content, so that
-        // path stays terminal. Only transient NSURLError codes are retried; auth
-        // (401), rate-limit (429), 4xx/5xx and any non-network error fall straight
-        // through to mapError() → group fallback, unchanged. [diag-0800 Q2 / -1005]
         let stream: AsyncThrowingStream<MessageStreamResponse, Error>
         var establishAttempt = 0
         while true {
@@ -417,14 +401,6 @@ final class AnthropicAgentProvider: AgentProvider {
                     }
                     continuation.finish()
                 } catch {
-                    // Terminal: a drop HERE is mid-stream. Even a transient
-                    // network error (-1005/-1009) is NOT auto-retried at this
-                    // point — deltas may already have been yielded to the
-                    // consumer, and re-issuing the request would duplicate the
-                    // partial assistant content. Transparent retry is confined to
-                    // the establishment phase above (pre-yield). This surfaces to
-                    // the agent loop, which attaches the error to the assistant
-                    // bubble and lets the group's fallback / Resume handle it.
                     let errorDesc = (error as NSError).localizedDescription
                     logger.error("Stream error: \(errorDesc)")
                     // Try appending to the most recent captured request (from URLProtocol),
@@ -548,25 +524,6 @@ final class AnthropicAgentProvider: AgentProvider {
         return Self.mergeConsecutiveSameRole(mapped)
     }
 
-    /// Ensure every `tool_use` is answered by a `tool_result` in the message
-    /// directly after its assistant turn. Anthropic rejects a request with 400
-    /// (`tool_use ids were found without tool_result blocks immediately after`)
-    /// when any tool_use is left dangling.
-    ///
-    /// A tool_use can end up unanswered when the stream was interrupted while
-    /// the tool was still executing (network drop, VM/session torn down mid
-    /// tool, app backgrounded then the request retried, or a model-group
-    /// fallback re-sending a turn whose tool_result was never committed to
-    /// agentHistory). The startup-time orphan sweep in `runAgentLoop` only
-    /// catches dangling tool_uses present *before* the loop began — one
-    /// produced mid-run (then re-sent on fallback) slips past it. Healing here,
-    /// at the provider boundary, covers every outbound payload regardless of
-    /// how the dangle arose.
-    ///
-    /// For each assistant message, any tool_use id not satisfied by a
-    /// tool_result in the immediately-following user message gets a synthetic
-    /// error tool_result spliced into a user message right after the assistant
-    /// turn. Operates on a value-typed copy; stored history is untouched.
     private static func injectMissingToolResults(_ messages: [AgentMessage]) -> [AgentMessage] {
         var result: [AgentMessage] = []
         result.reserveCapacity(messages.count + 2)

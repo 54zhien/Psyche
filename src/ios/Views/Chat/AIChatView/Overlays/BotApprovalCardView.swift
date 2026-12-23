@@ -100,7 +100,7 @@ struct BotApprovalCardView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: PsycheSpacing.smPlus) {
-            BotAvatarView(name: bot?.name ?? "", size: 30)
+            BotAvatarView(bot: bot, size: 30)
                 .frame(width: 36, height: 36)
                 .background(
                     PsycheColors.bgListIcon,

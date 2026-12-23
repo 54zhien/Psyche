@@ -118,7 +118,7 @@ private struct HomeStarMainAvatar: View {
     let size: CGFloat
 
     var body: some View {
-        BotAvatarView(name: bot.name, size: size)
+        BotAvatarView(bot: bot, size: size)
             .overlay(alignment: .bottomTrailing) {
                 HomeStarBadge()
             }
@@ -218,7 +218,7 @@ struct HomeRoomAvatarView: View {
 
     private func memberAvatar(_ bot: BotProfile, avatarSize: CGFloat) -> some View {
         BotAvatarView(
-            name: bot.name,
+            bot: bot,
             size: avatarSize,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: max(1.5, size * 0.022)

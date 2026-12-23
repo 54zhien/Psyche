@@ -427,8 +427,7 @@ final class ThinkingRulesRegressionTests: XCTestCase {
     /// models.dev often lists an incomplete set for a model we know reaches Max —
     /// gpt-5.6-sol has an explicit `.max` rule yet commonly declares only
     /// ["low","medium","high"] — and taking the declared top verbatim hid Max from the
-    /// picker for exactly the models the rule exists to describe (user report:
-    /// "模型组配了极高，会话里却不展示极高").
+    /// picker for exactly the models the rule exists to describe.
     func testIncompleteDeclarationDoesNotLowerRuleCeiling() {
         let m = model("gpt-5.6-sol", effortValues: ["low", "medium", "high"])
         XCTAssertEqual(

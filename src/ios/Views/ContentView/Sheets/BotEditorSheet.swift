@@ -2,11 +2,6 @@
 //  BotEditorSheet.swift
 //  Psyche - home screen (session list, navigation, settings entry)
 //
-//  Create / edit a first-class Bot. Modeled on the native Settings forms:
-//  a NavigationStack + Form with Identity, Personality (SOUL.md), Model &
-//  Thinking, Capabilities and Execution Target sections. Saving writes the
-//  profile through BotStore and the personality through SoulStore in one
-//  update, with the same 2000-token body cap the rest of the app enforces.
 //
 
 import SwiftUI
@@ -32,12 +27,13 @@ struct BotEditorSheet: View {
     @ObservedObject private var skillStore = SkillStore.shared
 
     @State private var name: String
-    @State private var roleSummary: String
     @State private var isPrivate: Bool
     @State private var style: String
     @State private var soulBody: String
     @State private var soulLang: String
-    @State private var modelGroupId: String?
+    @State private var avatarShape: BotAvatarShape
+    @State private var accentHex: String
+    @State private var modelEntryId: String?
     @State private var thinkingLevel: ThinkingLevel?
     @State private var shellEnabled: Bool
     @State private var browserEnabled: Bool
@@ -47,14 +43,11 @@ struct BotEditorSheet: View {
     @State private var selectedMCPIds: Set<String>
     @State private var inheritAllSkills: Bool
     @State private var selectedSkillIds: Set<String>
-    @State private var selectedTemplateId: String?
     @State private var approvalMode: BotApprovalMode
     @State private var autoApproveRules: BotAutoApproveRules
     @State private var alwaysAllow: [String]
     @State private var newAlwaysAllowEntry: String
     @State private var alwaysAllowError: String?
-    @State private var isPaused: Bool
-    @State private var pausedAt: Date?
     @State private var didLoadSoul = false
     @State private var isSaving = false
     @State private var presentedFeature: BotFeatureDestination?
@@ -68,12 +61,18 @@ struct BotEditorSheet: View {
         let allowedSkills = policy.allowedSkillIds
 
         _name = State(initialValue: existingBot?.name ?? "")
-        _roleSummary = State(initialValue: existingBot?.roleSummary ?? "")
         _isPrivate = State(initialValue: existingBot?.isPrivate ?? initialIsPrivate)
         _style = State(initialValue: "")
         _soulBody = State(initialValue: "")
         _soulLang = State(initialValue: "auto")
-        _modelGroupId = State(initialValue: existingBot?.modelGroupId)
+        _avatarShape = State(initialValue: existingBot?.avatarShape ?? .robot)
+        _accentHex = State(initialValue: existingBot?.accentHex ?? existingBot.map { BotAvatarView.defaultHex(for: $0.name) } ?? "#2563EB")
+        let modelReference = existingBot?.modelIdOverride
+        let currentModel = modelReference.flatMap { id in
+            ProviderConfigStore.shared.entry(for: id) ??
+            ProviderConfigStore.shared.chatEntries.first { $0.model.id == id }
+        }
+        _modelEntryId = State(initialValue: currentModel?.id ?? modelReference)
         _thinkingLevel = State(initialValue: existingBot?.thinkingLevelOverride)
         _shellEnabled = State(initialValue: policy.shellEnabled)
         _browserEnabled = State(initialValue: policy.browserEnabled)
@@ -83,14 +82,11 @@ struct BotEditorSheet: View {
         _selectedMCPIds = State(initialValue: Set(allowedMCP ?? []))
         _inheritAllSkills = State(initialValue: allowedSkills == nil)
         _selectedSkillIds = State(initialValue: Set(allowedSkills ?? []))
-        _selectedTemplateId = State(initialValue: nil)
         _approvalMode = State(initialValue: existingBot?.approvalMode ?? .defaultMode)
         _autoApproveRules = State(initialValue: existingBot?.autoApproveRules ?? .default)
         _alwaysAllow = State(initialValue: BotApprovalPolicy.normalizedAlwaysAllowList(existingBot?.alwaysAllow ?? []))
         _newAlwaysAllowEntry = State(initialValue: "")
         _alwaysAllowError = State(initialValue: nil)
-        _isPaused = State(initialValue: existingBot?.isPaused ?? false)
-        _pausedAt = State(initialValue: existingBot?.pausedAt)
     }
 
     private var isMain: Bool { existingBot?.isMain == true }
@@ -109,19 +105,23 @@ struct BotEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if existingBot == nil {
-                    templateSection
-                }
                 identitySection
-                personalitySection
+                avatarSection
+                if !isMain {
+                    outlinedSection {
+                        Toggle("Private Bot", isOn: $isPrivate)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 56)
+                    }
+                }
                 modelSection
-                capabilitiesSection
+                personalitySection
                 approvalsSection
+                allowedToolsSection
+                capabilitiesSection
                 if existingBot != nil {
                     featuresSection
                 }
-                pauseSection
-                executionSection
             }
             .navigationTitle(Text(LocalizedStringKey(existingBot == nil ? "New Bot" : "Edit Bot")))
             .navigationBarTitleDisplayMode(.inline)
@@ -150,100 +150,89 @@ struct BotEditorSheet: View {
                 guard !inherit, selectedSkillIds.isEmpty else { return }
                 selectedSkillIds = Set(skillStore.skills.filter(\.isEnabled).map(\.id))
             }
-            .onChange(of: selectedTemplateId) { templateId in
-                guard let id = templateId,
-                      let template = BotTemplates.template(id: id) else { return }
-                applyTemplate(template)
-            }
-            .onChange(of: isPaused) { paused in
-                if paused {
-                    if pausedAt == nil {
-                        pausedAt = existingBot?.pausedAt ?? Date()
-                    }
-                } else {
-                    pausedAt = nil
-                }
-            }
         }
     }
 
-    // MARK: - Template
-
-    private var selectedTemplate: BotTemplate? {
-        guard let selectedTemplateId else { return nil }
-        return BotTemplates.template(id: selectedTemplateId)
-    }
-
-    private var templateSection: some View {
+    private func outlinedSection<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         Section {
-            Picker("Start from", selection: $selectedTemplateId) {
-                Text("Blank").tag(String?.none)
-                ForEach(BotTemplates.all) { template in
-                    Text(verbatim: template.localizedName).tag(Optional(template.id))
-                }
-            }
-        } header: {
-            Text("Template")
-        } footer: {
-            if let template = selectedTemplate {
-                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                    Text(verbatim: template.localizedSummary)
-                    Text(verbatim: template.localizedNeeds)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                }
-            } else {
-                Text("Choose a template to fill in the name, role and personality. You can edit every field afterwards.")
-            }
+            VStack(spacing: 0) { content() }
+                .psycheSettingsCapsulePill()
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         }
     }
-
-    private func applyTemplate(_ template: BotTemplate) {
-        name = template.localizedName
-        roleSummary = template.localizedSummary
-        soulBody = Self.bodyFittingTokenLimit(template.instructions)
-    }
-
-    /// Truncates a template's prompt on a word boundary so the SOUL.md body stays within the token cap.
-    private static func bodyFittingTokenLimit(_ body: String) -> String {
-        guard SoulStore.tokenCount(body) > SoulStore.bodyTokenLimit else { return body }
-        let words = body.split(whereSeparator: { $0.isWhitespace }).map { String($0) }
-        var low = 0
-        var high = words.count
-        var best = ""
-        while low <= high {
-            let mid = (low + high) / 2
-            let candidate = words.prefix(mid).joined(separator: " ")
-            if SoulStore.tokenCount(candidate) <= SoulStore.bodyTokenLimit {
-                best = candidate
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
-        }
-        return best
-    }
-
-    // MARK: - Identity
 
     private var identitySection: some View {
         Section {
-            HStack(spacing: PsycheSpacing.md) {
-                BotAvatarView(name: name, size: 40)
-
-                TextField("Name", text: $name)
+            VStack(spacing: 14) {
+                BotAvatarView(name: name, size: 104, shape: avatarShape, accentHex: accentHex)
+                    .accessibilityHidden(true)
+                TextField("Enter Bot name", text: $name)
+                    .font(.title2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .submitLabel(.done)
+                    .frame(minHeight: 44)
             }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
 
-            TextField("e.g. Coding assistant, Daily planner", text: $roleSummary)
-
-            if !isMain {
-                Toggle("Private Bot", isOn: $isPrivate)
+    private var avatarSection: some View {
+        outlinedSection {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(BotAvatarView.paletteHex.indices, id: \.self) { index in
+                            let hex = BotAvatarView.paletteHex[index]
+                            let selected = accentHex.uppercased() == hex
+                            Button { accentHex = hex } label: {
+                                Circle()
+                                    .fill(BotAvatarView.color(hex: hex))
+                                    .frame(width: 32, height: 32)
+                                    .overlay {
+                                        if selected {
+                                            Image(systemName: "checkmark").font(.body.bold()).foregroundStyle(.white)
+                                        }
+                                    }
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .id(hex)
+                            .accessibilityLabel(Text(BotAvatarView.colorNames[index]))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                .onAppear { proxy.scrollTo(accentHex.uppercased(), anchor: .center) }
             }
-        } header: {
-            Text("Identity")
-        } footer: {
-            if !isMain {
-                Text("Private Bots get an isolated workspace and memory. They never read the global GLOBAL.md or shared directory, and they will not join group chats in a future release.")
+            .padding(.vertical, 10)
+            PsycheSettingsNovaDivider().padding(.horizontal, 18)
+            HStack(spacing: 0) {
+                ForEach(BotAvatarShape.allCases, id: \.self) { shape in
+                    let selected = shape == avatarShape
+                    Button { avatarShape = shape } label: {
+                        BotAvatarView(name: name, size: 34, shape: shape, accentHex: accentHex)
+                            .frame(width: 46, height: 46)
+                            .background {
+                                if selected {
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(PsycheColors.textPrimary, lineWidth: 1.5)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(shape.label))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
             }
+            .padding(12)
         }
     }
 
@@ -281,25 +270,73 @@ struct BotEditorSheet: View {
 
     // MARK: - Model & Thinking
 
-    private var modelSection: some View {
-        Section {
-            Picker("Model Group", selection: $modelGroupId) {
-                Text("Default").tag(String?.none)
-                ForEach(providerStore.modelGroups) { group in
-                    Text(group.name).tag(Optional(group.id))
-                }
-            }
+    private var selectedEntry: ModelEntry? {
+        guard let id = modelEntryId else { return providerStore.defaultPrimaryEntry }
+        return providerStore.entry(for: id)
+    }
 
-            Picker("Thinking Level", selection: $thinkingLevel) {
-                Text("Default").tag(ThinkingLevel?.none)
-                ForEach(ThinkingLevel.allCases, id: \.self) { level in
-                    Text(level.displayName).tag(Optional(level))
+    private var thinkingSteps: [ThinkingLevel?] {
+        let levels = selectedEntry?.selectableThinkingLevels ?? ThinkingLevel.allCases.filter { $0 != .off }
+        return [nil, .off] + levels.map { Optional($0) }
+    }
+
+    private var modelSection: some View {
+        outlinedSection {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Model").fixedSize()
+                    Spacer(minLength: 12)
+                    let defaultLabel = providerStore.defaultPrimaryEntry == nil
+                        ? AppLocalized("No model selected") : AppLocalized("Default")
+                    Menu {
+                        let choices = providerStore.chatEntries
+                        Picker("Model", selection: $modelEntryId) {
+                            Text(verbatim: defaultLabel).tag(String?.none)
+                            ForEach(choices) { entry in
+                                let provider = providerStore.instance(for: entry.providerInstanceId)?.label ?? ""
+                                Text(verbatim: "\(entry.model.displayName) · \(provider)").tag(Optional(entry.id))
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        if choices.isEmpty {
+                            Text("No available models")
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(verbatim: modelEntryId == nil ? defaultLabel :
+                                selectedEntry?.model.displayName ?? AppLocalized("Unavailable"))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.medium))
+                        }
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(Text("Model"))
                 }
+                .frame(minHeight: 56)
+                PsycheSettingsNovaDivider()
+                let steps = thinkingSteps
+                let level = thinkingLevel?.displayName ?? AppLocalized("Default")
+                HStack {
+                    Text("Thinking Level")
+                    Spacer()
+                    Text(verbatim: level).foregroundStyle(PsycheColors.textSecondary)
+                }
+                .padding(.top, 14)
+                Slider(value: Binding(
+                    get: { Double(steps.firstIndex(of: thinkingLevel) ?? 0) },
+                    set: { thinkingLevel = steps[min(steps.count - 1, max(0, Int($0.rounded())))] }
+                ), in: 0...Double(steps.count - 1), step: 1)
+                .accessibilityLabel(Text("Thinking Level"))
+                .accessibilityValue(Text(verbatim: level))
+                .padding(.vertical, 10)
             }
-        } header: {
-            Text("Model & Thinking")
-        } footer: {
-            Text("Default follows the app-wide model selection and thinking settings. A group routes requests across its member models.")
+            .padding(.horizontal, 18)
+        }
+        .onChange(of: modelEntryId) { _ in
+            if !thinkingSteps.contains(thinkingLevel) { thinkingLevel = nil }
         }
     }
 
@@ -411,16 +448,33 @@ struct BotEditorSheet: View {
                     Toggle("Web search", isOn: $autoApproveRules.webSearch)
                 }
             }
+        } header: {
+            Text("Approvals")
+        } footer: {
+            Text(verbatim: approvalMode.localizedDetail)
+        }
+    }
 
+    private var allowedToolsSection: some View {
+        Section {
             VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
                 HStack(spacing: PsycheSpacing.sm) {
                     TextField("Tool name or pattern", text: $newAlwaysAllowEntry)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button("Add") {
-                        addAlwaysAllowEntry()
+                    let canAdd = !newAlwaysAllowEntry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && alwaysAllow.count < BotApprovalPolicy.maxAlwaysAllowEntries
+                    Button(action: addAlwaysAllowEntry) {
+                        Text("Add")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(canAdd ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 34)
+                            .background(canAdd ? PsycheColors.interactivePrimaryBg : PsycheColors.textPrimary.opacity(0.08), in: Capsule())
+                            .frame(minHeight: 44)
                     }
-                    .disabled(newAlwaysAllowEntry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .buttonStyle(.plain)
+                    .disabled(!canAdd)
                 }
 
                 Text(verbatim: "\(alwaysAllow.count) / \(BotApprovalPolicy.maxAlwaysAllowEntries)")
@@ -453,12 +507,9 @@ struct BotEditorSheet: View {
                 }
             }
         } header: {
-            Text("Approvals")
+            Text("Always allowed tools")
         } footer: {
-            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                Text(verbatim: approvalMode.localizedDetail)
-                Text("Always allow matches tool names or patterns (for example mcp__*__read_*). Up to 200 entries, normalized to lowercase. Entries can approve writes, destructive actions, or sends, but never a question to a person.")
-            }
+            Text("Matching tools can write, delete, or send without asking. Use * to match multiple names.")
         }
     }
 
@@ -568,35 +619,6 @@ struct BotEditorSheet: View {
         }
     }
 
-    // MARK: - Pause
-
-    private var pauseSection: some View {
-        Section {
-            Toggle("Pause this Bot", isOn: $isPaused)
-        } header: {
-            Text("Paused")
-        } footer: {
-            if isPaused {
-                Text("This Bot is paused: new messages, routines, and handoffs are held or skipped until you resume it. Existing conversations, memory, settings, and routines are kept.")
-                    .foregroundStyle(PsycheColors.statusErrorText)
-            } else {
-                Text("Pausing keeps conversations, memory, settings, and routines, and stops new work immediately. Turn this off to resume.")
-            }
-        }
-    }
-
-    // MARK: - Execution Target
-
-    private var executionSection: some View {
-        Section {
-            LabeledContent("Runs on", value: AppLocalized("This iPhone (Local iSH + Native)"))
-        } header: {
-            Text("Execution Target")
-        } footer: {
-            Text("Remote Windows/macOS host arrives in Phase 3.")
-        }
-    }
-
     // MARK: - Load / save
 
     private func loadSoulIfNeeded() {
@@ -634,53 +656,38 @@ struct BotEditorSheet: View {
 
             var updated = existingBot
             updated.name = trimmedName
-            updated.roleSummary = roleSummary
             updated.isPrivate = isMain ? existingBot.isPrivate : isPrivate
-            updated.modelGroupId = modelGroupId
+            updated.avatarShape = avatarShape
+            updated.accentHex = accentHex
+            updated.modelIdOverride = modelEntryId
             updated.thinkingLevelOverride = thinkingLevel
             updated.toolPolicy = policy
             updated.approvalMode = approvalMode
             updated.autoApproveRules = autoApproveRules
             updated.alwaysAllow = normalizedAlwaysAllow
-            updated.pausedAt = isPaused ? (pausedAt ?? existingBot.pausedAt ?? Date()) : nil
 
             await botStore.updateBot(updated, soulFile: soulFile)
             var saved = botStore.bot(id: updated.id) ?? updated
             saved.approvalMode = updated.approvalMode
             saved.autoApproveRules = updated.autoApproveRules
             saved.alwaysAllow = updated.alwaysAllow
-            saved.pausedAt = updated.pausedAt
             onSaved(saved)
         } else {
-            var created = await botStore.createBot(
+            let created = await botStore.createBot(
                 name: trimmedName,
-                roleSummary: roleSummary,
+                accentHex: accentHex,
                 isPrivate: isPrivate,
-                modelGroupId: modelGroupId,
+                avatarShape: avatarShape,
+                modelIdOverride: modelEntryId,
                 thinkingLevelOverride: thinkingLevel,
                 toolPolicy: policy,
+                approvalMode: approvalMode,
+                autoApproveRules: autoApproveRules,
+                alwaysAllow: normalizedAlwaysAllow,
                 soulStyle: style,
                 soulLang: soulLang,
                 soulBody: soulBody
             )
-            let desiredPausedAt = isPaused ? (pausedAt ?? Date()) : nil
-            let needsProfileUpdate = created.approvalMode != approvalMode
-                || created.autoApproveRules != autoApproveRules
-                || created.alwaysAllow != normalizedAlwaysAllow
-                || created.pausedAt != desiredPausedAt
-            if needsProfileUpdate {
-                created.approvalMode = approvalMode
-                created.autoApproveRules = autoApproveRules
-                created.alwaysAllow = normalizedAlwaysAllow
-                created.pausedAt = desiredPausedAt
-                await botStore.updateBot(created)
-                let reloaded = botStore.bot(id: created.id) ?? created
-                created = reloaded
-                created.approvalMode = approvalMode
-                created.autoApproveRules = autoApproveRules
-                created.alwaysAllow = normalizedAlwaysAllow
-                created.pausedAt = desiredPausedAt
-            }
             onSaved(created)
         }
         dismiss()
@@ -688,44 +695,6 @@ struct BotEditorSheet: View {
 }
 
 // MARK: - Localized display
-
-// BotTemplates and BotModels stay Foundation-only so their standalone
-// typechecks keep passing; localized display values live at the UI layer.
-extension BotTemplate {
-    var localizedName: String {
-        AppLocalized(String.LocalizationValue(stringLiteral: name))
-    }
-
-    var localizedSummary: String {
-        AppLocalized(String.LocalizationValue(stringLiteral: summary))
-    }
-
-    var localizedDescription: String {
-        AppLocalized(String.LocalizationValue(stringLiteral: description))
-    }
-
-    var localizedCategory: String {
-        AppLocalized(String.LocalizationValue(stringLiteral: category))
-    }
-
-    var localizedNeeds: String {
-        AppLocalized(String.LocalizationValue(stringLiteral: needs))
-    }
-
-    var localizedExamples: [String] {
-        examples.map { AppLocalized(String.LocalizationValue(stringLiteral: $0)) }
-    }
-}
-
-extension BotTemplateSkill {
-    var localizedTitle: String {
-        AppLocalized(String.LocalizationValue(stringLiteral: title))
-    }
-
-    var localizedSummary: String {
-        AppLocalized(String.LocalizationValue(stringLiteral: summary))
-    }
-}
 
 extension BotApprovalMode {
     var localizedDisplayName: String {

@@ -17,8 +17,6 @@ final class LocalSwiftBotRuntime: BotRuntime {
 
     private init() {}
 
-    var targetKindKey: String { "localIOS" }
-
     func isRunning(sessionId: String) -> Bool {
         (ViewModelCache.shared.get(for: sessionId)?.isProcessing ?? false)
             || SessionActivityTracker.shared.activeSessions.contains(sessionId)

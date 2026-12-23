@@ -734,21 +734,6 @@ final class ViewModelCache {
 
     // MARK: - Unsent new chats [Psyche#433]
 
-    /// New chats the user left with something typed but never sent, keyed by
-    /// the model group the chat was opened for ("" = none).
-    ///
-    /// A new chat has no session id, so its ViewModel is never in `cache` and
-    /// its composer text died with the view: typing in a new chat and going
-    /// back lost the text, while an existing session kept it (its cached VM
-    /// holds `inputText`). Parking the VM gives a new chat the same memory-only
-    /// draft lifetime as an existing session, and the next new chat opened for
-    /// the same group picks it up. Deliberately not a session row: writing one
-    /// per abandoned draft would fill the list with empty sessions.
-    ///
-    /// [Psyche#433 TTL] A parked draft is kept for `ParkedDrafts.lifetime`
-    /// (15 minutes) from the moment it is parked, then dropped: a new chat
-    /// opened hours later starts empty instead of showing stale text, and an
-    /// abandoned draft (with its attachments) does not stay in memory.
     private var parkedNewChats = ParkedDrafts<AIChatViewModel>()
 
     /// The clock the parking slots read. Replaced in tests; never slept on.
@@ -808,9 +793,9 @@ final class ViewModelCache {
     /// Park `vm` if it is a never-sent new chat holding text or attachments.
     /// A VM with nothing to keep clears its group's slot instead, so a draft
     /// the user emptied before leaving is not brought back later.
-    func parkNewChatIfUnsent(_ vm: AIChatViewModel, groupId: String?) {
+    func parkNewChatIfUnsent(_ vm: AIChatViewModel) {
         guard vm.sessionId == nil, vm.remoteDeviceId == nil, !vm.isProcessing else { return }
-        let key = groupId ?? ""
+        let key = ""
         let now = parkedDraftClock()
         if vm.hasUnsentDraft {
             parkedNewChats.park(vm, key: key, now: now)
@@ -820,12 +805,9 @@ final class ViewModelCache {
         }
     }
 
-    /// The parked new chat for `groupId`, removed from the slot so it can only
-    /// ever back one view. nil once it has been parked for longer than
-    /// `ParkedDrafts.lifetime`.
-    func takeParkedNewChat(groupId: String?) -> AIChatViewModel? {
+    func takeParkedNewChat() -> AIChatViewModel? {
         let before = parkedNewChats.count
-        guard let vm = parkedNewChats.take(key: groupId ?? "", now: parkedDraftClock()) else {
+        guard let vm = parkedNewChats.take(key: "", now: parkedDraftClock()) else {
             if parkedNewChats.count < before {
                 logger.info("🔄SESSION ViewModelCache takeParkedNewChat — \(before - parkedNewChats.count) expired draft(s) dropped")
             }

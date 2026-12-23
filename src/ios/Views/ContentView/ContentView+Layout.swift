@@ -8,7 +8,6 @@ enum HomeNavRoute: Hashable {
 enum HomeFilterKind: String, CaseIterable, Identifiable {
     case working
     case needsReply
-    case paused
     case idle
     case failed
     case scheduled
@@ -19,7 +18,6 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
         switch self {
         case .working: "Working"
         case .needsReply: "Needs Reply"
-        case .paused: "Paused"
         case .idle: "Idle"
         case .failed: "Failed Status"
         case .scheduled: "Scheduled"
@@ -91,8 +89,7 @@ extension ContentView {
             // the existing StateObject stays mounted. Pass the real ID so a
             // later appearance can recover the same VM from the cache.
             AIChatView(sessionId: persistedSessionId(for: id),
-                       draftId: Self.isNewSessionId(id) ? id : nil,
-                       initialGroupId: Self.extractGroupId(from: id))
+                       draftId: Self.isNewSessionId(id) ? id : nil)
         }
     }
 }

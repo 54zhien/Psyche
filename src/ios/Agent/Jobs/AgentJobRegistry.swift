@@ -200,12 +200,6 @@ final class AgentJob: Identifiable {
     /// stop a timer X had started, and no surface could report that X still
     /// had one planned.
     var creatorSessionId: String?
-    /// [T-scheduled-thinking-level] `--thinking off|low|medium|high|xhigh`.
-    ///
-    /// nil = don't touch the session's level: a `.followUp` / `.rerun` job keeps
-    /// whatever the conversation it lands in already uses, and a `.new` session
-    /// keeps whatever its group default gives it. Only an explicit flag
-    /// overrides, so every existing job behaves exactly as before.
     var thinkingLevel: ThinkingLevel?
     /// Producer hook run by `finish` before `then` (background helpers use
     /// it to write the final JSON into the parent's tool block).
@@ -347,7 +341,7 @@ final class AgentJobRegistry: ObservableObject {
     ///
     /// Stored as the original tool arguments rather than a half-built job: the
     /// wait can be long, and re-running the whole entry point re-resolves the
-    /// sub agent definition, the model group and every limit against the state
+    /// sub agent definition, the chosen model and every limit against the state
     /// that is true when it actually starts.
     // BEGIN PerParentQueue
     struct QueuedDelegation {

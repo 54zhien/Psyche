@@ -943,20 +943,20 @@ extension AIChatViewModel {
                 }
                 meta += "\nMIME: \(inference.mimeType)"
 
-                // [T-ios-vision-group #182] Two ways to answer this call.
+                // [T-ios-vision-model #182] Two ways to answer this call.
                 //
                 // Native-vision models keep the original behaviour exactly:
                 // attach the pixels and let the model look at them.
                 //
                 // A model WITHOUT native vision only reaches this line because a
-                // Vision Group is configured (that's the tool-exposure gate), so
+                // vision model is configured (that's the tool-exposure gate), so
                 // hand the bytes to that group and return its DESCRIPTION as
                 // text. Crucially we then leave `toolImageData` nil: attaching
                 // pixels a text-only model can't decode is what the providers
                 // silently drop today, and on the OpenAI Chat Completions path
                 // they'd be dropped without even a placeholder.
-                // [T-ios-vision-group-t264 #182] Optional caller-supplied question
-                // about the image. Only load-bearing on the vision-group branch —
+                // [T-ios-vision-model-t264 #182] Optional caller-supplied question
+                // about the image. Only load-bearing on the vision-model branch —
                 // there it steers the describing model, which is the host model's
                 // only way to follow up on a detail it cannot look at itself.
                 let visionPrompt = (toolArgs["prompt"] as? String)?
@@ -983,48 +983,42 @@ extension AIChatViewModel {
                     toolSuccess = true
                 } else {
                     do {
-                        // [T-ios-vision-group-attribution #182] Name the model
+                        // [T-ios-vision-model-attribution #182] Name the model
                         // that is currently reading, live. Previously the card
                         // just said "Reading image <path>…" for however many
                         // seconds the call took, so the user could not tell
                         // which member of the group was working — nor see a
                         // fallback happen. `onAttempt` fires before each
                         // candidate, so a switch is visible as it occurs.
-                        let groupLabel = VisionGroupResolver.groupName()
                         let pathForUI = pathArg
-                        let outcome = try await VisionGroupResolver.describe(
+                        let outcome = try await VisionModelResolver.describe(
                             imageData: inferenceData,
                             mimeType: "image/jpeg",
                             customPrompt: visionPrompt,
-                            seed: abs(tu.id.hashValue),
-                            onAttempt: { [weak self] attempt in
+                            onStart: { [weak self] modelName in
                                 guard let self,
                                       msgIdx < self.messages.count,
                                       blockIdx < self.messages[msgIdx].blocks.count else { return }
-                                let via = groupLabel.map { " (\($0))" } ?? ""
-                                let retry = attempt.index > 1
-                                    ? " — attempt \(attempt.index)/\(attempt.total)" : ""
                                 self.messages[msgIdx].blocks[blockIdx].content =
-                                    "Reading image \(pathForUI) via \(attempt.modelName)\(via)\(retry)…"
+                                    "Reading image \(pathForUI) via \(modelName)…"
                             }
                         )
-                        let framed = VisionGroupResolver.framedDescription(
+                        let framed = VisionModelResolver.framedDescription(
                             outcome,
-                            groupName: groupLabel,
                             question: visionPrompt
                         )
                         toolOutput = meta + "\n\n" + framed
                         toolSuccess = true
-                        ctLogger.info("[read_image] vision-group described image (\(outcome.description.count) chars) via \(outcome.modelName), priorFailures=\(outcome.priorFailures.count)")
+                        ctLogger.info("[read_image] vision-model described image (\(outcome.description.count) chars) via \(outcome.modelName)")
                     } catch {
                         // Deliberately a SUCCESSFUL result carrying failure text:
                         // an errored tool result tends to make models retry in a
                         // loop, whereas this lets the model tell the user plainly.
-                        let reason = (error as? VisionGroupResolver.VisionError)?.errorDescription
+                        let reason = (error as? VisionModelResolver.VisionError)?.errorDescription
                             ?? error.localizedDescription
-                        toolOutput = meta + "\n\n" + VisionGroupResolver.failureText(reason)
+                        toolOutput = meta + "\n\n" + VisionModelResolver.failureText(reason)
                         toolSuccess = true
-                        ctLogger.error("[read_image] vision-group describe FAILED: \(reason)")
+                        ctLogger.error("[read_image] vision-model describe FAILED: \(reason)")
                     }
                 }
 
@@ -1319,7 +1313,7 @@ extension AIChatViewModel {
             }
         case "read_image":
             // [T-image-gate #412] Same as browser_use: the model image when one
-            // was sent (a text-only model's vision-group path sends none, and
+            // was sent (a text-only model's vision-model path sends none, and
             // then the snapshot keeps the file read, for display only).
             if let imagePath = (msgIdx < messages.count && blockIdx < messages[msgIdx].blocks.count)
                 ? messages[msgIdx].blocks[blockIdx].imageFilePath : nil,

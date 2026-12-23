@@ -46,7 +46,7 @@ enum UploadPolicy {
                 // still uploaded every provider record: the user's switch did
                 // nothing. (Psyche#98, found while investigating that issue.)
                 return ["ProviderConfig", "ProviderConfigV2",
-                        "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3",
+                        "ProviderInstanceV3", "ProviderModelEntryV3",
                         "ProviderThinkingRuleV3",
                         // [T-subagent-own-store] Sub agent definitions no longer
                         // live in ProviderConfig, but they stay under the

@@ -3,20 +3,6 @@ import UIKit
 
 private let logger = AppLogger(category: "AIChatVM")
 
-// MARK: - Stream Stall Timeout
-//
-// [T-ios-stream-stall-no-retry] The stall watchdog used to throw a PRIVATE
-// `StreamStallError` struct here. That type was invisible to the agent loop's
-// `catch let streamError as LLMError where streamError.isRetryable` gate, so a
-// mid-stream stall skipped the entire existing recovery pipeline (uncommitted-
-// tail cleanup → immediate same-model re-dispatch → group fallback on a second
-// failure) and killed the loop outright. Field case 2026-08-18 22:11: upstream
-// emitted a tool_use header + 2 bytes of arguments, went silent for exactly
-// 120.0s, and the task died with no retry — while the request would almost
-// certainly have succeeded on a re-send (and hit the prompt cache doing it).
-// The watchdog now throws `LLMError.transientError`, which walks straight into
-// that pipeline. Net behavior: one immediate retry on the same model; a second
-// stall falls back to the next model in the group; turn budget untouched.
 
 private final class StreamIteratorBox<T: Sendable>: @unchecked Sendable {
     private var iterator: AsyncThrowingStream<T, Error>.AsyncIterator

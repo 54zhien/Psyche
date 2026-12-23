@@ -26,7 +26,7 @@ struct OffloadPermissionSettingsView: View {
 
             PsycheSettingsNovaSection(
                 "Configuration Tool",
-                footer: "When disabled, the agent cannot read or modify any settings via psyche-config. The change history at Logs → Config Changes remains accessible. The agent will receive a permission_denied error and can guide you via deep links instead."
+                footer: "Lets the assistant read and change app settings."
             ) {
                 Toggle("Allow psyche-config", isOn: $configGate.enabled)
                     .tint(.green)
@@ -45,7 +45,7 @@ struct OffloadPermissionSettingsView: View {
 
             PsycheSettingsNovaSection(
                 "Voice Correction Learning",
-                footer: "When enabled, your manual fixes to voice transcripts (original → corrected pairs), accepted/rejected AI corrections, and frequently typed terms are stored in a local on-device database to make future voice corrections smarter. Nothing is uploaded. Default is off; existing data stays until you clear it."
+                footer: "Saves your corrections on this device to improve voice input."
             ) {
                 Toggle(AppLocalized("Collect voice correction data",
                               comment: "Permissions: toggle for voice-correction learning data collection"),

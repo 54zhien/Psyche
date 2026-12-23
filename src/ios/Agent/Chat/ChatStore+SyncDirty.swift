@@ -56,7 +56,7 @@ extension ChatStore {
         // the whole turn the user had just retried away.
         if operation == "delete",
            ["Skill", "EnvVarItem", "CompactMarker", "MCPServerItem", "Folder",
-            "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3",
+            "ProviderInstanceV3", "ProviderModelEntryV3",
             "ProviderThinkingRuleV3", "SubAgentV3", "Message",
             "SessionFile", "SessionFileV2"].contains(recordType) {
             recordDeletedRecordTombstone(type: recordType, id: recordId)
@@ -601,7 +601,7 @@ extension ChatStore {
         // "ProviderConfigV2" remains in the whitelist too — outbound is
         // dual-written until all peers upgrade; inbound v2 is dropped
         // on v3 builds (ProviderV3Bootstrap.isEnabled gate).
-        "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3",
+        "ProviderInstanceV3", "ProviderModelEntryV3",
         // [T-icloud-thinking-rules-sync] Per-rule custom thinking rules. Omitting a
         // type here is the exact failure MCPServersV2 hit below: dirty rows get
         // written but loadDirtyRecords filters them out, so nothing ever uploads

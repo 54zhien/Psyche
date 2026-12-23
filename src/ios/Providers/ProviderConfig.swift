@@ -21,9 +21,9 @@ extension ProviderConfigTombstone {
     ///
     /// Sync and restore disagree on what a tombstone means. For sync it is a
     /// peer's delete intent that must beat a stale snapshot. For a restore the
-    /// package IS the user's intent: they deleted a group, then explicitly asked
+    /// package IS the user's intent: they deleted a provider, then explicitly asked
     /// for their backup back. Keeping the tombstone made the merger drop the
-    /// very group the user was restoring, silently, while reporting success.
+    /// very provider the user was restoring, silently, while reporting success.
     ///
     /// So on restore an id the package carries clears its local tombstone, and
     /// the package's OWN tombstones are not applied at all: the restore
@@ -40,83 +40,46 @@ extension ProviderConfigTombstone {
 struct ProviderConfig: Codable, Equatable {
     var instances: [ProviderInstance]
     var modelEntries: [ModelEntry]
-    var modelGroups: [ModelGroup]
-    var defaultPrimaryGroupId: String?
-    /// [T-sub-agents-v1] Read by delegation ONLY through the Auto path: a sub
-    /// agent whose definition pins no group runs on whichever of these the
-    /// delegating model asks for (`model_choice: sub_model` -> this group,
-    /// `default_model` -> `defaultPrimaryGroupId`, `same_as_me` -> the parent's
-    /// own binding). A definition that pins a group ignores all of it.
-    ///
-    /// There is no automatic downgrade: nothing routes work here just because
-    /// the group exists. The delegating model picks it deliberately for work it
-    /// judges simple and self-verifiable, and an unconfigured or unroutable
-    /// group falls back to the parent's model rather than to the other group.
-    ///
-    /// Also read by voice correction, title generation and the Model Groups
-    /// picker.
-    var defaultSubGroupId: String?
+    var defaultPrimaryEntryId: String?
+    var defaultSubEntryId: String?
     /// Stores per-session model bindings keyed by sessionId.
     var sessionBindings: [String: SessionModelBinding]
     /// ModelEntry IDs for individual models available in agent loop (psyche-model-use).
     var agentLoopModelEntryIds: [String]
-    /// ModelGroup IDs whose members are available in agent loop (psyche-model-use).
-    var agentLoopGroupIds: [String]
-    /// Model group used for voice INPUT (speech-to-text), parallel to the
-    /// Default Primary/Sub group selectors. Per-device (local-only, not synced).
-    /// nil = offline System voice. The resolver picks the first audio-capable
-    /// member of this group, else falls back to System.
-    var voiceInputGroupId: String?
-    /// Model group used for voice OUTPUT (text-to-speech). Same semantics.
-    var voiceOutputGroupId: String?
-    /// [T-ios-vision-group #182] Model group used for IMAGE UNDERSTANDING when the
-    /// session's own model has no native vision. Same per-device, local-only
-    /// semantics as the voice group selectors — a plain pointer at an ordinary
-    /// ModelGroup, so the existing fallback/loadBalance routing is reused as-is
-    /// and `ModelGroup` needs no purpose/kind field. nil = feature off (a
-    /// non-vision model simply doesn't get the `read_image` tool, as before).
-    var visionGroupId: String?
+    var visionEntryId: String?
     /// Per-session inference settings (thinking toggle, etc.).
     var sessionInferenceConfigs: [String: SessionInferenceConfig]
     /// Soft-delete tombstones. Required to make deletes survive
     /// `mergeProviderConfig`'s union-by-id merge — without them a peer's
-    /// older snapshot of the same id resurrects an instance/group/entry
+    /// older snapshot of the same id resurrects an instance/entry
     /// the user already deleted on this device.
     var deletedInstances: [ProviderConfigTombstone]
     var deletedModelEntries: [ProviderConfigTombstone]
-    var deletedModelGroups: [ProviderConfigTombstone]
     // [T-subagent-own-store] `subAgents` used to live here. It moved to
     // SubAgentStore: it is not provider configuration, and riding in this
     // struct meant the v3 SQLite mirror (which has no sub-agent table)
     // silently emptied the roster on every launch. See SubAgentStore's
     // header for the full account.
 
-    init(instances: [ProviderInstance], modelEntries: [ModelEntry], modelGroups: [ModelGroup],
-         defaultPrimaryGroupId: String?, defaultSubGroupId: String?,
+    init(instances: [ProviderInstance], modelEntries: [ModelEntry],
+         defaultPrimaryEntryId: String? = nil, defaultSubEntryId: String? = nil,
          sessionBindings: [String: SessionModelBinding],
-         agentLoopModelEntryIds: [String] = [], agentLoopGroupIds: [String] = [],
-         voiceInputGroupId: String? = nil, voiceOutputGroupId: String? = nil,
-         visionGroupId: String? = nil,
+         agentLoopModelEntryIds: [String] = [],
+         visionEntryId: String? = nil,
          sessionInferenceConfigs: [String: SessionInferenceConfig] = [:],
          deletedInstances: [ProviderConfigTombstone] = [],
-         deletedModelEntries: [ProviderConfigTombstone] = [],
-         deletedModelGroups: [ProviderConfigTombstone] = [],
+         deletedModelEntries: [ProviderConfigTombstone] = []
         ) {
         self.instances = instances
         self.modelEntries = modelEntries
-        self.modelGroups = modelGroups
-        self.defaultPrimaryGroupId = defaultPrimaryGroupId
-        self.defaultSubGroupId = defaultSubGroupId
+        self.defaultPrimaryEntryId = defaultPrimaryEntryId
+        self.defaultSubEntryId = defaultSubEntryId
         self.sessionBindings = sessionBindings
         self.agentLoopModelEntryIds = agentLoopModelEntryIds
-        self.agentLoopGroupIds = agentLoopGroupIds
-        self.voiceInputGroupId = voiceInputGroupId
-        self.voiceOutputGroupId = voiceOutputGroupId
-        self.visionGroupId = visionGroupId
+        self.visionEntryId = visionEntryId
         self.sessionInferenceConfigs = sessionInferenceConfigs
         self.deletedInstances = deletedInstances
         self.deletedModelEntries = deletedModelEntries
-        self.deletedModelGroups = deletedModelGroups
     }
 
     // Backwards-compatible decode: newer fields may be absent in old data.
@@ -124,55 +87,36 @@ struct ProviderConfig: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         instances = try container.decode([ProviderInstance].self, forKey: .instances)
         modelEntries = try container.decode([ModelEntry].self, forKey: .modelEntries)
-        if let groups = try? container.decode([ModelGroup].self, forKey: .modelGroups) {
-            modelGroups = groups
-        } else {
-            modelGroups = Self.decodeModelGroupsLeniently(container: container, key: .modelGroups)
+        defaultPrimaryEntryId = try container.decodeIfPresent(String.self, forKey: .defaultPrimaryEntryId)
+        defaultSubEntryId = try container.decodeIfPresent(String.self, forKey: .defaultSubEntryId)
+        // Decode independently so a retired selection cannot invalidate the
+        // provider list or another session's direct binding.
+        struct BindingRecord: Decodable {
+            let binding: SessionModelBinding?
+            init(from decoder: Decoder) { binding = try? SessionModelBinding(from: decoder) }
         }
-        defaultPrimaryGroupId = try container.decodeIfPresent(String.self, forKey: .defaultPrimaryGroupId)
-        defaultSubGroupId = try container.decodeIfPresent(String.self, forKey: .defaultSubGroupId)
-        sessionBindings = try container.decode([String: SessionModelBinding].self, forKey: .sessionBindings)
+        sessionBindings = try container.decodeIfPresent([String: BindingRecord].self, forKey: .sessionBindings)?
+            .compactMapValues(\.binding) ?? [:]
         agentLoopModelEntryIds = try container.decodeIfPresent([String].self, forKey: .agentLoopModelEntryIds) ?? []
-        agentLoopGroupIds = try container.decodeIfPresent([String].self, forKey: .agentLoopGroupIds) ?? []
-        voiceInputGroupId = try container.decodeIfPresent(String.self, forKey: .voiceInputGroupId)
-        voiceOutputGroupId = try container.decodeIfPresent(String.self, forKey: .voiceOutputGroupId)
-        visionGroupId = try container.decodeIfPresent(String.self, forKey: .visionGroupId)
+        visionEntryId = try container.decodeIfPresent(String.self, forKey: .visionEntryId)
         sessionInferenceConfigs = try container.decodeIfPresent([String: SessionInferenceConfig].self, forKey: .sessionInferenceConfigs) ?? [:]
         deletedInstances = try container.decodeIfPresent([ProviderConfigTombstone].self, forKey: .deletedInstances) ?? []
         deletedModelEntries = try container.decodeIfPresent([ProviderConfigTombstone].self, forKey: .deletedModelEntries) ?? []
-        deletedModelGroups = try container.decodeIfPresent([ProviderConfigTombstone].self, forKey: .deletedModelGroups) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
-        case instances, modelEntries, modelGroups, defaultPrimaryGroupId, defaultSubGroupId
-        case sessionBindings, agentLoopModelEntryIds, agentLoopGroupIds, sessionInferenceConfigs
-        case voiceInputGroupId, voiceOutputGroupId, visionGroupId
-        case deletedInstances, deletedModelEntries, deletedModelGroups
-    }
-
-    private static func decodeModelGroupsLeniently(
-        container: KeyedDecodingContainer<CodingKeys>, key: CodingKeys
-    ) -> [ModelGroup] {
-        struct Failable<T: Decodable>: Decodable {
-            let value: T?
-            init(from decoder: Decoder) throws {
-                value = try? T(from: decoder)
-            }
-        }
-        guard let wrappers = try? container.decode([Failable<ModelGroup>].self, forKey: key) else {
-            return []
-        }
-        return wrappers.compactMap(\.value)
+        case instances, modelEntries, defaultPrimaryEntryId, defaultSubEntryId
+        case sessionBindings, agentLoopModelEntryIds, sessionInferenceConfigs
+        case visionEntryId
+        case deletedInstances, deletedModelEntries
     }
 
     static let empty = ProviderConfig(
         instances: [],
         modelEntries: [],
-        modelGroups: [],
-        defaultPrimaryGroupId: nil,
-        defaultSubGroupId: nil,
+        defaultPrimaryEntryId: nil,
+        defaultSubEntryId: nil,
         sessionBindings: [:],
-        agentLoopModelEntryIds: [],
-        agentLoopGroupIds: []
+        agentLoopModelEntryIds: []
     )
 }

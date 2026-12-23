@@ -153,7 +153,7 @@ if models.isEmpty || agent.isEmpty { print("  ⏭  sources not readable") } else
 
     // Claims from the Android commit that do NOT apply to iOS. Pinned so the
     // next reader does not "fix" a bug this platform never had.
-    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+    let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     check("iOS model fetch dispatches on (type, credential) — no apiKey gate",
           store.contains("case (.githubCopilot, _):")
           && store.contains("CopilotOAuthManager.shared.validSessionToken"))

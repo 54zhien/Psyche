@@ -86,12 +86,6 @@ enum ChatStoreSyncHydrators {
             deletionApplier: { id in await deleteProviderModelEntryV3(id: id) }
         )
         h.register(
-            recordType: "ProviderModelGroupV3",
-            builder: { id in await buildProviderModelGroupV3(id: id) },
-            merger: { record in await mergeProviderModelGroupV3(record: record) },
-            deletionApplier: { id in await deleteProviderModelGroupV3(id: id) }
-        )
-        h.register(
             recordType: "ProviderThinkingRuleV3",
             builder: { id in await buildProviderThinkingRuleV3(id: id) },
             merger: { record in await mergeProviderThinkingRuleV3(record: record) },
@@ -658,26 +652,6 @@ enum ChatStoreSyncHydrators {
             return
         }
         guard let json = stringField(record, "configJson") else { return }
-        // [T-apikey fc9a35ec] Delegate to the v1 merger which:
-        //   - skips own echo via lastUploadedProviderConfigHash
-        //   - bails out if a local dirty ProviderConfig upload is pending
-        //     (avoids clobbering in-flight user edits)
-        //   - does a per-instance / per-modelEntry / per-modelGroup union
-        //     with timestamp-based conflict resolution, instead of blindly
-        //     writing the remote JSON to disk
-        //
-        // The previous implementation atomically replaced provider-config.json
-        // with the remote string. When the local instance list was a superset
-        // of the remote (e.g. user just added a provider on this device but
-        // an older snapshot is being replayed by the CK fetch cursor) the
-        // local-only instance vanished from ProviderConfigStore.instances.
-        // Its Keychain entry remained intact under the same UUID, which is
-        // why toggling the disabled provider's enabled switch off→on
-        // (which re-runs updateInstance → save → re-export) appears to
-        // "restore" the key.
-        //
-        // The v1 merger writes the merged result to disk and reloads the
-        // store internally, so we don't repeat the file write here.
         if #available(iOS 17.0, *) {
             let outcome = await CloudSyncEngine.mergeProviderConfig(remoteJson: json)
             // Import remote secrets after the config merge so any instance
@@ -1570,164 +1544,6 @@ enum ChatStoreSyncHydrators {
         await refreshStoreFromDB()
     }
 
-    private static func buildProviderModelGroupV3(id: String) async -> PortableRecord? {
-        guard let db = ProviderConfigStore.shared.db else { return nil }
-        guard let row = await db.groupRow(id: id) else { return nil }
-        let synced = SyncedProviderModelGroupV3(
-            id: id,
-            name: (row["name"] as? String) ?? "",
-            strategy: (row["strategy"] as? String) ?? "fallback",
-            fallbackStrategy: (row["fallback_strategy"] as? String) ?? "limited",
-            defaultThinkingLevel: row["default_thinking_level"] as? String,
-            contextLimitTokens: row["context_limit_tokens"] as? Int,
-            contextLimitRemembered: row["context_limit_remembered"] as? Int,
-            memberEntryIdsJson: (row["member_entry_ids_json"] as? String) ?? "[]",
-            sortOrder: (row["sort_order"] as? Int) ?? 0,
-            updatedAt: Date(timeIntervalSince1970: (row["updated_at"] as? Double) ?? 0),
-            extrasJson: row["extras_json"] as? String,
-            // [T-icloud-provider-sync-consistency] Combine added + removed
-            // member timestamps into ONE field for the wire: a JSON object
-            // {"added":{id:ts}, "removed":{id:ts}}. Keeping it in a single
-            // optionalString record field avoids touching the Syncable field
-            // schema twice; the receiver splits it back apart.
-            removedMembersJson: Self.encodeGroupMemberTombstones(
-                added: (row["added_members_json"] as? String) ?? "{}",
-                removed: (row["removed_members_json"] as? String) ?? "{}"
-            )
-        )
-        return SyncableTypeRegistry.shared
-            .metadata(for: "ProviderModelGroupV3")?
-            .buildPortable(synced)
-    }
-
-    /// Pack the group's added/removed member-timestamp maps into one JSON
-    /// envelope for the single `removedMembersJson` record field.
-    private static func encodeGroupMemberTombstones(added: String, removed: String) -> String {
-        // Both inputs are already JSON objects; wrap them without re-parsing.
-        let a = added.isEmpty ? "{}" : added
-        let r = removed.isEmpty ? "{}" : removed
-        if a == "{}" && r == "{}" { return "{}" }
-        return "{\"added\":\(a),\"removed\":\(r)}"
-    }
-
-    /// Split the wire envelope back into (added, removed) timestamp maps.
-    /// [T-icloud-modelgroup-orphan-members] Report group members that resolve to
-    /// no local model entry.
-    ///
-    /// Member ids are composite (`<providerInstanceUUID>/<modelId>`), so an id
-    /// minted on another device points at THAT device's instance UUID. With no
-    /// cross-device instance remapping on inbound, those members are permanently
-    /// unresolvable here. The UI drops them silently (`compactMap`), which is
-    /// what made Psyche#98 hard to characterise — the group just looked
-    /// short. This logs what was dropped and the distinct peer instance ids
-    /// involved, which is the signal that identifies a remap gap vs. a genuine
-    /// user deletion.
-    private static func logOrphanGroupMembers(groupId: String, source: String) async {
-        guard let db = ProviderConfigStore.shared.db,
-              let json = await db.groupRow(id: groupId)?["member_entry_ids_json"] as? String,
-              let members = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String],
-              !members.isEmpty else { return }
-
-        let known = Set(await MainActor.run { ProviderConfigStore.shared.config.modelEntries.map(\.id) })
-        let orphans = members.filter { !known.contains($0) }
-        guard !orphans.isEmpty else { return }
-
-        // The instance UUID prefix identifies WHICH device minted the id — the
-        // most useful field for telling "peer instance never synced/remapped"
-        // apart from "entry deleted locally".
-        let peerInstances = Set(orphans.compactMap { $0.split(separator: "/").first.map(String.init) })
-        logger.warning("""
-            [OrphanMembers] group=\(groupId.prefix(8)) source=\(source) \
-            orphans=\(orphans.count)/\(members.count) \
-            peerInstances=\(peerInstances.map { String($0.prefix(8)) }.sorted()) \
-            sample=\(orphans.prefix(3).map { String($0.prefix(50)) })
-            """)
-    }
-
-    private static func decodeGroupMemberTombstones(_ json: String?) -> (added: [String: Date], removed: [String: Date]) {
-        guard let json, !json.isEmpty, json != "{}",
-              let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return ([:], [:]) }
-        func mapOf(_ key: String) -> [String: Date] {
-            guard let sub = obj[key] as? [String: Double] else { return [:] }
-            var out: [String: Date] = [:]
-            for (k, v) in sub { out[k] = Date(timeIntervalSince1970: v) }
-            return out
-        }
-        return (mapOf("added"), mapOf("removed"))
-    }
-
-    private static func mergeProviderModelGroupV3(record: PortableRecord) async {
-        guard let db = ProviderConfigStore.shared.db else {
-            logger.warning("[v3] mergeProviderModelGroupV3 DROPPED (DB not open yet) id=\(record.id.id.prefix(8)) — will re-pull")
-            return
-        }
-        let id = record.id.id
-        // [T-icloud-record-delete-resurrection] Resurrection guard, as with the
-        // instance/entry mergers: a just-deleted group re-pulled by fetchRecentV2
-        // before its op=delete lands must not be re-inserted. Member-removal
-        // tombstones inside a LIVE group are a separate mechanism; this guards
-        // the whole-group delete.
-        if await ChatStore.shared.isRecentlyDeletedRecord(
-            type: "ProviderModelGroupV3", id: id,
-            remoteUpdatedAt: dateField(record, "updatedAt") ?? Date()) {
-            logger.info("[v3] mergeProviderModelGroupV3 SKIP (recently deleted locally): id=\(id.prefix(8))")
-            return
-        }
-        // [T-icloud-modelgroup-member-loss] Diagnostic: log the member count
-        // we currently hold vs. the inbound record's, so a member-count drop
-        // caused by an LWW overwrite (older peer snapshot winning, or a
-        // truncated push from a buggy device) is visible in the log without a
-        // repro. memberEntryIdsJson is the authoritative whole-list field —
-        // upsertGroupFromInbound applies it as a unit under an updatedAt guard.
-        let inboundMembersJson = stringField(record, "memberEntryIdsJson") ?? "[]"
-        let inboundCount = ((try? JSONSerialization.jsonObject(with: Data(inboundMembersJson.utf8))) as? [Any])?.count ?? -1
-        let localCount = (await db.groupRow(id: id)?["member_entry_ids_json"] as? String)
-            .flatMap { ((try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [Any])?.count } ?? -1
-        let (inboundAdded, inboundRemoved) = decodeGroupMemberTombstones(optionalStringField(record, "removedMembersJson"))
-        let applied = await db.upsertGroupFromInbound(
-            id: id,
-            name: stringField(record, "name") ?? "",
-            strategy: stringField(record, "strategy") ?? "fallback",
-            fallbackStrategy: stringField(record, "fallbackStrategy") ?? "limited",
-            defaultThinkingLevel: optionalStringField(record, "defaultThinkingLevel"),
-            contextLimitTokens: intField(record, "contextLimitTokens"),
-            contextLimitRemembered: intField(record, "contextLimitRemembered"),
-            memberEntryIdsJson: inboundMembersJson,
-            sortOrder: intField(record, "sortOrder") ?? 0,
-            updatedAt: (dateField(record, "updatedAt") ?? Date()).timeIntervalSince1970,
-            extrasJson: optionalStringField(record, "extrasJson"),
-            inboundAddedMembers: inboundAdded,
-            inboundRemovedMembers: inboundRemoved,
-            // [T-group-order-log] All the record says about itself. A synced
-            // group record carries no "which device wrote me" field, so the
-            // source device cannot be named here.
-            inboundMeta: "record=ProviderModelGroupV3 schema=\(record.schemaVersion) inboundTombstones=added:\(inboundAdded.count)/removed:\(inboundRemoved.count)"
-        )
-        if applied {
-            // [T-icloud-modelgroup-orphan-members] Orphan diagnostic
-            // (Psyche#98 defect 1). A group references model ENTRIES, and an
-            // entry id embeds the minting device's provider-instance UUID
-            // (`<instanceUUID>/<modelId>`, see ModelEntry.compositeKey). Nothing
-            // remaps that on inbound, so a group synced from a peer can land
-            // holding member ids no local entry will ever satisfy — the UI then
-            // silently `compactMap`s them away and the group looks half-empty
-            // for no visible reason.
-            //
-            // Log the unresolvable members (and which peer instance they point
-            // at) so a recurrence is diagnosable from a Release log instead of
-            // needing a two-device repro.
-            await logOrphanGroupMembers(groupId: id, source: "v3-inbound")
-            // Recompute post-merge member count for the union-merge log.
-            let mergedCount = (await db.groupRow(id: id)?["member_entry_ids_json"] as? String)
-                .flatMap { ((try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [Any])?.count } ?? -1
-            logger.info("[v3] applied ProviderModelGroupV3 \(id.prefix(8)) members union-merged: local=\(localCount) inbound=\(inboundCount) → \(mergedCount) (added-tombstones=\(inboundAdded.count) removed-tombstones=\(inboundRemoved.count))")
-            await refreshStoreFromDB()
-        } else {
-            logger.info("[v3] skipped ProviderModelGroupV3 \(id.prefix(8)) (no scalar/member change) members(local=\(localCount) inbound=\(inboundCount))")
-        }
-    }
 
     // MARK: - ProviderThinkingRuleV3 (T-icloud-thinking-rules-sync)
 
@@ -1828,7 +1644,7 @@ enum ChatStoreSyncHydrators {
             name: def.name,
             subAgentDescription: def.description,
             instructions: def.instructions,
-            modelGroupId: def.modelGroupId,
+            modelEntryId: def.modelEntryId,
             thinkingLevelOverride: def.thinkingLevelOverride?.rawValue,
             isBuiltIn: def.isBuiltIn ? 1 : 0,
             sortOrder: def.sortOrder,
@@ -1871,7 +1687,7 @@ enum ChatStoreSyncHydrators {
             name: name,
             description: stringField(record, "description") ?? "",
             instructions: stringField(record, "instructions") ?? "",
-            modelGroupId: optionalStringField(record, "modelGroupId"),
+            modelEntryId: optionalStringField(record, "modelEntryId"),
             // [T-subagent-thinking-override] Absent from an older peer's record
             // → nil → "not set", which is the pre-feature behaviour.
             thinkingLevelOverride: optionalStringField(record, "thinkingLevelOverride")
@@ -1905,15 +1721,6 @@ enum ChatStoreSyncHydrators {
         logger.info("[v3] deleted SubAgentV3 \(id.prefix(8))")
     }
 
-    private static func deleteProviderModelGroupV3(id: String) async {
-        guard let db = ProviderConfigStore.shared.db else {
-            logger.warning("[v3] deleteProviderModelGroupV3 DROPPED (DB not open yet) id=\(id.prefix(8))")
-            return
-        }
-        await db.deleteGroupRow(id: id)
-        logger.info("[v3] deleted ProviderModelGroupV3 \(id.prefix(8))")
-        await refreshStoreFromDB()
-    }
 
     /// After any V3 inbound mutation, re-hydrate the
     /// ProviderConfigStore's in-memory `config` from the DB so the UI

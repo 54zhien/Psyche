@@ -49,7 +49,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 
 let api = source("Providers/OpenAI/OpenAIModelsAPI.swift")
-let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
 guard let parsing = between(api, "// BEGIN ModelListParsing", "// END ModelListParsing"),
       let outcomeBlock = between(store, "// BEGIN ModelRefreshOutcome", "// END ModelRefreshOutcome") else {
     print("❌ ModelListParsing / ModelRefreshOutcome block not found"); exit(1)

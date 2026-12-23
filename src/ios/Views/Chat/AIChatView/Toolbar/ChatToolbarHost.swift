@@ -99,7 +99,6 @@ struct NavTitleKey: Equatable {
     let botSegmentIndex: Int?
     let botSideThreadTitle: String?
     let modelName: String
-    let isGroupBound: Bool
     /// [T-codex-fast-mode] Bolt badge before the model name while a faster tier
     /// applies. [T-codex-speed-tier] Tier, so Fast and Ultrafast differ.
     let speedBadge: SpeedTier
@@ -189,7 +188,6 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                 if l.botSegmentIndex != r.botSegmentIndex { diffs.append("botSegmentIndex") }
                 if l.botSideThreadTitle != r.botSideThreadTitle { diffs.append("botSideThreadTitle") }
                 if l.modelName != r.modelName { diffs.append("modelName") }
-                if l.isGroupBound != r.isGroupBound { diffs.append("isGroupBound") }
                 if l.resolvedText != r.resolvedText { diffs.append("resolvedText") }
                 if l.hasBinding != r.hasBinding { diffs.append("hasBinding") }
                 if l.hasProviders != r.hasProviders { diffs.append("hasProviders") }

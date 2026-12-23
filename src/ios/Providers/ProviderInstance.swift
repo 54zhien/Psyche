@@ -269,36 +269,6 @@ struct ProviderInstance: Identifiable, Codable, Hashable {
         }
     }
 
-    /// Whether this instance currently has any usable credential — an API key,
-    /// a manual OAuth token, or a stored per-provider OAuth token (e.g. Claude
-    /// login). Routing layers consult this to skip instances that would
-    /// otherwise fire a no-auth request and produce a confusing 4xx (e.g.
-    /// `OAuth authentication is currently not allowed for this organization`).
-    ///
-    /// Why this method lives here:
-    ///   - The decision is purely a function of the instance + Keychain state,
-    ///     so it belongs on ProviderInstance.
-    ///   - Multiple call sites (group router, single-model resolver, UI
-    ///     subtitle) need exactly the same answer. Centralizing avoids the
-    ///     "router accepts X, factory bails on X" footgun that produced this
-    ///     bug (iCloud-synced OAuth instance with no token still won the
-    ///     fallback race because the router didn't filter on credential).
-    ///
-    /// Synchronous because all Keychain lookups underneath are synchronous;
-    /// safe to call from any thread (no UI / actor side effects).
-    ///
-    /// L2 CACHE (T-new-session-hang-credential-cache): the router calls this
-    /// per group member on every `resolveCurrentEntry`, which SwiftUI body
-    /// re-eval fires ~84-178×/new-session. Each MISS is the expensive path —
-    /// up to 6 synchronous Keychain XPC round-trips (apiKey / oauthString /
-    /// oauthToken, each sync+legacy). Measured on device: a no-credential
-    /// instance is ~6× the cost of a hit and is the main-thread pile-up behind
-    /// the 1057ms hang. So results (INCLUDING negatives — that's the whole
-    /// point) are memoized by instanceId. Invalidated precisely on every
-    /// credential write (`ProviderCredentialCache.invalidate` from
-    /// `notifyAuthChanged`), on OAuth refresh, on Keychain iCloud-sync
-    /// notifications, and wholesale on foreground; a 15s TTL is only a
-    /// defensive backstop, never the primary mechanism.
     var hasAnyCredential: Bool {
         ProviderCredentialCache.shared.value(for: id) { self.computeHasAnyCredential() }
     }
@@ -356,12 +326,6 @@ struct ProviderInstance: Identifiable, Codable, Hashable {
                 instanceId: id, as: CopilotTokenStorage.self, caller: "hasAnyCredential"
             )?.githubToken.isEmpty == false
         case .antigravity:
-            // [T-antigravity-credential-routing] Read the SAME storage
-            // `AntigravityOAuthManager.isAuthenticated` reads and apply the
-            // shared usability rule (present, unexpired or refreshable). This
-            // used to `return false` unconditionally, which filtered every
-            // signed-in Antigravity instance out of group routing, the default
-            // group and sub-task resolution.
             guard let storage = ProviderKeychainHelper.loadOAuthToken(
                 instanceId: id, as: AntigravityTokenStorage.self, caller: "hasAnyCredential"
             ) else {

@@ -15,8 +15,7 @@ import SwiftUI
 private enum SettingsDestination: Hashable {
     case providers
     case providerDetail(instanceId: String)
-    case modelGroups
-    case modelGroupDetail(groupId: String)
+    case models
     case usage
     case skills
     // [T-tools-master-switch]
@@ -82,10 +81,8 @@ struct SettingsSheet: View {
                         ProviderInstancesView()
                     case .providerDetail(let id):
                         ProviderInstanceDetailView(instanceId: id)
-                    case .modelGroups:
-                        ModelGroupsView()
-                    case .modelGroupDetail(let id):
-                        ModelGroupDetailView(groupId: id)
+                    case .models:
+                        ModelSettingsView()
                     case .usage:
                         UsageStatsView()
                     case .skills:
@@ -201,8 +198,8 @@ struct SettingsSheet: View {
             AppearanceSettingsView()
         }
         PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Model Groups", icon: .navModelGroups) {
-            ModelGroupsView()
+        PsycheSettingsNovaNavRow("Models", icon: .cpu) {
+            ModelSettingsView()
         }
         PsycheSettingsNovaDivider()
         PsycheSettingsNovaNavRow("Token Usage", icon: .navUsage) {
@@ -225,7 +222,7 @@ struct SettingsSheet: View {
             MemoryManagementView()
         }
         PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("MCP Integrations", icon: .navMcp) {
+        PsycheSettingsNovaNavRow("MCP Integrations", subtitle: "Connect external tools and data sources.", icon: .navMcp) {
             MCPIntegrationsView()
         }
         PsycheSettingsNovaDivider()
@@ -233,7 +230,7 @@ struct SettingsSheet: View {
             EnvironmentVariablesView()
         }
         PsycheSettingsNovaDivider()
-        PsycheSettingsNovaNavRow("Bot API", icon: .globe) {
+        PsycheSettingsNovaNavRow("Bot API", subtitle: "Let other apps send messages to your Bots.", icon: .globe) {
             BotAPISettingsView()
         }
     }
@@ -325,11 +322,8 @@ struct SettingsSheet: View {
         case .providerDetail(let id):
             navPath.append(SettingsDestination.providers)
             navPath.append(SettingsDestination.providerDetail(instanceId: id))
-        case .modelGroups:
-            navPath.append(SettingsDestination.modelGroups)
-        case .modelGroupDetail(let id):
-            navPath.append(SettingsDestination.modelGroups)
-            navPath.append(SettingsDestination.modelGroupDetail(groupId: id))
+        case .models:
+            navPath.append(SettingsDestination.models)
         case .usage:
             navPath.append(SettingsDestination.usage)
         case .skills:

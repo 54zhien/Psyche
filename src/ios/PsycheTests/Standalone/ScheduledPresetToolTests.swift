@@ -70,7 +70,7 @@ let pbx = source("Psyche.xcodeproj/project.pbxproj")
 // MARK: - A. The shipping model, compiled
 
 print("A. ScheduledPresetToolCall (compiled as shipped)")
-let harness = model + #"""
+let harness = "import CoreFoundation\n" + model + #"""
 
 var hFailures = 0
 func t(_ label: String, _ ok: Bool) {
@@ -193,7 +193,7 @@ do {
         p.waitUntilExit()
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
-    let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5", main.path, "-o", bin.path])
+    let (cc, ccOut) = run("/usr/bin/env", ["swiftc", "-swift-version", "5", main.path, "-o", bin.path])
     check("ScheduledPresetToolCall.swift compiles standalone", cc == 0)
     if cc != 0 { print(ccOut) }
     let (rc, out) = run(bin.path, [])
@@ -211,10 +211,10 @@ print("B. Wiring")
 let site = between(loop, "let stream: AsyncThrowingStream<AgentStreamEvent, Error>", "noteEffectiveEntry(activeEntryId)") ?? ""
 check("loop asks takePresetToolStream before the provider",
       site.contains("if let preset = takePresetToolStream(tools: tools)") && site.contains("stream = preset")
-      && site.contains("} else {") && site.contains("stream = try await streamWithGroupFallback("))
+      && site.contains("} else {") && site.contains("stream = try await streamWithAutoRetry("))
 check("provider call is the else branch (no model request when a preset runs)",
-      (site.range(of: "takePresetToolStream")?.lowerBound ?? site.endIndex) < (site.range(of: "streamWithGroupFallback")?.lowerBound ?? site.startIndex))
-check("the loop has exactly one provider-stream call site wrapped", loop.components(separatedBy: "let stream = try await streamWithGroupFallback(").count == 1)
+      (site.range(of: "takePresetToolStream")?.lowerBound ?? site.endIndex) < (site.range(of: "streamWithAutoRetry")?.lowerBound ?? site.startIndex))
+check("the loop has exactly one provider-stream call site wrapped", site.components(separatedBy: "stream = try await streamWithAutoRetry(").count - 1 == 1)
 
 // The synthetic stream.
 let take = between(submit, "func takePresetToolStream(", "\n    }\n}") ?? ""
@@ -231,7 +231,7 @@ check("emits tool_use start + complete + stop_reason tool_use",
 
 // Registration on submit.
 check("submitProgrammaticPrompt takes an optional preset (defaults nil)",
-      submit.contains("presetToolCall: ScheduledPresetToolCallRequest? = nil,\n                                  bypassContextPrompt: Bool = false) -> ProgrammaticSubmitOutcome"))
+      submit.contains("presetToolCall: ScheduledPresetToolCallRequest? = nil,\n                                  bypassContextPrompt: Bool = false,"))
 let regIdx = submit.range(of: "pendingPresetToolCalls[preset.jobId] = preset")?.lowerBound
 let busyIdx = submit.range(of: "        if isProcessing {\n            // Busy: hand to the queue.")?.lowerBound
 check("preset registered before the send/queue hand-off", regIdx != nil && busyIdx != nil && regIdx! < busyIdx!)

@@ -135,20 +135,4 @@ extension CloudSyncEngine {
         }
     }
 
-    /// Merge remote ProviderConfig into local.
-    /// - Instances: union by id, conflicts → newer file wins
-    /// - ModelEntries: only user-modified remote entries are consumed; API-truth is
-    ///   dropped. Overlay uses (providerInstanceId, baseModel.id) alignment with
-    ///   timestamp-based conflict resolution via `userModifiedAt`.
-    /// - ModelGroups: union by id, with same-name different-id collapse (so two
-    ///   devices that independently created a "Coding" group converge to one).
-    /// - Defaults / agent loop IDs / sessionBindings / sessionInferenceConfigs:
-    ///   keep local (per-device independent).
-    /// Outcome of a `mergeProviderConfig(remoteJson:)` call. Lets callers
-    /// log honestly — the previous "applied via v1 merger" log was
-    /// printed even when one of the early-skip guards bailed out, which
-    /// masked the dirty-zombie ping-pong that kept two devices' provider
-    /// lists out of sync (mergeProviderConfig was returning early on
-    /// every inbound, but the hydrator's blanket log made it look like
-    /// the merge had run).
 }

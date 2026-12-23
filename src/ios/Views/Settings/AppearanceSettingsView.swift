@@ -244,9 +244,7 @@ struct AppearanceSettingsView: View {
     }
 
     private var themeSection: some View {
-        PsycheSettingsNovaSection(footer: UIApplication.shared.supportsAlternateIcons
-            ? "\"Automatic\" uses the system icon which adapts to Dark Mode on iOS 18+."
-            : nil) {
+        PsycheSettingsNovaSection {
             Menu {
                 Picker("Appearance", selection: $appearanceMode) {
                     Text("System").tag(0)
@@ -355,10 +353,7 @@ struct AppearanceSettingsView: View {
     }
 
     private var fontSection: some View {
-        PsycheSettingsNovaSection(
-            "Font Scale",
-            footer: "Scale fonts for chat input, message content, and general app text. Changes apply immediately."
-        ) {
+        PsycheSettingsNovaSection("Font Scale") {
             FontScaleRow(label: "Chat Input", level: $fontSettings.chatInputScale)
                 .settingsNovaControlRow()
             PsycheSettingsNovaDivider()
@@ -378,10 +373,7 @@ struct AppearanceSettingsView: View {
 
     @ViewBuilder
     private var chatSections: some View {
-        PsycheSettingsNovaSection(
-            "Return Key",
-            footer: "Choose whether the Return key in the chat input inserts a newline or sends the message. Hardware Shift+Return always inserts a newline."
-        ) {
+        PsycheSettingsNovaSection("Return Key") {
             Picker(AppLocalized("Return Key"), selection: $returnKeyBehavior) {
                 Text(AppLocalized("Newline")).tag(0)
                 Text(AppLocalized("Send")).tag(1)
@@ -392,22 +384,22 @@ struct AppearanceSettingsView: View {
     }
 
     private var displaySection: some View {
-        PsycheSettingsNovaSection(footer: "Override the display language for this app. \"System\" follows your device language.") {
+        PsycheSettingsNovaSection {
             languagePicker
             PsycheSettingsNovaDivider()
-            displayToggle(description: "When on, the keyboard pops up automatically after the model finishes replying so the input is ready for a follow-up. On by default; turn off if you prefer to read the response without an unexpected keyboard.") {
+            displayToggle {
                 Toggle(AppLocalized("Auto-Focus Input After Reply"), isOn: $autoFocusAfterReply)
             }
             PsycheSettingsNovaDivider()
-            displayToggle(description: "Ask for confirmation when you tap the stop button while a task is running, so an accidental tap does not end a long run. Off by default. You can also long-press the stop button to switch.") {
+            displayToggle {
                 Toggle(AppLocalized("Confirm Before Stopping"), isOn: $confirmBeforeStopping)
             }
             PsycheSettingsNovaDivider()
-            displayToggle(description: "When on, a new thinking block expands automatically while the model is reasoning and collapses when it finishes. When off, thinking blocks stay collapsed — tap one to read it.") {
+            displayToggle {
                 Toggle(AppLocalized("Expand Thinking While Streaming"), isOn: $autoExpandThinking)
             }
             PsycheSettingsNovaDivider()
-            displayToggle(description: "Consecutive tool calls are shown as one line. Tap it to see each call.") {
+            displayToggle {
                 Toggle(AppLocalized("Fold Consecutive Tool Calls"), isOn: $foldConsecutiveTools)
                     .onChange(of: foldConsecutiveTools) { _ in
                         NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
@@ -417,16 +409,10 @@ struct AppearanceSettingsView: View {
     }
 
     private func displayToggle<Control: View>(
-        description: LocalizedStringKey,
         @ViewBuilder control: () -> Control
     ) -> some View {
-        VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-            control()
-                .tint(.green)
-            Text(description)
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
-        }
+        control()
+            .tint(.green)
         .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
     }
 
@@ -496,11 +482,10 @@ struct SettingsKeepAwakeSection: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                Text("Prevent the screen from sleeping while any session is running a task. May increase battery drain.")
-                Text("Screen Saver: after the chosen time without a touch, the chat on screen turns black and shows only the current step; tap anywhere to return. Staying in the foreground helps tasks run faster. Use “Keep Screen On” in a chat's … menu to turn it on or off for that chat only.")
+            if keepScreenAwakeDuringTasks && alwaysOnIdleSeconds > 0 {
+                Text("The screen saver hides the chat until you tap the screen.")
+                    .settingsNovaFooter()
             }
-            .settingsNovaFooter()
         }
     }
 }

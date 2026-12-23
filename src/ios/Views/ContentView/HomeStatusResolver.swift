@@ -2,7 +2,7 @@
 //  HomeStatusResolver.swift
 //  Psyche - Home status-filter resolution for Bots and multi-Bot rooms
 //
-//  Resolves which Home status capsule (Working / Needs Reply / Paused / Idle /
+//  Resolves which Home status capsule (Working / Needs Reply / Idle /
 //  Failed / Scheduled) each Bot and room belongs to. The snapshot stores only
 //  value-type inputs so it is cheap to build once per Home body pass and can
 //  be unit-tested without touching the shared activity singletons.
@@ -111,11 +111,10 @@ struct HomeStatusSnapshot {
 
     // MARK: - Classification
 
-    /// Precedence: paused → needsReply → working → failed → scheduled → idle.
+    /// Precedence: needsReply → working → failed → scheduled → idle.
     /// A Bot can carry several signals at once; the highest-precedence one
     /// wins so filtering stays deterministic.
     func status(for bot: BotProfile) -> HomeFilterKind {
-        if bot.isPaused { return .paused }
 
         let sessionIds = botSessionIds[bot.id] ?? []
         if needsReply(botId: bot.id, sessionIds: sessionIds) { return .needsReply }
@@ -126,7 +125,7 @@ struct HomeStatusSnapshot {
     }
 
     /// Active rounds/speakers win; otherwise the room's latest fresh activity
-    /// decides. Paused and scheduled have no room-level signal.
+    /// decides. Scheduled has no room-level signal.
     func status(for room: BotRoom) -> HomeFilterKind {
         if activeRoundRoomIds.contains(room.id) || activeSpeakerByRoom[room.id] != nil {
             return .working

@@ -11,36 +11,6 @@ extension Notification.Name {
     static let openWebAppDeepLink = Notification.Name("openWebAppDeepLink")
 }
 
-/// Parses `psyche://` URLs into navigation actions and dispatches them
-/// to the relevant coordinator.
-///
-/// Supported URLs:
-///   psyche://share
-///   psyche://views/alarm
-///   psyche://open_terminal[?init_command=…]
-///   psyche://open?session=<sid>&path=<scope-prefixed-path>  (psyche.app launcher round-trip)
-///   psyche://session/<id>      (legacy singular alias)
-///   psyche://sessions/<id>     (canonical — matches psyche-sessions-cli)
-///   psyche://settings
-///   psyche://settings/providers[/<instanceId>]
-///   psyche://settings/model-groups[/<groupId>]   (alias: model_groups)
-///   psyche://settings/usage                      (alias: usage-stats, usage_stats)
-///   psyche://settings/skills
-///   psyche://settings/memory
-///   psyche://settings/storage
-///   psyche://settings/mount-external             (alias: mount_external, mounts, mounted-folders, mounted_folders)
-///   psyche://settings/shared-folders             (alias: shared_folders)
-///   psyche://settings/logs
-///   psyche://settings/appearance
-///   psyche://settings/background
-///   psyche://settings/about
-///   psyche://settings/permissions
-///   psyche://settings/environments[?create_key=…&create_value=…&create_note=…]
-///   psyche://settings/rootfs                     (alias: mirrors, rootfs-management, rootfs_management)
-///
-/// Unknown settings paths fall back to the Settings home rather than
-/// failing — same as Android — so an LLM-generated link can never
-/// strand the user.
 enum DeepLinkRouter {
 
     @MainActor
@@ -118,10 +88,7 @@ enum DeepLinkRouter {
                 ? .providerDetail(instanceId: arg!)
                 : .providers
 
-        case "model-groups", "model_groups":
-            coord.pendingSettingsTarget = (arg?.isEmpty == false)
-                ? .modelGroupDetail(groupId: arg!)
-                : .modelGroups
+        case "models": coord.pendingSettingsTarget = .models
 
         case "usage", "usage-stats", "usage_stats":
             coord.pendingSettingsTarget = .usage

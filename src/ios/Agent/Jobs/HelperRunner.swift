@@ -45,70 +45,18 @@ extension AIChatViewModel {
     /// wrap-up prompt before it is cancelled outright.
     static let helperWrapUpGraceSeconds: TimeInterval = 90
 
-    /// [T-subagent-thinking-inherit] Give the child session a thinking level.
-    ///
-    /// Every request reads its level from
-    /// `ProviderConfigStore.inferenceConfig(for: sessionId)?.thinkingLevel ?? .off`
-    /// (see AIChatViewModel+Fallback). A session gets that config written when
-    /// the user picks a model or group in `SessionModelPicker`, or when
-    /// `loadSession` applies a group default — both UI paths. A CHILD session is
-    /// created straight from `ChatStore.createSession` here and touched by
-    /// neither, so it had no config at all and every sub agent request went out
-    /// at `.off`, however the group was configured. That is the reported
-    /// symptom: the group says "high", the API log shows no reasoning effort.
-    ///
-    /// Two sources, matching where the child's MODEL came from:
-    ///
-    ///   * A definition that pins a Model Group → that group's
-    ///     `defaultThinkingLevel`. The user configured the group the sub agent
-    ///     runs on, so its default is the one that applies.
-    ///   * Auto / inherited → the PARENT session's level, so a delegation made
-    ///     from a high-effort conversation reasons like the conversation it came
-    ///     from. Falls back to the resolved group's default when the parent has
-    ///     no config of its own.
-    ///
-    /// Clamped to the resolved entry's `effectiveMaxThinkingLevel`, exactly as
-    /// the send path clamps it — a group default of `xhigh` inherited onto a
-    /// member that tops out at `high` would 400 otherwise
-    /// ([T-fallback-thinking-preclamp] covers the same trap on fallback).
-    ///
-    /// Writes nothing when the resolved level is `.off`, so a run that should
-    /// not think stays byte-identical to before this change.
-    /// Returns the level it applied, or nil when reasoning stays off — so the
-    /// delegation payload can report what actually took effect instead of
-    /// re-deriving the precedence chain and risking the two disagreeing.
     @discardableResult
     static func seedChildThinkingLevel(childId: String,
                                        parentSessionId: String?,
                                        resolution: HelperModelResolution,
                                        subAgent: SubAgentDefinition? = nil) -> ThinkingLevel? {
         let store = ProviderConfigStore.shared
-
-        /// The group the child actually runs on, when it runs on one.
-        let resolvedGroup: ModelGroup? = {
-            if case .group(let gid, _) = resolution.source { return store.group(for: gid) }
-            return nil
-        }()
-
         var level: ThinkingLevel = {
-            // [T-subagent-thinking-override] The definition's own setting wins
-            // over everything below it. It is the most specific statement of
-            // intent available — the user chose it for THIS sub agent, knowing
-            // which group it runs on — so it overrides the group default the
-            // same way a session-level pick does, and it beats inheriting the
-            // parent conversation's level too. nil means "not set", which is
-            // every definition until the user picks one, and leaves the
-            // existing precedence untouched.
             if let override = subAgent?.thinkingLevelOverride { return override }
-            // Pinned: the group's own default is the configured intent.
-            if resolution.origin == .pinned, let g = resolvedGroup, let lvl = g.defaultThinkingLevel {
-                return lvl
-            }
-            // Otherwise follow the parent conversation, then the group default.
             if let parentSessionId, let cfg = store.inferenceConfig(for: parentSessionId) {
                 return cfg.thinkingLevel
             }
-            return resolvedGroup?.defaultThinkingLevel ?? .off
+            return .off
         }()
 
         level = min(level, resolution.entry.effectiveMaxThinkingLevel)
@@ -332,9 +280,6 @@ extension AIChatViewModel {
         let title = (args["tool_title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let task = (args["task"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let context = (args["context"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        // [T-sub-agents-v1] Which named sub agent runs this task. Omitted = the
-        // built-in general one. The model no longer chooses a model tier: the
-        // sub agent's own definition decides (pinned group, or inherit).
         let requestedAgentName = (args["agent"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let requestedMinutes = (args["max_minutes"] as? Int)
             ?? (args["max_minutes"] as? Double).map(Int.init)
@@ -423,14 +368,11 @@ extension AIChatViewModel {
         // right after `markRunning`, and by this defer on every earlier exit.
         registry.reserveChildStart(key: toolUseId, parent: parentSid)
         defer { registry.releaseChildStart(key: toolUseId) }
-        // Resolved before the model, because a pinned Model Group on the
-        // definition overrides the requested tier.
         let roster = SubAgentStore.shared.subAgents
         guard let subAgent = SubAgentRoster.resolve(name: requestedAgentName, in: roster) else {
             let known = roster.map(\.name).joined(separator: ", ")
             return reject("unknown_agent", "No sub agent named \"\(requestedAgentName ?? "")\". Available: \(known). Omit `agent` to use the general one.")
         }
-        // [T-sub-agents-v1] Only consulted when the definition pins no group.
         let modelChoice = SubAgentModelChoice.parse(args["model_choice"] as? String)
         guard let resolution = SubAgentModelResolver.resolve(subAgent: subAgent, parent: self,
                                                             choice: modelChoice) else {
@@ -654,7 +596,7 @@ extension AIChatViewModel {
             "thinking_level": appliedThinking?.rawValue ?? NSNull(),
             // [T-sub-agents-v1] Only present when it is true, so an ordinary
             // result is byte-identical to before this feature.
-            "model_group_unavailable": resolution.modelGroupUnavailable ? true : NSNull(),
+            "model_unavailable": resolution.modelUnavailable ? true : NSNull(),
             "escalation_requested": escalationRequested,
             // [T-subagent-error-surface] Why it failed, in two forms: a short
             // label the card can show, and the raw text for the detail sheet.
@@ -885,7 +827,7 @@ extension AIChatViewModel {
                 // outlives the call, and the definition may have been renamed
                 // or deleted by the time the run finishes.
                 "agent": finished.subAgentName ?? NSNull(),
-                "model_group_unavailable": resolution.modelGroupUnavailable ? true : NSNull(),
+                "model_unavailable": resolution.modelUnavailable ? true : NSNull(),
                 "escalation_requested": result.contains("[ESCALATE]"),
                 // [T-subagent-thinking-override] Read back from the child's own
                 // config rather than threaded through: this closure outlives the

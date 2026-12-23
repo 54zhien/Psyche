@@ -590,10 +590,7 @@ struct StorageManagementView: View {
 
     private var storageContent: some View {
         List {
-            PsycheSettingsNovaSection(
-                "Overview",
-                footer: "Total is the app's full container size and should match the figure iOS Settings shows for Psyche. \"Other\" covers everything not itemized above, so the categories always add up to the total."
-            ) {
+            PsycheSettingsNovaSection("Overview") {
                 storageRow(label: "Shell Container", value: vm.format(vm.shellContainerSize))
                 PsycheSettingsNovaDivider()
                 storageRow(label: "Chat Database", value: vm.format(vm.chatDatabaseSize))

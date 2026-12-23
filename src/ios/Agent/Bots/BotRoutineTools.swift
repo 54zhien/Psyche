@@ -108,9 +108,9 @@ enum BotRoutineToolCatalog {
         [
             param("name", .string, "Short routine name."),
             param("prompt", .string, "The natural-language instruction the Bot carries out each time the routine fires."),
-            param("target", .string, "Where the routine runs.", enumValues: ["bot", "room_goal", "room_message"]),
+            param("target", .string, "Where the routine runs.", enumValues: ["bot", "room_message"]),
             param("bot_id", .string, "Bot that runs (or owns) the routine; defaults to the current Bot."),
-            param("room_id", .string, "Room id for room_goal / room_message targets."),
+            param("room_id", .string, "Room id for room_message targets."),
             param("mentions", .array, "Bot ids to mention when posting to a room."),
             param("duration_minutes", .integer, "Expected run length in minutes (default 15)."),
             param("timeout_minutes", .integer, "Optional hard run limit in minutes."),
@@ -128,7 +128,7 @@ enum BotRoutineToolCatalog {
     static let specs: [BotRoutineToolSpec] = [
         BotRoutineToolSpec(
             name: BotRoutineToolName.create,
-            description: "Create a routine: a saved natural-language instruction that fires on a schedule for this Bot, a room goal, or a room message. Use one of once, interval, daily, weekly, or cron schedules.",
+            description: "Create a routine: a saved natural-language instruction that fires on a schedule for this Bot or posts a room message. Use one of once, interval, daily, weekly, or cron schedules.",
             parameters: [toolTitle, param("name", .string, "Short routine name.", required: true), param("prompt", .string, "The natural-language instruction to carry out on each firing.", required: true)] + scheduleParameters + routineBodyParameters
         ),
         BotRoutineToolSpec(
@@ -267,7 +267,7 @@ enum BotRoutineToolHandlers {
         }
         let targetRaw = BotRoutineToolArgs.string(args, "target") ?? "bot"
         guard let kind = BotRoutineTargetKind.parse(targetRaw) else {
-            return BotRoutineToolResult.error("Unknown target '\(targetRaw)'. Use bot, room_goal, or room_message.")
+            return BotRoutineToolResult.error("Unknown target '\(targetRaw)'. Use bot or room_message.")
         }
         let fallbackBot = defaultBotId.trimmingCharacters(in: .whitespacesAndNewlines)
         let explicitBot = BotRoutineToolArgs.trimmedString(args, "bot_id")
@@ -451,7 +451,7 @@ enum BotRoutineToolHandlers {
             let kind: BotRoutineTargetKind
             if let rawTarget = BotRoutineToolArgs.string(args, "target") {
                 guard let parsed = BotRoutineTargetKind.parse(rawTarget) else {
-                    return BotRoutineToolResult.error("Unknown target '\(rawTarget)'. Use bot, room_goal, or room_message.")
+                    return BotRoutineToolResult.error("Unknown target '\(rawTarget)'. Use bot or room_message.")
                 }
                 kind = parsed
             } else {

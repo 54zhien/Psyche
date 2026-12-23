@@ -36,7 +36,7 @@ actor VoiceCorrectionEngine {
         let corrected: String
         /// False when the model returned the text unchanged, or we rejected its output.
         let hasChange: Bool
-        let modelGroupUsed: String
+        let modelNameUsed: String
         let durationMs: Int
         /// nil on success; otherwise why we fell back to the original.
         let rejectedReason: String?
@@ -164,7 +164,7 @@ actor VoiceCorrectionEngine {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             return Suggestion(original: transcript, corrected: transcript, hasChange: false,
-                              modelGroupUsed: "none", durationMs: 0, rejectedReason: "empty_input",
+                              modelNameUsed: "none", durationMs: 0, rejectedReason: "empty_input",
                               diffSummary: "", appliedPairs: [])
         }
 
@@ -187,15 +187,15 @@ actor VoiceCorrectionEngine {
 
             let corrected = outcome.correctedText
             if corrected == text {
-                logger.info("[VoiceCorrection][Correct] modelGroup=\(outcome.modelGroupUsed) changed=false durationMs=\(outcome.durationMs)")
+                logger.info("[VoiceCorrection][Correct] modelName=\(outcome.modelNameUsed) changed=false durationMs=\(outcome.durationMs)")
                 #if DEBUG
                 await VoiceCorrectionTrace.shared.finish(
                     id: traceID, corrected: corrected, changed: false, appliedPairs: [],
-                    rejectedReason: nil, modelGroup: outcome.modelGroupUsed,
+                    rejectedReason: nil, modelName: outcome.modelNameUsed,
                     totalMs: outcome.durationMs)
                 #endif
                 return Suggestion(original: text, corrected: text, hasChange: false,
-                                  modelGroupUsed: outcome.modelGroupUsed, durationMs: outcome.durationMs,
+                                  modelNameUsed: outcome.modelNameUsed, durationMs: outcome.durationMs,
                                   rejectedReason: nil, diffSummary: "", appliedPairs: [])
             }
 
@@ -208,18 +208,18 @@ actor VoiceCorrectionEngine {
                 // to rewrite is the whole point of tracing a rejection.
                 await VoiceCorrectionTrace.shared.finish(
                     id: traceID, corrected: corrected, changed: false, appliedPairs: [],
-                    rejectedReason: "diff_too_large", modelGroup: outcome.modelGroupUsed,
+                    rejectedReason: "diff_too_large", modelName: outcome.modelNameUsed,
                     totalMs: outcome.durationMs)
                 #endif
                 return Suggestion(original: text, corrected: text, hasChange: false,
-                                  modelGroupUsed: outcome.modelGroupUsed, durationMs: outcome.durationMs,
+                                  modelNameUsed: outcome.modelNameUsed, durationMs: outcome.durationMs,
                                   rejectedReason: "diff_too_large", diffSummary: "", appliedPairs: [])
             }
 
             let pairs = VoiceCorrectionDiff.tokenPairs(from: text, to: corrected)
             let summary = pairs.map { "\($0.from)→\($0.to)" }.joined(separator: "，")
             let ms = Int(Date().timeIntervalSince(started) * 1000)
-            logger.info("[VoiceCorrection][Correct] modelGroup=\(outcome.modelGroupUsed) original_len=\(text.count) corrected_len=\(corrected.count) changed=true pairs=\(pairs.count) durationMs=\(ms)")
+            logger.info("[VoiceCorrection][Correct] modelName=\(outcome.modelNameUsed) original_len=\(text.count) corrected_len=\(corrected.count) changed=true pairs=\(pairs.count) durationMs=\(ms)")
 
             if persistEvent, VoiceCorrectionCollectionConsent.collectionEnabled,
                let db = VoiceCorrectionDB.shared {
@@ -231,11 +231,11 @@ actor VoiceCorrectionEngine {
             #if DEBUG
             await VoiceCorrectionTrace.shared.finish(
                 id: traceID, corrected: corrected, changed: true, appliedPairs: pairs,
-                rejectedReason: nil, modelGroup: outcome.modelGroupUsed, totalMs: ms)
+                rejectedReason: nil, modelName: outcome.modelNameUsed, totalMs: ms)
             #endif
 
             return Suggestion(original: text, corrected: corrected, hasChange: true,
-                              modelGroupUsed: outcome.modelGroupUsed, durationMs: ms,
+                              modelNameUsed: outcome.modelNameUsed, durationMs: ms,
                               rejectedReason: nil, diffSummary: summary, appliedPairs: pairs)
         } catch {
             let ms = Int(Date().timeIntervalSince(started) * 1000)
@@ -251,10 +251,10 @@ actor VoiceCorrectionEngine {
                                                   outcome: nil)
             await VoiceCorrectionTrace.shared.finish(
                 id: failedID, corrected: text, changed: false, appliedPairs: [],
-                rejectedReason: reason, modelGroup: "none", totalMs: ms)
+                rejectedReason: reason, modelName: "none", totalMs: ms)
             #endif
             return Suggestion(original: text, corrected: text, hasChange: false,
-                              modelGroupUsed: "none", durationMs: ms, rejectedReason: reason,
+                              modelNameUsed: "none", durationMs: ms, rejectedReason: reason,
                               diffSummary: "", appliedPairs: [])
         }
     }

@@ -122,7 +122,7 @@ let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("cb_remi
 try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
 let src = tmp.appendingPathComponent("main.swift"), exe = tmp.appendingPathComponent("t")
 try! driver.write(to: src, atomically: true, encoding: .utf8)
-let (cc, cout) = run("/usr/bin/xcrun", ["swiftc", src.path, "-o", exe.path])
+let (cc, cout) = run("/usr/bin/env", ["swiftc", src.path, "-o", exe.path])
 check("block compiles standalone", cc == 0)
 if cc != 0 { print(cout); exit(1) }
 var got: [String: String] = [:]
@@ -149,7 +149,7 @@ check("QueuedPrompt carries reminderSent, default false",
 check("candidates parse the queued text with AgentCallback.parse and read deferUntilIdle / reminderSent",
       pp.contains("let callback = AgentCallback.parse(prompt.text.trimmingCharacters(in: .whitespacesAndNewlines))")
       && pp.contains("deferUntilIdle: prompt.deferUntilIdle,") && pp.contains("reminderSent: prompt.reminderSent)"))
-let inject = between(loop, "[T-queued-callback-reminder] A finished sub agent's result is", "[T-request-imgsize-primary-path]") ?? ""
+let inject = between(loop, "var queuedCallbackReminderIds: [UUID] = []", "let dispatchInputTokens = recordContextDispatch") ?? ""
 check("injection block found (after the persona reminder, before the request is measured)",
       !inject.isEmpty && ordered(loop, ["[PersonaReminder] appended", "QueuedCallbackReminder.pending(", "recordContextDispatch(history: contextHistory"]))
 check("injection rewrites the request copy only",
@@ -167,7 +167,7 @@ check("tool_result rebuilt with every field (no laundering of readback / image)"
       helper.contains("isOffloadReadback: isReadback") && helper.contains("imageData: imageData, imageMimeType: imageMimeType"))
 let dispatch = between(loop, "if let preset = takePresetToolStream(tools: tools) {", "noteEffectiveEntry(activeEntryId)") ?? ""
 check("marked only after the real request's stream opened, not for a preset stream",
-      ordered(dispatch, ["stream = preset", "} else {", "stream = try await streamWithGroupFallback(", "markQueuedCallbacksReminded(queuedCallbackReminderIds)"]))
+      ordered(dispatch, ["stream = preset", "} else {", "stream = try await streamWithAutoRetry(", "markQueuedCallbacksReminded(queuedCallbackReminderIds)"]))
 check("delivery planner unchanged: finished callbacks still wait for the turn end",
       pp.contains("let typed = items.filter(\\.interruptsAtToolGap)")
       && pp.contains("interruptsAtToolGap: !prompt.deferUntilIdle,"))

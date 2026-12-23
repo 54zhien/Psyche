@@ -15,13 +15,11 @@ struct BotRoomMemberContext: Equatable, Sendable {
     var tokens: Int
     var window: Int
     var compactRequested: Bool
-    var planHandoff: Bool
 
-    init(tokens: Int, window: Int, compactRequested: Bool = false, planHandoff: Bool = false) {
+    init(tokens: Int, window: Int, compactRequested: Bool = false) {
         self.tokens = tokens
         self.window = window
         self.compactRequested = compactRequested
-        self.planHandoff = planHandoff
     }
 }
 
@@ -82,12 +80,10 @@ enum BotRoomResetReason: String, Equatable, Sendable {
 struct BotRoomReset: Equatable, Sendable {
     let reason: BotRoomResetReason
     let percent: Int
-    let planHandoff: Bool
 
-    init(reason: BotRoomResetReason, percent: Int, planHandoff: Bool = false) {
+    init(reason: BotRoomResetReason, percent: Int) {
         self.reason = reason
         self.percent = percent
-        self.planHandoff = planHandoff
     }
 }
 
@@ -116,14 +112,11 @@ final class BotRoomContextTracker: @unchecked Sendable {
         var tokens: Int
         var window: Int
         var compactRequested: Bool
-        var planHandoff: Bool
-        var instanceId: String?
         var at: TimeInterval
     }
 
     private let lock = NSLock()
     private var threads: [String: [String: Measured]] = [:]
-    private var dispatchedOn: [String: [String: String]] = [:]
     private let idleSec: TimeInterval
     private let nowProvider: @Sendable () -> TimeInterval
     private let heldUntilProvider: (@Sendable (String) -> TimeInterval?)?
@@ -145,13 +138,10 @@ final class BotRoomContextTracker: @unchecked Sendable {
 
         let previous = liveLocked(threadId: threadId, botId: botId)
         var members = threads[threadId] ?? [:]
-        let instanceId = dispatchedOn[threadId]?[botId]
         let measured = Measured(
             tokens: tokens,
             window: BotRoomContext.resolvedWindow(window),
             compactRequested: previous?.compactRequested ?? false,
-            planHandoff: previous?.planHandoff ?? false,
-            instanceId: instanceId,
             at: nowProvider()
         )
         members[botId] = measured
@@ -187,8 +177,7 @@ final class BotRoomContextTracker: @unchecked Sendable {
             BotRoomMemberContext(
                 tokens: measured.tokens,
                 window: measured.window,
-                compactRequested: measured.compactRequested,
-                planHandoff: measured.planHandoff
+                compactRequested: measured.compactRequested
             )
         }
     }
@@ -196,108 +185,52 @@ final class BotRoomContextTracker: @unchecked Sendable {
     func dispatch(
         threadId: String,
         botId: String,
-        engineId: String,
-        settings: BotRoomContextSettings?,
-        waitForPlanHandoff: Bool = false
-    ) -> (reset: BotRoomReset?, displaced: Bool) {
+        settings: BotRoomContextSettings?
+    ) -> BotRoomReset? {
         lock.lock()
         defer { lock.unlock() }
 
         let reset = takeResetLocked(
             threadId: threadId,
             botId: botId,
-            settings: settings,
-            waitForPlanHandoff: waitForPlanHandoff
+            settings: settings
         )
-        let displaced = dispatchedLocked(threadId: threadId, botId: botId, engineId: engineId)
-        return (reset, displaced)
-    }
-
-    /// Each engine keeps one warm session per thread, so this turn closes the other members' sessions on its engine.
-    @discardableResult
-    func dispatched(threadId: String, botId: String, engineId: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return dispatchedLocked(threadId: threadId, botId: botId, engineId: engineId)
+        // Only the most recent speaker keeps a warm session for this thread.
+        if let current = threads[threadId]?[botId] {
+            threads[threadId] = [botId: current]
+        } else {
+            threads.removeValue(forKey: threadId)
+        }
+        return reset
     }
 
     func takeReset(
         threadId: String,
         botId: String,
-        settings: BotRoomContextSettings?,
-        waitForPlanHandoff: Bool = false
+        settings: BotRoomContextSettings?
     ) -> BotRoomReset? {
         lock.lock()
         defer { lock.unlock() }
         return takeResetLocked(
             threadId: threadId,
             botId: botId,
-            settings: settings,
-            waitForPlanHandoff: waitForPlanHandoff
+            settings: settings
         )
     }
-
-    /// Clears a pending plan-handoff request once the bot has written its
-    /// handoff page (or the caller decided not to wait for one).
-    @discardableResult
-    func markPlanHandoffWritten(threadId: String, botId: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard var current = liveLocked(threadId: threadId, botId: botId),
-              var members = threads[threadId] else {
-            return false
-        }
-        current.planHandoff = false
-        members[botId] = current
-        threads[threadId] = members
-        return true
-    }
-
-    /// True while the bot has been asked to write a handoff before its next reset.
-    func planHandoffPending(threadId: String, botId: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return liveLocked(threadId: threadId, botId: botId)?.planHandoff ?? false
-    }
-
     func forget(threadId: String) {
         lock.lock()
         defer { lock.unlock() }
         threads.removeValue(forKey: threadId)
-        dispatchedOn.removeValue(forKey: threadId)
     }
 
     // MARK: - Private Locked Helpers
 
-    private func dispatchedLocked(threadId: String, botId: String, engineId: String) -> Bool {
-        var engines = dispatchedOn[threadId] ?? [:]
-        engines[botId] = engineId
-        dispatchedOn[threadId] = engines
-
-        guard var members = threads[threadId] else { return false }
-        var dropped = false
-        for (other, reading) in Array(members) {
-            // A reading from before its engine was known is assumed to share it.
-            if other == botId { continue }
-            if let knownInstance = reading.instanceId, knownInstance != engineId { continue }
-            members.removeValue(forKey: other)
-            dropped = true
-        }
-        if members.isEmpty {
-            threads.removeValue(forKey: threadId)
-        } else {
-            threads[threadId] = members
-        }
-        return dropped
-    }
-
     private func takeResetLocked(
         threadId: String,
         botId: String,
-        settings: BotRoomContextSettings?,
-        waitForPlanHandoff: Bool = false
+        settings: BotRoomContextSettings?
     ) -> BotRoomReset? {
-        guard var current = liveLocked(threadId: threadId, botId: botId),
+        guard let current = liveLocked(threadId: threadId, botId: botId),
               var members = threads[threadId] else {
             return nil
         }
@@ -312,15 +245,6 @@ final class BotRoomContextTracker: @unchecked Sendable {
             reason = nil
         }
         guard let reason else { return nil }
-        // Two-stage reset: ask for a plan handoff first, let the bot finish
-        // writing it, then reset on the next dispatch.
-        if waitForPlanHandoff && !current.planHandoff {
-            current.compactRequested = false
-            current.planHandoff = true
-            members[botId] = current
-            threads[threadId] = members
-            return BotRoomReset(reason: reason, percent: percent, planHandoff: true)
-        }
         members.removeValue(forKey: botId)
         if members.isEmpty {
             threads.removeValue(forKey: threadId)

@@ -202,11 +202,7 @@ struct ModelsCollection: ConfigCollection {
 
     func readableForRemove(id: String) -> [ReadableLine] {
         guard let e = lookup(id) else { return [] }
-        var lines = [ReadableLine("Delete custom model %@", [.text(ConfigRefResolver.modelLabel(e))])]
-        let groups = ProviderConfigStore.shared.config.modelGroups.filter { $0.memberEntryIds.contains(e.id) }
-        if !groups.isEmpty {
-            lines.append(ReadableLine("It is also in: %@", [.list(groups.map { .text($0.name) })]))
-        }
+        let lines = [ReadableLine("Delete custom model %@", [.text(ConfigRefResolver.modelLabel(e))])]
         return lines
     }
 

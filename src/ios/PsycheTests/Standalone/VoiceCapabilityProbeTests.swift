@@ -152,15 +152,15 @@ let nilReturns = openAIBranch.components(separatedBy: "return nil").count - 1
 check("make's OpenAI family has exactly ONE `return nil` (xfyun); found \(nilReturns)",
       nilReturns == 1)
 
-let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { sourceOf("Providers/" + $0) }.joined(separator: "\n")
+let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { sourceOf("Providers/" + $0) }.joined(separator: "\n")
 check("shadowVoiceProviders uses the probe, not make",
       store.contains("VoiceProviderFactory.supportsVoice(for: inst)"))
 check("shadowVoiceProviders no longer builds a provider to test nil",
       store.contains("VoiceProviderFactory.make(for: inst) != nil"), false)
 
 let resolver = sourceOf("Providers/Voice/VoiceProviderResolver.swift")
-check("resolver's two pure probes converted",
-      resolver.components(separatedBy: "supportsVoice(for: instance)").count - 1 == 2)
+check("the selected model uses the pure capability probe",
+      resolver.components(separatedBy: "supportsVoice(for: instance)").count - 1 == 1)
 // These three genuinely read the built provider's capability flags and MUST
 // keep calling make.
 check("resolver keeps make where the provider itself is inspected",

@@ -1,19 +1,5 @@
 import Foundation
 
-/// One-button bidirectional force sync for the management views
-/// (Memory / Providers / Model Groups / etc).
-///
-/// Push side: re-marks every local row of `recordTypes` as dirty so the
-/// next outbound batch carries the current local state — useful when the
-/// dirty queue was cleared or rows were never enqueued.
-///
-/// Pull side: tells the iCloud transport to ignore its change token and
-/// query CK for every record of those types, then runs them through the
-/// normal merger pipeline.
-///
-/// The two halves are scheduled back-to-back; the call returns as soon
-/// as both are kicked off (the actual network round-trips finish later
-/// asynchronously). Callers typically show a short toast on return.
 @available(iOS 17.0, *)
 enum ForceSyncHelper {
 
@@ -82,8 +68,6 @@ enum ForceSyncHelper {
         return count
     }
 
-    /// Mark the ProviderConfig singleton dirty (covers both providers
-    /// and model groups — they share the same record).
     @MainActor
     @discardableResult
     static func markProvidersDirty() async -> Int {
@@ -112,10 +96,6 @@ enum ForceSyncHelper {
             // .uuid, not .id — mirrors the store's own markDirty call sites
             // (the v3 record is keyed by the row uuid).
             await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: entry.uuid)
-            count += 1
-        }
-        for group in store.modelGroups {
-            await ChatStore.shared.markDirty(recordType: "ProviderModelGroupV3", recordId: group.id)
             count += 1
         }
         if let db = store.db {

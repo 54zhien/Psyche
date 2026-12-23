@@ -8,7 +8,7 @@ import XCTest
 /// --------------------
 /// `read_image` decides between two branches (AIChatViewModel+ConcurrentTools):
 /// a native-vision model gets the raw bytes attached to the tool result, and only
-/// a model that cannot see gets the Vision Group's textual description. The native
+/// a model that cannot see gets the vision model's textual description. The native
 /// branch is silent by construction — it sets `toolImageData` and returns metadata
 /// text ("Image loaded successfully… MIME: image/jpeg"). If a serializer then drops
 /// `imageData`, the request still succeeds, the tool result still reads like a

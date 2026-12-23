@@ -829,6 +829,12 @@ enum BotRoutineChecks {
     // MARK: Room targets
 
     static func testRoomTargets() async throws {
+        let legacyTarget = try JSONDecoder().decode(BotRoutineTarget.self, from: Data(
+            #"{"kind":"room-goal","roomId":"room_1","mentions":["bot_2"]}"#.utf8
+        ))
+        expectEqual(legacyTarget.kind, .roomMessage, "legacy target becomes a room message")
+        expectEqual(legacyTarget.mentions, ["bot_2"], "legacy target keeps its mentions")
+        expect(BotRoutineTargetKind.parse("room-goal") == nil, "retired target unavailable to new routines")
         let base = date("2026-01-01T12:00:00Z")
 
         do {
@@ -841,27 +847,26 @@ enum BotRoutineChecks {
                 fire: { request in try await recorder.fire(request) },
                 postRoom: { post in try await rooms.post(post) }
             )
-            let target = BotRoutineTarget(kind: .roomGoal, roomId: "room_1", mentions: ["bot_2", "bot_3"])
+            let target = BotRoutineTarget(kind: .roomMessage, roomId: "room_1", mentions: ["bot_2", "bot_3"])
             let routine = sampleRoutine(
-                name: "Room goal",
+                name: "Room notice",
                 prompt: "Keep the launch room up to date with next steps.",
                 schedule: intervalSchedule(anchor: base),
                 target: target,
                 createdAt: base.addingTimeInterval(-60)
             )
             let created = try await engine.createRoutine(routine, now: base.addingTimeInterval(-60))
-            expectEqual(created.target.kind, .roomGoal, "room goal target kept")
+            expectEqual(created.target.kind, .roomMessage, "room notice target kept")
             let result = try await engine.tick(now: base)
-            expectEqual(await recorder.count(), 0, "room goal does not call bot fire")
-            expectEqual(await rooms.count(), 1, "room goal posts to room")
+            expectEqual(await recorder.count(), 0, "room notice does not call bot fire")
+            expectEqual(await rooms.count(), 1, "room notice posts to room")
             let post = await rooms.allPosts().first
             expectEqual(post?.roomId, "room_1", "room post roomId")
             expectEqual(post?.botId, "bot_1", "room post botId")
             expectEqual(post?.mentions, ["bot_2", "bot_3"], "room post mentions")
-            expectEqual(post?.isGoal, true, "room goal flag")
-            expect(post?.text.contains("[Scheduled routine \"Room goal\"") == true, "room post frames prompt")
+            expect(post?.text.contains("[Scheduled routine \"Room notice\"") == true, "room post frames prompt")
             expect(post?.text.contains("Keep the launch room up to date") == true, "room post carries instruction")
-            expectEqual(result.firedRuns.first?.status, .succeeded, "room goal run succeeds")
+            expectEqual(result.firedRuns.first?.status, .succeeded, "room notice run succeeds")
         }
 
         do {
@@ -884,7 +889,6 @@ enum BotRoutineChecks {
             _ = try await engine.createRoutine(routine, now: base.addingTimeInterval(-60))
             let result = try await engine.tick(now: base)
             let post = await rooms.allPosts().first
-            expectEqual(post?.isGoal, false, "room message flag")
             expectEqual(post?.mentions, [], "room message has no mentions by default")
             expectEqual(result.firedRuns.first?.status, .needsAttention, "room attention propagates")
             expectEqual(result.firedRuns.first?.attention, "Waiting for a reply in the room", "attention text")
@@ -896,7 +900,7 @@ enum BotRoutineChecks {
             defer { cleanup(fixture.dir) }
             let recorder = FireRecorder()
             let engine = BotRoutineEngine(store: fixture.store, fire: { request in try await recorder.fire(request) })
-            let target = BotRoutineTarget(kind: .roomGoal, roomId: "room_3")
+            let target = BotRoutineTarget(kind: .roomMessage, roomId: "room_3")
             let routine = sampleRoutine(
                 name: "No poster",
                 prompt: "Post something.",
@@ -922,7 +926,7 @@ enum BotRoutineChecks {
                 name: "Bad room",
                 prompt: "Post.",
                 schedule: intervalSchedule(anchor: base),
-                target: BotRoutineTarget(kind: .roomGoal, roomId: nil)
+                target: BotRoutineTarget(kind: .roomMessage, roomId: nil)
             )
             do {
                 _ = try await engine.createRoutine(routine, now: base)
@@ -1437,7 +1441,7 @@ enum BotRoutineChecks {
 
         let roomWithoutRoom = await BotRoutineToolHandlers.handle(
             name: BotRoutineToolName.create,
-            args: ["name": "Room", "prompt": "Work.", "schedule_type": "once", "at": 1_800_000_000, "target": "room_goal"],
+            args: ["name": "Room", "prompt": "Work.", "schedule_type": "once", "at": 1_800_000_000, "target": "room_message"],
             engine: engine,
             defaultBotId: "bot_1",
             now: base

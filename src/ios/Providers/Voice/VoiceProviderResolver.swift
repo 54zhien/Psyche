@@ -4,23 +4,21 @@ import SwiftUI
 
 // MARK: - VoiceProviderResolver
 //
-// Resolves the voice INPUT/OUTPUT provider from the configured ModelGroup
-// (voiceInputGroupId / voiceOutputGroupId, parallel to Default Primary/Sub).
-// Walks the group's members, keeps only audio-capable voice models for the
-// direction, and returns the first usable provider. Falls back to the offline
-// System provider when nothing in the group is usable (or no group is set).
-
-/// In-memory voice model override — like an input method's current selection.
-/// Set by the Voice Model Selector, takes precedence over the configured group,
-/// and is NOT persisted: it resets to the configured default on cold start.
+/// Per-device model preferences. An unset or unavailable selection uses system speech.
 @MainActor
 final class VoiceSelectionStore: ObservableObject {
     static let shared = VoiceSelectionStore()
-    /// Selected ModelEntry id for ASR (nil = use configured group / System).
-    @Published var inputEntryId: String?
-    /// Selected ModelEntry id for TTS.
-    @Published var outputEntryId: String?
-    private init() {}
+    @Published var inputEntryId: String? {
+        didSet { UserDefaults.standard.set(inputEntryId, forKey: "voice.inputEntryId") }
+    }
+    @Published var outputEntryId: String? {
+        didSet { UserDefaults.standard.set(outputEntryId, forKey: "voice.outputEntryId") }
+    }
+
+    private init() {
+        inputEntryId = UserDefaults.standard.string(forKey: "voice.inputEntryId")
+        outputEntryId = UserDefaults.standard.string(forKey: "voice.outputEntryId")
+    }
 }
 
 /// In-memory composer input-mode (voice vs text), shared across ALL chat
@@ -404,6 +402,8 @@ extension View {
     }
 }
 
+enum VoiceDirection { case input, output }
+
 @MainActor
 enum VoiceProviderResolver {
 
@@ -411,8 +411,6 @@ enum VoiceProviderResolver {
 
     static let systemEntryId = SystemVoiceProvider.builtinProviderId
 
-    /// Resolved ASR entry: in-memory override first, else the configured group.
-    /// Whether this entry ID refers to the built-in System voice provider.
     static func isSystemEntry(_ entryId: String?) -> Bool {
         guard let eid = entryId else { return false }
         return eid == systemEntryId || eid.hasPrefix(systemEntryId + "/")
@@ -429,18 +427,9 @@ enum VoiceProviderResolver {
         return suffix.contains(".") ? suffix : nil
     }
 
-    /// The System TTS voice identifier for the currently-resolved output selection
-    /// (override → configured group member), or nil to auto-select by language.
     static func resolvedSystemOutputVoiceId() -> String? {
         if let vid = selectedSystemVoiceId(VoiceSelectionStore.shared.outputEntryId) {
             return vid
-        }
-        // Also honor a specific System voice pinned as a member of the configured
-        // output group (first system member that names a concrete voice).
-        guard let gid = ProviderConfigStore.shared.voiceOutputGroupId,
-              let group = ProviderConfigStore.shared.group(for: gid) else { return nil }
-        for mid in group.memberEntryIds {
-            if let vid = selectedSystemVoiceId(mid) { return vid }
         }
         return nil
     }
@@ -451,9 +440,6 @@ enum VoiceProviderResolver {
     /// available.
     enum SystemInputMode { case auto, online, offline }
 
-    /// Resolve the System ASR mode from the current input selection (override id
-    /// first, else a System member pinned in the configured input group). Reads the
-    /// "…/system-asr-online" / "…/system-asr-offline" suffix; anything else = .auto.
     static func resolvedSystemInputMode() -> SystemInputMode {
         func mode(_ id: String?) -> SystemInputMode? {
             guard let id else { return nil }
@@ -462,37 +448,21 @@ enum VoiceProviderResolver {
             return nil
         }
         if let m = mode(VoiceSelectionStore.shared.inputEntryId) { return m }
-        if let gid = ProviderConfigStore.shared.voiceInputGroupId,
-           let group = ProviderConfigStore.shared.group(for: gid) {
-            for mid in group.memberEntryIds { if let m = mode(mid) { return m } }
-        }
         return .auto
     }
 
     static func resolvedInputEntry() -> ModelEntry? {
         let sel = VoiceSelectionStore.shared.inputEntryId
         if isSystemEntry(sel) { return nil }
-        if let direct = usableEntry(sel, direction: .input) { return direct }
-        // Override didn't resolve (entry missing/disabled/no provider) → fall back
-        // to the configured voice group's first usable member.
-        let fallback = resolveEntry(groupId: ProviderConfigStore.shared.voiceInputGroupId, direction: .input)
-        if sel != nil {
-            logger.info("inputEntryId override '\(sel!)' not usable → fallback to \(fallback?.model.displayName ?? "System")")
-        }
-        return fallback
+        return usableEntry(sel, direction: .input)
     }
 
-    /// Resolved TTS entry: in-memory override first, else the configured group.
     static func resolvedOutputEntry() -> ModelEntry? {
         let sel = VoiceSelectionStore.shared.outputEntryId
         if isSystemEntry(sel) { return nil }
         return usableEntry(sel, direction: .output)
-            ?? resolveEntry(groupId: ProviderConfigStore.shared.voiceOutputGroupId, direction: .output)
     }
 
-    /// Display name of the currently-resolved ASR engine (for UI). `includeInstance`
-    /// false → just the model name (used where the group name is already shown, so
-    /// the chip reads "Group · Model" instead of "Group · Model · Instance").
     static func inputModelLabel(includeInstance: Bool = true) -> String {
         label(for: resolvedInputEntry(), includeInstance: includeInstance)
     }
@@ -500,22 +470,6 @@ enum VoiceProviderResolver {
     /// Display name of the currently-resolved TTS engine (for UI).
     static func outputModelLabel(includeInstance: Bool = true) -> String {
         label(for: resolvedOutputEntry(), includeInstance: includeInstance)
-    }
-
-    /// Name of the group the resolved ASR entry belongs to (the configured voice
-    /// input group), or nil when the offline System / a bare override is in use.
-    static func inputGroupName() -> String? {
-        let store = ProviderConfigStore.shared
-        let sel = VoiceSelectionStore.shared.inputEntryId
-        // Show the group name when: (1) no override (following the group), or
-        // (2) the override is a member of the configured group (picked a specific
-        // model within it). Don't show when the override is the System sentinel or
-        // a model from a different provider.
-        guard let gid = store.voiceInputGroupId,
-              let g = store.group(for: gid) else { return nil }
-        if sel == nil || sel == systemEntryId { return sel == nil ? g.name : nil }
-        if g.memberEntryIds.contains(sel!) { return g.name }
-        return nil
     }
 
     /// Resolve the voice INPUT (ASR) provider; offline System fallback.
@@ -563,77 +517,11 @@ enum VoiceProviderResolver {
         case .output: return model.isVoiceOutputCandidate
         }
     }
-
-    /// The first audio-capable member of `groupId` whose instance is usable for
-    /// `direction`. Returns nil → caller uses the offline System provider.
-    private static func resolveEntry(groupId: String?, direction: VoiceDirection) -> ModelEntry? {
-        resolveEntries(groupId: groupId, direction: direction).first
-    }
-
-    /// ALL audio-capable, usable members of `groupId` for `direction`, in group
-    /// order. Used for fail-over (try the next model when one errors).
-    private static func resolveEntries(groupId: String?, direction: VoiceDirection) -> [ModelEntry] {
-        let store = ProviderConfigStore.shared
-        guard let groupId, let group = store.group(for: groupId) else { return [] }
-        return group.memberEntryIds.compactMap { entryId -> ModelEntry? in
-            guard let entry = store.entry(for: entryId),
-                  canServe(entry.model, direction: direction),
-                  let instance = store.instance(for: entry.providerInstanceId),
-                  instance.isEnabled, voiceCredentialOK(instance),
-                  // [T-voice-capability-probe] Probe, not a build — see
-                  // VoiceProviderFactory.supportsVoice.
-                  VoiceProviderFactory.supportsVoice(for: instance) else { return nil }
-            return entry
-        }
-    }
-
-    /// Ordered ASR fail-over candidates: the in-memory override first (if usable),
-    /// then every usable member of the configured input group, ordered per the
-    /// group's routing strategy — `.fallback` keeps group order, `.loadBalance`
-    /// rotates the start position by `loadBalanceSeed` so separate capture
-    /// sessions spread across members (mirrors ModelGroupRouter's sessionId
-    /// hashing for text chat). An explicit System override returns [] — the
-    /// caller uses the offline System engine directly, same as before.
-    static func resolvedInputCandidates(loadBalanceSeed: Int = 0) -> [ModelEntry] {
-        let sel = VoiceSelectionStore.shared.inputEntryId
-        if isSystemEntry(sel) { return [] }
-        var out: [ModelEntry] = []
-        if let override = usableEntry(sel, direction: .input) {
-            out.append(override)
-        }
-        let store = ProviderConfigStore.shared
-        var members = resolveEntries(groupId: store.voiceInputGroupId, direction: .input)
-        if let gid = store.voiceInputGroupId, let g = store.group(for: gid),
-           g.strategy == .loadBalance, members.count > 1 {
-            let offset = abs(loadBalanceSeed) % members.count
-            members = Array(members[offset...] + members[..<offset])
-        }
-        for e in members where !out.contains(where: { $0.id == e.id }) {
-            out.append(e)
-        }
-        return out
-    }
-
     /// Build the ASR provider for a specific candidate entry (nil if not usable).
     static func inputProvider(for entry: ModelEntry) -> (any VoiceInputCapable)? {
         guard let instance = ProviderConfigStore.shared.instance(for: entry.providerInstanceId),
               let p = VoiceProviderFactory.make(for: instance), p.supportsVoiceInput else { return nil }
         return p
-    }
-
-    /// Ordered TTS fail-over candidates: the in-memory override first (if usable),
-    /// then every usable member of the configured output group. The cloud player
-    /// tries each in turn and only reports failure when ALL fail.
-    static func resolvedOutputCandidates() -> [ModelEntry] {
-        var out: [ModelEntry] = []
-        if let override = usableEntry(VoiceSelectionStore.shared.outputEntryId, direction: .output) {
-            out.append(override)
-        }
-        for e in resolveEntries(groupId: ProviderConfigStore.shared.voiceOutputGroupId, direction: .output)
-        where !out.contains(where: { $0.id == e.id }) {
-            out.append(e)
-        }
-        return out
     }
 
     /// Build the cloud TTS provider for a specific entry (nil if not usable / System).

@@ -2,21 +2,6 @@ import Foundation
 import AVFoundation
 import SwiftUI
 
-// MARK: - System Voice Preferences (Stage 1)
-//
-// Global TTS parameters for the built-in Apple synthesizer, applicable to every
-// scene that uses System TTS (Chat read-aloud + background speak). Only pitch
-// and volume live here — by design (see system-voice-provider-design.md §5.1):
-//   • rate  → carried via VoiceOutputPreferences.speedMultiplier (per-playback)
-//   • voice → decided by the ModelEntry selected in the Voice Output group
-//             (= a specific AVSpeechSynthesisVoice.identifier)
-//
-// These were previously read from BackgroundKeepAliveManager.speechPitch /
-// .speechVolume. To avoid a settings-migration regression, the accessors read
-// the SAME UserDefaults keys the manager persisted ("speechPitch"/"speechVolume"),
-// so existing user values carry over transparently. The manager's @Published
-// mirrors remain the source the settings UI binds to (untouched in Stage 1); this
-// enum is just the read side used by the synthesis paths.
 enum SystemVoicePreferences {
     private static let pitchKey  = "speechPitch"
 
@@ -157,13 +142,6 @@ enum SystemVoiceCatalog {
         }
     }
 
-    // MARK: - Synthesize a ModelEntry from a System composite id
-    //
-    // The single source of truth that turns a System engine id
-    // ("__builtin_system_speech__" or "…/<voice|asr>") into a virtual ModelEntry.
-    // Used by BOTH the store's entry(for:) (so System group members resolve for
-    // fail-over) and the picker (so a group lists real voice names). System entries
-    // are never stored — they're synthesized on demand here.
 
     /// Prefix a model id into a System composite entry id.
     private static func systemEntry(modelId: String, displayName: String,
@@ -192,7 +170,7 @@ enum SystemVoiceCatalog {
             if let voice = AVSpeechSynthesisVoice(identifier: voiceId) {
                 name = displayName(for: voice)
             } else {
-                // Not installed here (e.g. a synced group named a voice this device
+                // Not installed here (e.g. a synced selection names a voice this device
                 // lacks): derive "Tingting (zh-CN) · not installed" from the id.
                 let parts = voiceId.split(separator: ".").map(String.init)
                 let leaf = parts.last ?? voiceId

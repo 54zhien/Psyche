@@ -305,7 +305,8 @@ check("the chat-audio error path uses the same classification",
 check("the stale 'endpoint does not exist' claim is gone",
       !vendors.contains("OpenRouter does not implement OpenAI's dedicated TTS endpoint at all"))
 check("read-aloud and Quick Test hand the model to TTS",
-      player.contains("resolvedModel: entry.model)") && quick.contains("resolvedModel: entry.model)"))
+      player.contains("let model = entry.model") && player.contains("resolvedModel: model, provider: provider")
+      && quick.contains("resolvedModel: entry.model)"))
 
 print("")
 if failures == 0 { print("✅ ALL PASSED") } else { print("❌ \(failures) FAILURE(S)") }

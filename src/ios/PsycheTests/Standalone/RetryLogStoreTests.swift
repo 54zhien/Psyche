@@ -65,12 +65,11 @@ import Foundation
     s.resolvePending(key: k, outcome: .succeeded, kind: .autoRetry)
     print("R autoRetry.opened.retrying=\(s.isRetrying(key: k)) autoRetry.outcomes=\(s.events(for: k).map { "\($0.outcome)" }.joined(separator: ","))")
 
-    // Mid-stream interruption -> retry ladder exhausted -> model switch -> reply.
+    // Mid-stream interruption and a retry with the selected model.
     s.record(ev(.streamInterrupted), key: k)
     s.record(ev(.autoRetry), key: k)
     s.resolvePending(key: k, outcome: .failed, kind: .autoRetry)
     print("R exhausted.interruptStillPending=\(s.events(for: k).first { $0.kind == .streamInterrupted }!.outcome == .pending) exhausted.retrying=\(s.isRetrying(key: k))")
-    s.record(ev(.modelSwitch, outcome: .succeeded), key: k)
     s.resolvePending(key: k, outcome: .succeeded)
     let afterReply = s.events(for: k)
     print("R reply.retrying=\(s.isRetrying(key: k)) reply.interrupt=\(afterReply.first { $0.kind == .streamInterrupted }!.outcome) reply.lastAuto=\(afterReply.last { $0.kind == .autoRetry }!.outcome) reply.count=\(afterReply.count)")
@@ -102,7 +101,7 @@ try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: t
 let files = [("Types.swift", prelude + "\n" + block), ("main.swift", harness)]
 for (name, text) in files { try? text.write(to: tmp.appendingPathComponent(name), atomically: true, encoding: .utf8) }
 let bin = tmp.appendingPathComponent("t")
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", "-suppress-warnings"] + files.map { tmp.appendingPathComponent($0.0).path } + ["-o", bin.path])
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc", "-suppress-warnings"] + files.map { tmp.appendingPathComponent($0.0).path } + ["-o", bin.path])
 print("0. Compile")
 check("shipping RetryLogEvent / RetryLogStore compile standalone", cc == 0)
 if cc != 0 { print(ccOut); exit(1) }
@@ -123,10 +122,10 @@ check("the stream opening clears it and marks both countdowns recovered",
       r["autoRetry.opened.retrying"] == "false" && r["autoRetry.outcomes"] == "succeeded,succeeded")
 check("an exhausted ladder settles only its own rows: the interruption stays pending, marker stays",
       r["exhausted.interruptStillPending"] == "true" && r["exhausted.retrying"] == "true")
-check("a reply after the switch recovers the interruption and ends the marker",
+check("a subsequent reply recovers the interruption and ends the marker",
       r["reply.retrying"] == "false" && r["reply.interrupt"] == "succeeded")
 check("…while the given-up countdown stays failed, and every event is kept for the sheet",
-      r["reply.lastAuto"] == "failed" && r["reply.count"] == "5")
+      r["reply.lastAuto"] == "failed" && r["reply.count"] == "4")
 check("conversations are kept apart", r["keys.apart"] == "true")
 check("a mid-run interruption shows the marker until the run ends", r["stopMid.retrying"] == "true")
 check("the run ending drops its log (marker gone, nothing left behind)",
@@ -139,11 +138,9 @@ check("a fresh run starts the log; every run end drops it",
       loop.contains("if existingMsgIdx == nil { RetryLogStore.shared.beginRun(key: retryKey) }")
       && loop.contains("RetryLogStore.shared.endRun(key: retryKey)")
       && loop.contains("if retryLogKey != retryKey { RetryLogStore.shared.endRun(key: retryLogKey) }"))
-check("both mid-stream interruption sites record and bring the typing row back",
-      loop.components(separatedBy: "kind: .streamInterrupted,").count - 1 == 2
-      && loop.components(separatedBy: "messages[msgIdx].isAwaitingModelResponse = true\n").count - 1 >= 2)
-check("a model switch is recorded with where it switched to",
-      loop.contains("kind: .modelSwitch,") && loop.contains("switchedTo: \"\\(newEntry.model.displayName) (\\(instanceLabel))\""))
+check("a mid-stream interruption records the event and brings the typing row back",
+      loop.components(separatedBy: "kind: .streamInterrupted,").count - 1 == 1
+      && loop.components(separatedBy: "messages[msgIdx].isAwaitingModelResponse = true\n").count - 1 >= 1)
 check("the empty-reply re-ask is recorded", loop.contains("kind: .emptyResponse,"))
 check("a completed reply settles everything pending as recovered",
       loop.contains("RetryLogStore.shared.resolvePending(key: retryLogKey, outcome: .succeeded)\n"))

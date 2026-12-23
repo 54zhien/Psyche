@@ -24,7 +24,7 @@ enum SubAgentLimits {
 /// One named sub agent the main model can delegate to by name.
 ///
 /// [T-sub-agents-v1] Sits on top of the existing primary/sub tier mechanism
-/// rather than replacing it: a definition with no `modelGroupId` keeps today's
+/// rather than replacing it: a definition with no `modelEntryId` keeps today's
 /// behaviour exactly (the delegating model picks a tier per call).
 struct SubAgentDefinition: Identifiable, Codable, Hashable {
     /// The built-in definition's fixed id. Its display name is localizable and
@@ -86,15 +86,7 @@ struct SubAgentDefinition: Identifiable, Codable, Hashable {
     /// Appended to the child session's brief. Empty = nothing appended.
     var instructions: String
     /// nil = the delegating model chooses primary/sub per task (today's behaviour).
-    var modelGroupId: String?
-    /// [T-subagent-thinking-override] Reasoning intensity for runs of this sub
-    /// agent, overriding whatever the resolved model group defaults to.
-    ///
-    /// nil = inherit (the group's `defaultThinkingLevel`, else the parent
-    /// conversation) — the existing behaviour, and what every definition has
-    /// until the user sets one. Mirrors `ModelGroup.defaultThinkingLevel`: a
-    /// group sets the default for sessions bound to it, and this overrides that
-    /// for this sub agent, the same way a session-level pick overrides a group.
+    var modelEntryId: String?
     var thinkingLevelOverride: ThinkingLevel?
     let isBuiltIn: Bool
     var sortOrder: Int
@@ -104,7 +96,7 @@ struct SubAgentDefinition: Identifiable, Codable, Hashable {
          name: String,
          description: String,
          instructions: String = "",
-         modelGroupId: String? = nil,
+         modelEntryId: String? = nil,
          thinkingLevelOverride: ThinkingLevel? = nil,
          isBuiltIn: Bool = false,
          sortOrder: Int = 0,
@@ -113,7 +105,7 @@ struct SubAgentDefinition: Identifiable, Codable, Hashable {
         self.name = name
         self.description = description
         self.instructions = instructions
-        self.modelGroupId = modelGroupId
+        self.modelEntryId = modelEntryId
         self.thinkingLevelOverride = thinkingLevelOverride
         self.isBuiltIn = isBuiltIn
         self.sortOrder = sortOrder
@@ -137,7 +129,7 @@ struct SubAgentDefinition: Identifiable, Codable, Hashable {
             // under the 200-char bound the roster budget assumes.
             description: builtInDescription,
             instructions: "",
-            modelGroupId: nil,
+            modelEntryId: nil,
             isBuiltIn: true,
             sortOrder: sortOrder
         )
@@ -189,13 +181,6 @@ enum SubAgentRoster {
         var builtIn: SubAgentDefinition
         if let idx = builtInIndex {
             builtIn = list.remove(at: idx)
-            // The built-in's name and description are canonical English (they
-            // are the tool-schema enum and the roster the model reads). Restore
-            // them on every load: a row written before they were fixed carries
-            // whatever the UI language was at the time, and one written by a
-            // device set to another language would otherwise arrive here and
-            // change what the model has to emit. The user's own fields —
-            // model group, instructions, order — are untouched.
             if builtIn.name != SubAgentDefinition.builtInName
                 || builtIn.description != SubAgentDefinition.builtInDescription {
                 log?("[SubAgents] restoring the built-in's canonical name/description")
@@ -262,32 +247,6 @@ enum SubAgentRoster {
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
-    /// [T-subagent-sync-dedupe] Merge two rosters, collapsing same-NAME records
-    /// that carry different ids.
-    ///
-    /// Why name and not id: ids are UUIDs minted per device, but the NAME is
-    /// what the model emits and what `resolve(name:)` matches on. Two devices
-    /// that each add "coding-agent" produce two records that are distinct by id
-    /// and indistinguishable to the model — the roster is injected every turn,
-    /// so the duplicate costs prompt budget on all of them, `resolve` can only
-    /// ever reach the first, and both count against `SubAgentLimits.maxCount`.
-    ///
-    /// Whole-record replacement, NOT a field-level merge: the loser is dropped
-    /// entirely rather than having its instructions/modelGroupId folded into the
-    /// winner. That matches the whole-blob granularity the rest of
-    /// ProviderConfigV2 syncs at, and a field-level merge of two independently
-    /// authored agents would synthesise a third agent neither user wrote.
-    ///
-    /// Determinism is the point of the tie-break. Both devices run this against
-    /// mirrored inputs and must reach the SAME winner without talking to each
-    /// other, or they re-upload rival rosters forever. Newer `updatedAt` wins;
-    /// on a tie the lexicographically smaller id wins — the same rule, and the
-    /// same reasoning, as the model-group name collapse in
-    /// `CloudSyncEngine.mergeProviderConfig`.
-    ///
-    /// The built-in never loses and is never deduped away: `normalize` pins it
-    /// first and restores its canonical name, so a remote record that collides
-    /// with its name is the record that gets dropped.
     static func merge(local: [SubAgentDefinition],
                       remote: [SubAgentDefinition],
                       log: ((String) -> Void)? = nil) -> [SubAgentDefinition] {

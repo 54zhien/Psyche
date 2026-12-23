@@ -13,13 +13,11 @@
 		30390D7AA90818BD4BDCE784 /* VoiceProviderTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F3D1138DBE516F31D76ABF4 /* VoiceProviderTemplate.swift */; };
 		33643CC21B9402F949D76C3C /* VoiceProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84758F712C9B9178FA9D0EF2 /* VoiceProvider.swift */; };
 		38F28509AFBC2153A7C85E85 /* VoiceInputPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8AB343B6D865C37CC5E9EDB /* VoiceInputPanel.swift */; };
-		4123A4B6761EBBE587AE11C6 /* GroupSlotPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5379380323FA8C6477708C /* GroupSlotPicker.swift */; };
 		489FD1413F4EE806C3F0C713 /* VoiceProviderResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86DD7E40E65177AB39C55882 /* VoiceProviderResolver.swift */; };
 		52535805A60BA4B26902EAFA /* VoiceInputModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535D58AA5C4B7B563E4C8821 /* VoiceInputModels.swift */; };
 		52F76965817EDFB2E37E8220 /* InlineVoiceInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D1A2B7331C508B0D3E77D28 /* InlineVoiceInputView.swift */; };
 		E5IVS0001 /* InlineVoiceInputSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5IVR0001 /* InlineVoiceInputSupport.swift */; };
 		57E63023C8A9A3C505DF411B /* VoiceActivityDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E2CB0D0D63E6D6FDB45568 /* VoiceActivityDetector.swift */; };
-		5EF8347C1EAA0066EFF631F8 /* GroupVoiceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ED149397BEA7E0408C92688 /* GroupVoiceModelsView.swift */; };
 		77BB9741AB0EFC449FDBDFED /* VoiceWaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16FF3462D09402F14B610CD6 /* VoiceWaveformView.swift */; };
 		7A49962E84F115865D41B933 /* AudioSessionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE154CF628D8699BD99CF9CB /* AudioSessionCoordinator.swift */; };
 		7A822436233F3227678277FC /* AIChatViewModel+UserAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5340160943C17EA292203242 /* AIChatViewModel+UserAsk.swift */; };
@@ -227,7 +225,6 @@
 		E5CFG000D /* ConfigConfirmSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CFG001D /* ConfigConfirmSheet.swift */; };
 		E5CFG000E /* ProvidersCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CFG001E /* ProvidersCollection.swift */; };
 		E5CFG000F /* ModelsCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CFG001F /* ModelsCollection.swift */; };
-		E5CFG0020 /* GroupsCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CFG0030 /* GroupsCollection.swift */; };
 		E5CFG0021 /* EnvVarsCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CFG0031 /* EnvVarsCollection.swift */; };
 		E5CKB0001 /* CookieBackupStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CKB0002 /* CookieBackupStore.swift */; };
 		E5CR00001 /* ShellCommandRingBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CR00011 /* ShellCommandRingBuffer.swift */; };
@@ -268,19 +265,17 @@
 		E5D00001 /* ProviderTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00011 /* ProviderTypes.swift */; };
 		E5D00002 /* ProviderInstance.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00012 /* ProviderInstance.swift */; };
 		E5D00003 /* ModelEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00013 /* ModelEntry.swift */; };
-		E5D00004 /* ModelGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00014 /* ModelGroup.swift */; };
 		E5D00005 /* ProviderConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00015 /* ProviderConfigStore.swift */; };
 		E5D1AB010000000000000000 /* ProviderConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA010000000000000000 /* ProviderConfig.swift */; };
 		E5D1AB020000000000000000 /* ProviderConfigStore+Instances.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA020000000000000000 /* ProviderConfigStore+Instances.swift */; };
 		E5D1AB030000000000000000 /* ProviderConfigStore+Entries.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA030000000000000000 /* ProviderConfigStore+Entries.swift */; };
-		E5D1AB040000000000000000 /* ProviderConfigStore+Groups.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA040000000000000000 /* ProviderConfigStore+Groups.swift */; };
+		E5D1AB040000000000000000 /* ProviderConfigStore+Selections.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA040000000000000000 /* ProviderConfigStore+Selections.swift */; };
 		E5D1AB050000000000000000 /* ProviderConfigStore+BulkUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA050000000000000000 /* ProviderConfigStore+BulkUpdate.swift */; };
 		E5D1AB060000000000000000 /* ProviderConfigStore+ShadowVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA060000000000000000 /* ProviderConfigStore+ShadowVoice.swift */; };
 		E5D1AB070000000000000000 /* ProviderConfigStore+ModelRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA070000000000000000 /* ProviderConfigStore+ModelRefresh.swift */; };
 		E5D1AB080000000000000000 /* ProviderConfigStore+ThinkingRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA080000000000000000 /* ProviderConfigStore+ThinkingRules.swift */; };
 		E5D1AB090000000000000000 /* ModelRefreshSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA090000000000000000 /* ModelRefreshSupport.swift */; };
 		E5D1AB100000000000000000 /* ProviderKeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D1AA100000000000000000 /* ProviderKeychainHelper.swift */; };
-		E5D00006 /* ModelGroupRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00016 /* ModelGroupRouter.swift */; };
 		E5D00007 /* ProviderMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00017 /* ProviderMigration.swift */; };
 		E5D00008 /* ModelsDevAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00018 /* ModelsDevAPI.swift */; };
 		E5D00009 /* URLBuilding.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00019 /* URLBuilding.swift */; };
@@ -288,8 +283,7 @@
 		E5D00021 /* ProviderInstanceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00031 /* ProviderInstanceDetailView.swift */; };
 		E5PDS0001 /* ProviderInstanceDetailSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5PDR0001 /* ProviderInstanceDetailSheets.swift */; };
 		E5D00022 /* AddProviderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00032 /* AddProviderView.swift */; };
-		E5D00023 /* ModelGroupsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00033 /* ModelGroupsView.swift */; };
-		E5D00024 /* ModelGroupDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00034 /* ModelGroupDetailView.swift */; };
+		E5D00023 /* ModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00033 /* ModelSettingsView.swift */; };
 		E5D00025 /* SessionModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00035 /* SessionModelPicker.swift */; };
 		E5D00026 /* OnboardingModelSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00036 /* OnboardingModelSelectionView.swift */; };
 		E5D00037 /* AgentLoopModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D00038 /* AgentLoopModelsView.swift */; };
@@ -298,7 +292,7 @@
 		E5DBP0001 /* ProviderConfigDB+ThinkingRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DBR0001 /* ProviderConfigDB+ThinkingRules.swift */; };
 		E5D000F1 /* SwipeEditDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D000F2 /* SwipeEditDestination.swift */; };
 		E5D0A101 /* ModelReleaseIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D0A102 /* ModelReleaseIndex.swift */; };
-		E5DA0001 /* VisionGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DA0002 /* VisionGroupResolver.swift */; };
+		E5DA0001 /* VisionModelResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DA0002 /* VisionModelResolver.swift */; };
 		E5DRC0010 /* DebugRPCConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DRC0020 /* DebugRPCConfig.swift */; };
 		E5DVO0001 /* DebugViewOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DVO0011 /* DebugViewOverlay.swift */; };
 		E5E000001 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E000011 /* ShareViewController.swift */; };
@@ -827,8 +821,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		0ED149397BEA7E0408C92688 /* GroupVoiceModelsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GroupVoiceModelsView.swift; sourceTree = "<group>"; };
-		0F5379380323FA8C6477708C /* GroupSlotPicker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GroupSlotPicker.swift; sourceTree = "<group>"; };
 		16FF3462D09402F14B610CD6 /* VoiceWaveformView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceWaveformView.swift; sourceTree = "<group>"; };
 		28E23EA0E199D6D50EBC76F2 /* VoiceLog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceLog.swift; sourceTree = "<group>"; };
 		2BB45FC87D39AE9AB4495BE9 /* VoiceProvider+Vendors.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "VoiceProvider+Vendors.swift"; sourceTree = "<group>"; };
@@ -1097,7 +1089,6 @@
 		E5CFG001D /* ConfigConfirmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ConfigConfirmSheet.swift; path = Config/Confirm/ConfigConfirmSheet.swift; sourceTree = "<group>"; };
 		E5CFG001E /* ProvidersCollection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProvidersCollection.swift; path = Config/Collections/ProvidersCollection.swift; sourceTree = "<group>"; };
 		E5CFG001F /* ModelsCollection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelsCollection.swift; path = Config/Collections/ModelsCollection.swift; sourceTree = "<group>"; };
-		E5CFG0030 /* GroupsCollection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GroupsCollection.swift; path = Config/Collections/GroupsCollection.swift; sourceTree = "<group>"; };
 		E5CFG0031 /* EnvVarsCollection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EnvVarsCollection.swift; path = Config/Collections/EnvVarsCollection.swift; sourceTree = "<group>"; };
 		E5CKB0002 /* CookieBackupStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookieBackupStore.swift; sourceTree = "<group>"; };
 		E5CR00011 /* ShellCommandRingBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellCommandRingBuffer.swift; sourceTree = "<group>"; };
@@ -1139,19 +1130,17 @@
 		E5D00011 /* ProviderTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderTypes.swift; sourceTree = "<group>"; };
 		E5D00012 /* ProviderInstance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderInstance.swift; sourceTree = "<group>"; };
 		E5D00013 /* ModelEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelEntry.swift; sourceTree = "<group>"; };
-		E5D00014 /* ModelGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroup.swift; sourceTree = "<group>"; };
 		E5D00015 /* ProviderConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigStore.swift; sourceTree = "<group>"; };
 		E5D1AA010000000000000000 /* ProviderConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfig.swift; sourceTree = "<group>"; };
 		E5D1AA020000000000000000 /* ProviderConfigStore+Instances.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+Instances.swift"; sourceTree = "<group>"; };
 		E5D1AA030000000000000000 /* ProviderConfigStore+Entries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+Entries.swift"; sourceTree = "<group>"; };
-		E5D1AA040000000000000000 /* ProviderConfigStore+Groups.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+Groups.swift"; sourceTree = "<group>"; };
+		E5D1AA040000000000000000 /* ProviderConfigStore+Selections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+Selections.swift"; sourceTree = "<group>"; };
 		E5D1AA050000000000000000 /* ProviderConfigStore+BulkUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+BulkUpdate.swift"; sourceTree = "<group>"; };
 		E5D1AA060000000000000000 /* ProviderConfigStore+ShadowVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+ShadowVoice.swift"; sourceTree = "<group>"; };
 		E5D1AA070000000000000000 /* ProviderConfigStore+ModelRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+ModelRefresh.swift"; sourceTree = "<group>"; };
 		E5D1AA080000000000000000 /* ProviderConfigStore+ThinkingRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigStore+ThinkingRules.swift"; sourceTree = "<group>"; };
 		E5D1AA090000000000000000 /* ModelRefreshSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelRefreshSupport.swift; sourceTree = "<group>"; };
 		E5D1AA100000000000000000 /* ProviderKeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderKeychainHelper.swift; sourceTree = "<group>"; };
-		E5D00016 /* ModelGroupRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupRouter.swift; sourceTree = "<group>"; };
 		E5D00017 /* ProviderMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderMigration.swift; sourceTree = "<group>"; };
 		E5D00018 /* ModelsDevAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelsDevAPI.swift; sourceTree = "<group>"; };
 		E5D00019 /* URLBuilding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLBuilding.swift; sourceTree = "<group>"; };
@@ -1159,8 +1148,7 @@
 		E5D00031 /* ProviderInstanceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderInstanceDetailView.swift; sourceTree = "<group>"; };
 		E5PDR0001 /* ProviderInstanceDetailSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderInstanceDetailSheets.swift"; sourceTree = "<group>"; };
 		E5D00032 /* AddProviderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddProviderView.swift; sourceTree = "<group>"; };
-		E5D00033 /* ModelGroupsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupsView.swift; sourceTree = "<group>"; };
-		E5D00034 /* ModelGroupDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupDetailView.swift; sourceTree = "<group>"; };
+		E5D00033 /* ModelSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSettingsView.swift; sourceTree = "<group>"; };
 		E5D00035 /* SessionModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionModelPicker.swift; sourceTree = "<group>"; };
 		E5D00036 /* OnboardingModelSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingModelSelectionView.swift; sourceTree = "<group>"; };
 		E5D00038 /* AgentLoopModelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLoopModelsView.swift; sourceTree = "<group>"; };
@@ -1169,7 +1157,7 @@
 		E5D00199 /* ProviderConfigDB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConfigDB.swift; sourceTree = "<group>"; };
 		E5DBR0001 /* ProviderConfigDB+ThinkingRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProviderConfigDB+ThinkingRules.swift"; sourceTree = "<group>"; };
 		E5D0A102 /* ModelReleaseIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelReleaseIndex.swift; sourceTree = "<group>"; };
-		E5DA0002 /* VisionGroupResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionGroupResolver.swift; sourceTree = "<group>"; };
+		E5DA0002 /* VisionModelResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionModelResolver.swift; sourceTree = "<group>"; };
 		E5DRC0020 /* DebugRPCConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugRPCConfig.swift; sourceTree = "<group>"; };
 		E5DVO0011 /* DebugViewOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugViewOverlay.swift; sourceTree = "<group>"; };
 		E5E000010 /* PsycheShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PsycheShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1978,7 +1966,6 @@
 				E5D00011 /* ProviderTypes.swift */,
 				E5D00012 /* ProviderInstance.swift */,
 				E5D00013 /* ModelEntry.swift */,
-				E5D00014 /* ModelGroup.swift */,
 				E5TLC0002 /* ThinkingLevelCatalog.swift */,
 				E5TWF002 /* ThinkingWireFormat.swift */,
 				E5TRC002 /* ThinkingRuleCoding.swift */,
@@ -1990,7 +1977,7 @@
 				E5D1AA010000000000000000 /* ProviderConfig.swift */,
 				E5D1AA020000000000000000 /* ProviderConfigStore+Instances.swift */,
 				E5D1AA030000000000000000 /* ProviderConfigStore+Entries.swift */,
-				E5D1AA040000000000000000 /* ProviderConfigStore+Groups.swift */,
+				E5D1AA040000000000000000 /* ProviderConfigStore+Selections.swift */,
 				E5D1AA050000000000000000 /* ProviderConfigStore+BulkUpdate.swift */,
 				E5D1AA060000000000000000 /* ProviderConfigStore+ShadowVoice.swift */,
 				E5D1AA070000000000000000 /* ProviderConfigStore+ModelRefresh.swift */,
@@ -1999,8 +1986,7 @@
 				E5D1AA100000000000000000 /* ProviderKeychainHelper.swift */,
 				E5D00199 /* ProviderConfigDB.swift */,
 				E5DBR0001 /* ProviderConfigDB+ThinkingRules.swift */,
-				E5D00016 /* ModelGroupRouter.swift */,
-				E5DA0002 /* VisionGroupResolver.swift */,
+				E5DA0002 /* VisionModelResolver.swift */,
 				E5D00017 /* ProviderMigration.swift */,
 				E5D0A102 /* ModelReleaseIndex.swift */,
 				E5D00018 /* ModelsDevAPI.swift */,
@@ -2317,7 +2303,6 @@
 				E5CRDBL12 /* ConfigReadableRenderer.swift */,
 				E5CFG001E /* ProvidersCollection.swift */,
 				E5CFG001F /* ModelsCollection.swift */,
-				E5CFG0030 /* GroupsCollection.swift */,
 				E5TRC0020 /* ThinkingRulesCollection.swift */,
 				E5SAC0020 /* SubAgentsCollection.swift */,
 				E5CFG0031 /* EnvVarsCollection.swift */,
@@ -2955,8 +2940,7 @@
 				E5D00032 /* AddProviderView.swift */,
 				E5KIMIUI2 /* KimiDeviceLoginSheet.swift */,
 				E5D00038 /* AgentLoopModelsView.swift */,
-				E5D00034 /* ModelGroupDetailView.swift */,
-				E5D00033 /* ModelGroupsView.swift */,
+				E5D00033 /* ModelSettingsView.swift */,
 				E5D000F2 /* SwipeEditDestination.swift */,
 				E5QT00011 /* ModelQuickTestSheet.swift */,
 				E5D00036 /* OnboardingModelSelectionView.swift */,
@@ -2974,8 +2958,6 @@
 				E5UMR0001 /* UnifiedModelPickerChrome.swift */,
 				E5MSS0011 /* ModelSearchScorer.swift */,
 				E5MDT0011 /* ModelDisplayTraits.swift */,
-				0ED149397BEA7E0408C92688 /* GroupVoiceModelsView.swift */,
-				0F5379380323FA8C6477708C /* GroupSlotPicker.swift */,
 			);
 			path = Providers;
 			sourceTree = "<group>";
@@ -3787,7 +3769,6 @@
 				E5D00001 /* ProviderTypes.swift in Sources */,
 				E5D00002 /* ProviderInstance.swift in Sources */,
 				E5D00003 /* ModelEntry.swift in Sources */,
-				E5D00004 /* ModelGroup.swift in Sources */,
 				E5TLC0001 /* ThinkingLevelCatalog.swift in Sources */,
 				E5TWF001 /* ThinkingWireFormat.swift in Sources */,
 				E5TRC001 /* ThinkingRuleCoding.swift in Sources */,
@@ -3797,7 +3778,7 @@
 				E5D1AB010000000000000000 /* ProviderConfig.swift in Sources */,
 				E5D1AB020000000000000000 /* ProviderConfigStore+Instances.swift in Sources */,
 				E5D1AB030000000000000000 /* ProviderConfigStore+Entries.swift in Sources */,
-				E5D1AB040000000000000000 /* ProviderConfigStore+Groups.swift in Sources */,
+				E5D1AB040000000000000000 /* ProviderConfigStore+Selections.swift in Sources */,
 				E5D1AB050000000000000000 /* ProviderConfigStore+BulkUpdate.swift in Sources */,
 				E5D1AB060000000000000000 /* ProviderConfigStore+ShadowVoice.swift in Sources */,
 				E5D1AB070000000000000000 /* ProviderConfigStore+ModelRefresh.swift in Sources */,
@@ -3806,8 +3787,7 @@
 				E5D1AB100000000000000000 /* ProviderKeychainHelper.swift in Sources */,
 				E5D00099 /* ProviderConfigDB.swift in Sources */,
 				E5DBP0001 /* ProviderConfigDB+ThinkingRules.swift in Sources */,
-				E5D00006 /* ModelGroupRouter.swift in Sources */,
-				E5DA0001 /* VisionGroupResolver.swift in Sources */,
+				E5DA0001 /* VisionModelResolver.swift in Sources */,
 				E5D00007 /* ProviderMigration.swift in Sources */,
 				E5D0A101 /* ModelReleaseIndex.swift in Sources */,
 				E5D00008 /* ModelsDevAPI.swift in Sources */,
@@ -3828,10 +3808,9 @@
 				E5SVP0021 /* ShadowVoiceProviderDetailView.swift in Sources */,
 				E5D00022 /* AddProviderView.swift in Sources */,
 				E5KIMIUI1 /* KimiDeviceLoginSheet.swift in Sources */,
-				E5D00023 /* ModelGroupsView.swift in Sources */,
+				E5D00023 /* ModelSettingsView.swift in Sources */,
 				E5D000F1 /* SwipeEditDestination.swift in Sources */,
 				E5QT00001 /* ModelQuickTestSheet.swift in Sources */,
-				E5D00024 /* ModelGroupDetailView.swift in Sources */,
 				E5D00025 /* SessionModelPicker.swift in Sources */,
 				E5UMP0001 /* UnifiedModelPicker.swift in Sources */,
 				E5UMQ0001 /* UnifiedModelPickerChrome.swift in Sources */,
@@ -3936,7 +3915,6 @@
 				E5CFG000D /* ConfigConfirmSheet.swift in Sources */,
 				E5CFG000E /* ProvidersCollection.swift in Sources */,
 				E5CFG000F /* ModelsCollection.swift in Sources */,
-				E5CFG0020 /* GroupsCollection.swift in Sources */,
 				E5TRC0010 /* ThinkingRulesCollection.swift in Sources */,
 				E5SAC0010 /* SubAgentsCollection.swift in Sources */,
 				E5CFG0021 /* EnvVarsCollection.swift in Sources */,
@@ -4040,10 +4018,8 @@
 				77BB9741AB0EFC449FDBDFED /* VoiceWaveformView.swift in Sources */,
 				38F28509AFBC2153A7C85E85 /* VoiceInputPanel.swift in Sources */,
 				30390D7AA90818BD4BDCE784 /* VoiceProviderTemplate.swift in Sources */,
-				5EF8347C1EAA0066EFF631F8 /* GroupVoiceModelsView.swift in Sources */,
 				52F76965817EDFB2E37E8220 /* InlineVoiceInputView.swift in Sources */,
 				E5IVS0001 /* InlineVoiceInputSupport.swift in Sources */,
-				4123A4B6761EBBE587AE11C6 /* GroupSlotPicker.swift in Sources */,
 				FDD896F80E0A14A7B60B12EF /* VoiceLog.swift in Sources */,
 				8B886DA8A270E8FB58A9A1FA /* SpeechPlayerControl.swift in Sources */,
 				7A49962E84F115865D41B933 /* AudioSessionCoordinator.swift in Sources */,

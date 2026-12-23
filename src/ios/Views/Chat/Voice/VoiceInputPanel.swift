@@ -95,23 +95,9 @@ enum VoiceInputFailure: Equatable {
     }
 }
 
-/// [T-voice-input-failure-feedback] (#144) Thrown when every ASR candidate was
-/// skipped because no provider could be constructed (missing API key / bad
-/// config). A distinct type so the catch site can classify it as
-/// `.noUsableProvider` rather than a generic transcribe failure — this used to
-/// surface as `URLError(.cannotLoadFromNetwork)`, i.e. a *network* error for
-/// what is really a *configuration* one.
+/// Missing configuration should be reported separately from a network error.
 struct NoUsableASRProviderError: LocalizedError {
     var errorDescription: String? { VoiceInputFailure.noUsableProvider.message }
-}
-
-/// [T-voice-asr-stall-skip] The user skipped an ASR attempt that had no result
-/// after `VoiceInputViewModel.asrStallThreshold`.
-struct VoiceASRSkippedError: LocalizedError {
-    var errorDescription: String? {
-        AppLocalized("Skipped a voice model that stopped responding",
-                     comment: "Voice ASR: the user skipped a model with no response")
-    }
 }
 
 @MainActor
@@ -228,25 +214,12 @@ final class VoiceInputViewModel: ObservableObject {
     private let logger = AppLogger(category: "VoicePanel")
     private let vad = VoiceActivityDetector()
     private var inputProvider: (any VoiceInputCapable)?
-    /// The resolved model entry — passed to VoiceInputRequest so the provider can
-    /// detect chat-based ASR (audio+text multimodal models vs dedicated Whisper).
-    private var inputResolvedModel: LLMModel?
-    /// Ordered ASR fail-over candidates from the configured input group (override
-    /// first, then group members per the group's routing strategy). Empty = use
-    /// the offline System engine.
-    private var inputCandidates: [ModelEntry] = []
-    /// STICKY fail-over (mirrors VoiceOutputPlayer and the text agent loop): once
-    /// a segment succeeds on a model, later segments start there — only advance
-    /// when IT fails. Cleared when the model leaves the candidate set.
-    private var stickyInputEntryId: String?
-    /// Per-capture-session seed for the group's loadBalance rotation, re-rolled
-    /// each time the panel prepares so sessions spread across group members.
-    private var inputLoadBalanceSeed = 0
+    private var selectedInputEntry: ModelEntry?
 
     // MARK: [T-voice-asr-stall-skip] Stalled-attempt skip
 
     /// How long one ASR attempt may run without a result before the panel
-    /// offers to skip to the next voice model. Long utterances legitimately
+    /// offers to use system recognition. Long utterances legitimately
     /// take a few seconds; past this a user is better served by moving on than
     /// by waiting on a connection or server that may never answer.
     ///
@@ -255,15 +228,9 @@ final class VoiceInputViewModel: ObservableObject {
     /// early costs nothing, while a 10 s wait before any way out felt too long.
     static let asrStallThreshold: TimeInterval = 5
 
-    /// True while ≥1 transcription attempt is past `asrStallThreshold` AND has
-    /// a next model to go to. Drives the skip button and its status line.
+    /// Shows a manual switch to system recognition for stalled cloud requests.
     @Published private(set) var isASRStalled = false
 
-    /// Set when the user skipped past the last candidate onto System ASR: later
-    /// segments in this capture session go straight to System instead of
-    /// queueing on the model that just hung again. Cleared whenever the
-    /// candidates are re-resolved (panel re-opened, or the user picks an engine).
-    private var systemASRPinned = false
 
     private lazy var asrAttempts: SkippableASRAttempts = {
         let attempts = SkippableASRAttempts(stallThreshold: Self.asrStallThreshold)
@@ -366,46 +333,9 @@ final class VoiceInputViewModel: ObservableObject {
 
     /// Re-resolve the ASR provider (e.g. after the user switches engine).
     func refreshInputProvider() {
-        resolveInputCandidates(reseed: false)
-    }
-
-    /// Resolve the fail-over candidate chain and point `inputProvider` /
-    /// `inputResolvedModel` at the ACTIVE candidate (sticky first). `reseed`
-    /// re-rolls the loadBalance rotation — done once per panel prepare so a
-    /// load-balanced group picks a (possibly) different starting member per
-    /// capture session, while mid-session refreshes keep the current rotation.
-    private func resolveInputCandidates(reseed: Bool) {
-        if reseed { inputLoadBalanceSeed = Int.random(in: 0..<Int.max) }
-        if systemASRPinned {
-            VoiceLog.log("ASR: candidates re-resolved — leaving the System ASR fallback")
-            systemASRPinned = false
-        }
-        inputCandidates = VoiceProviderResolver.resolvedInputCandidates(loadBalanceSeed: inputLoadBalanceSeed)
-        if let sticky = stickyInputEntryId, !inputCandidates.contains(where: { $0.id == sticky }) {
-            stickyInputEntryId = nil
-        }
-        let active = activeInputEntry()
-        inputProvider = active.flatMap { VoiceProviderResolver.inputProvider(for: $0) }
+        selectedInputEntry = VoiceProviderResolver.resolvedInputEntry()
+        inputProvider = selectedInputEntry.flatMap { VoiceProviderResolver.inputProvider(for: $0) }
             ?? SystemVoiceProvider.shared
-        inputResolvedModel = active?.model
-        VoiceLog.log("ASR candidates: [\(inputCandidates.map { $0.model.displayName }.joined(separator: ", "))] active=\(active?.model.displayName ?? "System") sticky=\(stickyInputEntryId ?? "none")")
-    }
-
-    /// The candidate the next segment will try FIRST (sticky, else chain head).
-    private func activeInputEntry() -> ModelEntry? {
-        if let sticky = stickyInputEntryId,
-           let e = inputCandidates.first(where: { $0.id == sticky }) { return e }
-        return inputCandidates.first
-    }
-
-    /// Candidates in try-order for one transcription: the sticky model first,
-    /// then the rest of the chain wrapped around (one full round per segment).
-    private func orderedInputCandidates() -> [ModelEntry] {
-        guard let sticky = stickyInputEntryId,
-              let i = inputCandidates.firstIndex(where: { $0.id == sticky }), i > 0 else {
-            return inputCandidates
-        }
-        return Array(inputCandidates[i...] + inputCandidates[..<i])
     }
 
     /// Called when the inline voice view appears. We do NOT auto-start the mic:
@@ -413,13 +343,7 @@ final class VoiceInputViewModel: ObservableObject {
     /// tap is meaningful and any permission prompt fires on an explicit action).
     /// Here we only resolve the ASR provider and pre-check permission state.
     func prepare() {
-        // First entry into voice mode with nothing configured → auto-create default
-        // Voice Input (System ASR online+offline) and Voice Output (System Voice
-        // Auto) groups and bind them, so there's an explicit, editable selection
-        // instead of a silent fallback. No-op once the user has configured either.
-        ProviderConfigStore.shared.ensureDefaultVoiceInputGroup()
-        ProviderConfigStore.shared.ensureDefaultVoiceOutputGroup()
-        resolveInputCandidates(reseed: true)
+        refreshInputProvider()
         permissionDenied = (VoiceActivityDetector.microphonePermission == .denied)
         state = .waiting
         // Warm up the offline recognizer so the first utterance isn't dropped.
@@ -437,8 +361,6 @@ final class VoiceInputViewModel: ObservableObject {
 
     /// True when the resolved ASR is Apple's on-device recognizer — the only
     /// case where Speech permission matters. Mirrors `prewarmIfSystem`'s test.
-    /// A nil `inputProvider` also counts: `transcribeWithFailover` falls back to
-    /// `SystemVoiceProvider.shared` when the candidate chain is empty.
     private var willUseSystemASR: Bool {
         inputProvider == nil || inputProvider is SystemVoiceProvider
     }
@@ -1073,7 +995,7 @@ final class VoiceInputViewModel: ObservableObject {
         // capture/transcription path.
         VoiceInputCapture.shared.record(
             audioData: audioData,
-            model: inputResolvedModel?.id,
+            model: selectedInputEntry?.model.id,
             language: language,
             onDeviceRecognition: onDevice,
             vadSegmentCount: lastMergeSegmentCount,
@@ -1083,8 +1005,7 @@ final class VoiceInputViewModel: ObservableObject {
         #endif
 
         let generation = transcriptGeneration
-        // [T-voice-asr-stall-skip] Empty = the System engine (see transcribeWithFailover).
-        let candidates = systemASRPinned ? [] : orderedInputCandidates()
+        let entry = selectedInputEntry
         let requestLanguage = language
         let task = Task { [weak self] in
             guard let self else { return }
@@ -1097,10 +1018,8 @@ final class VoiceInputViewModel: ObservableObject {
             var attemptFailed = false
             do {
                 try Task.checkCancellation()
-                text = try await self.transcribeWithFailover(audioData: audioData,
-                                                             candidates: candidates,
-                                                             language: requestLanguage,
-                                                             onDevice: onDevice)
+                text = try await self.transcribe(audioData: audioData, entry: entry,
+                                                 language: requestLanguage, onDevice: onDevice)
                 VoiceLog.log("transcript: \"\(text)\"")
                 self.transcribeError = nil
             } catch is CancellationError {
@@ -1162,139 +1081,38 @@ final class VoiceInputViewModel: ObservableObject {
         pendingTranscriptionTasks.append(task)
     }
 
-    /// Transcribe one utterance with SEAMLESS fail-over across the candidate
-    /// chain (mirrors VoiceOutputPlayer's synth fail-over and the text agent
-    /// loop's nextFallback): a candidate that throws advances to the next, one
-    /// full round max, and the first success becomes the STICKY model for
-    /// subsequent segments. Empty chain = the offline System engine (single
-    /// attempt, unchanged behavior). Throws the LAST error only when every
-    /// candidate failed — the caller's transient-retry machinery then retries
-    /// the whole chain.
-    private func transcribeWithFailover(audioData: Data,
-                                        candidates: [ModelEntry],
-                                        language: String,
-                                        onDevice: Bool?) async throws -> String {
-        guard !candidates.isEmpty else {
-            let request = VoiceInputRequest(audioData: audioData,
-                                            model: nil,
-                                            language: language,
-                                            resolvedModel: nil,
-                                            onDeviceRecognition: onDevice)
-            return try await SystemVoiceProvider.shared.transcribe(request).text
-        }
-        var lastError: Error?
-        var skippedCandidates = 0
-        // [T-voice-asr-stall-skip] Where a skip may go from each position: the
-        // next candidate, else System ASR as the last resort — unless System is
-        // already in the chain, in which case the last candidate has nowhere
-        // further to go and is not offered a skip.
-        let chainHasSystem = candidates.contains {
-            VoiceProviderResolver.isSystemEntry($0.id) || VoiceProviderResolver.isSystemEntry($0.providerInstanceId)
-        }
-        var userSkipped = false
-        for (i, entry) in candidates.enumerated() {
-            try Task.checkCancellation()
+    /// A failed request stays on the selected model. Only a manual skip
+    /// switches this recording to system recognition.
+    private func transcribe(audioData: Data, entry: ModelEntry?, language: String,
+                            onDevice: Bool?) async throws -> String {
+        if let entry {
             guard let provider = VoiceProviderResolver.inputProvider(for: entry) else {
-                // [T-voice-input-failure-feedback] (#144) A candidate whose
-                // provider can't be built (missing API key / bad config) used to
-                // be skipped invisibly; if EVERY candidate skipped, `lastError`
-                // stayed nil and we threw a bogus URLError(.cannotLoadFromNetwork)
-                // — reporting a *network* problem for a *configuration* one.
-                skippedCandidates += 1
-                VoiceLog.log("ASR fail-over: \(entry.model.displayName) skipped — provider unavailable (missing key/config)")
-                continue
+                throw NoUsableASRProviderError()
             }
-            let request = VoiceInputRequest(audioData: audioData,
-                                            model: entry.model.id,
-                                            language: language,
-                                            resolvedModel: entry.model,
+            let request = VoiceInputRequest(audioData: audioData, model: entry.model.id,
+                                            language: language, resolvedModel: entry.model,
                                             onDeviceRecognition: onDevice)
-            let nextEntryId: String? = i + 1 < candidates.count
-                ? candidates[i + 1].id
-                : (chainHasSystem ? nil : VoiceProviderResolver.systemEntryId)
             do {
-                let text = try await asrAttempts.run(label: entry.model.displayName,
-                                                     nextEntryId: nextEntryId,
-                                                     canSkip: nextEntryId != nil) {
+                return try await asrAttempts.run(label: entry.model.displayName,
+                                                 nextEntryId: VoiceProviderResolver.systemEntryId,
+                                                 canSkip: true) {
                     try await provider.transcribe(request).text
                 }
-                if stickyInputEntryId != entry.id {
-                    stickyInputEntryId = entry.id
-                    inputProvider = provider
-                    inputResolvedModel = entry.model
-                    if i > 0 {
-                        VoiceLog.log("ASR fail-over: switched to \(entry.model.displayName) (sticky)")
-                    }
-                }
-                return text
-            } catch is CancellationError {
-                throw CancellationError()
             } catch is SkippableASRAttempts.Skipped {
-                userSkipped = true
-                lastError = VoiceASRSkippedError()
-                VoiceLog.log("ASR fail-over: \(entry.model.displayName) skipped by the user after \(Int(Self.asrStallThreshold))s without a result" +
-                             (i + 1 < candidates.count ? " — trying next candidate" : " — falling back to System"))
-            } catch {
-                lastError = error
-                VoiceLog.log("ASR fail-over: \(entry.model.displayName) failed (\(error.localizedDescription))" +
-                             (i + 1 < candidates.count ? " — trying next candidate" : " — chain exhausted"))
+                try Task.checkCancellation()
             }
         }
-        // [T-voice-asr-stall-skip] The user chose to move on and the chain has
-        // nothing left: System ASR is the last resort. Only after a user skip —
-        // a chain that simply FAILED keeps its existing Retry / Discard prompt.
-        if userSkipped, !chainHasSystem {
-            try Task.checkCancellation()
-            systemASRPinned = true
-            VoiceLog.log("ASR fail-over: chain exhausted after a user skip — using System ASR for this capture session")
-            let request = VoiceInputRequest(audioData: audioData,
-                                            model: nil,
-                                            language: language,
-                                            resolvedModel: nil,
-                                            onDeviceRecognition: onDevice)
-            return try await SystemVoiceProvider.shared.transcribe(request).text
-        }
-        if let lastError { throw lastError }
-        // Every candidate was skipped for want of a usable provider — a config
-        // problem, so name it as one instead of blaming the network.
-        VoiceLog.log("[voice-failure] noUsableProvider: all \(skippedCandidates) candidate(s) unavailable")
-        throw NoUsableASRProviderError()
+        let request = VoiceInputRequest(audioData: audioData, model: nil, language: language,
+                                        resolvedModel: nil, onDeviceRecognition: onDevice)
+        return try await SystemVoiceProvider.shared.transcribe(request).text
     }
 
-    /// [T-voice-asr-stall-skip] The user tapped the skip button: abandon every
-    /// attempt that has been waiting past `asrStallThreshold`. Each abandoned
-    /// transcription continues with its next voice model (System as the last
-    /// resort); the audio is not lost.
-    ///
-    /// The NEXT segments are re-pointed here, synchronously, rather than when
-    /// the next model succeeds: audio flushed by the same tap (it pauses a
-    /// running capture) must not queue on the server that just hung.
     func skipStalledTranscription() {
-        let nexts = asrAttempts.skipStalled()
-        guard !nexts.isEmpty else { return }
-        let targets = nexts.compactMap { $0 }
-        let nextName: String
-        if let next = targets.first(where: { !VoiceProviderResolver.isSystemEntry($0) }),
-           let entry = inputCandidates.first(where: { $0.id == next }) {
-            // A candidate whose provider can't be built right now (missing key)
-            // is left to the fail-over loop, which skips it on its own; only a
-            // usable one becomes the new starting point.
-            if let provider = VoiceProviderResolver.inputProvider(for: entry) {
-                stickyInputEntryId = entry.id
-                inputProvider = provider
-                inputResolvedModel = entry.model
-            }
-            nextName = entry.model.displayName
-        } else if targets.contains(where: { VoiceProviderResolver.isSystemEntry($0) }) {
-            systemASRPinned = true
-            nextName = AppLocalized("System speech recognition",
-                                    comment: "Voice ASR: name of the built-in iOS recognizer, used as fallback")
-        } else {
-            // The candidate set changed under the skip (engine switched): the
-            // abandoned attempts still move on inside their own loops.
-            nextName = AppLocalized("the next voice model",
-                                    comment: "Voice ASR: generic fallback target name in the retry toast")
-        }
+        guard !asrAttempts.skipStalled().isEmpty else { return }
+        selectedInputEntry = nil
+        inputProvider = SystemVoiceProvider.shared
+        let nextName = AppLocalized("System speech recognition",
+                                    comment: "Built-in speech recognition after a manual skip")
         VoiceLog.log("ASR stall: skip → next segments start on \(nextName)")
         PsycheToast.show(AppLocalized("Retrying with \(nextName)",
                                      comment: "Voice ASR: toast after skipping a stalled model; %@ is the next model"),

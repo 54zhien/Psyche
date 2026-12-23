@@ -18,10 +18,6 @@ struct BotProactivityView: View {
         botStore.bot(id: botId)
     }
 
-    private var isPaused: Bool {
-        bot?.isPaused ?? false
-    }
-
     var body: some View {
         NavigationStack {
             List {
@@ -56,19 +52,13 @@ struct BotProactivityView: View {
     private var statusSection: some View {
         Section {
             LabeledContent("Status") {
-                if isPaused {
-                    Text("Proactivity paused")
-                } else {
                     Text("Proactivity on")
-                }
             }
             LabeledContent("Bot") {
                 Text(verbatim: bot?.name ?? botName)
             }
         } header: {
             Text("Status")
-        } footer: {
-            Text("This build has no separate proactivity switch. A Bot is active unless it is paused; its routines and check-ins drive proactive work.")
         }
     }
 

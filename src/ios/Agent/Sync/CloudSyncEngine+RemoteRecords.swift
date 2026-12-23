@@ -232,7 +232,6 @@ extension CloudSyncEngine {
                 deviceId: deviceId, configJson: configJson, updatedAt: updatedAt
             )
 
-            // Merge: union instances/modelEntries/modelGroups by ID, prefer newer file for conflicts
             await Self.mergeProviderConfig(remoteJson: configJson)
 
         case "EnvVar":

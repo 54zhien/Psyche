@@ -192,13 +192,6 @@ extension AIChatView {
             DeepLinkCoordinator.shared.showAlarmList = true
             return .handled
         }
-        // Any psyche://settings/<path> goes through DeepLinkRouter so all
-        // supported settings sub-paths (logs, providers, model-groups,
-        // usage, skills, memory, storage, mounts, shared-folders,
-        // appearance, background, about, permissions, environments,
-        // rootfs, …) reach Settings instead of falling through to the
-        // file-resource resolver below — which would treat e.g. `logs`
-        // as a missing chat file and surface the "file not found" alert.
         if url.host == "settings" {
             DeepLinkRouter.handle(url: url, shareCoordinator: shareCoordinator)
             return .handled

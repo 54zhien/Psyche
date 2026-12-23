@@ -15,7 +15,7 @@ private let logger = AppLogger(category: "ModelUseOffload")
 
 @objc public class ModelUseOffloadBridge: NSObject {
 
-    private static let noModelsHint = "No models available. Go to Settings > Model Groups to add models that the agent can use."
+    private static let noModelsHint = "No models available. Go to Settings > Models to add models that the agent can use."
 
     // MARK: - List Models
 

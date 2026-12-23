@@ -139,9 +139,6 @@ final class BotRoomStore: ObservableObject {
             roomCompactAt: room.contextSettings.roomCompactAt,
             roomSessions: room.contextSettings.roomSessions
         )
-        updated.goal = room.goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        updated.planSummary = room.planSummary
-        updated.planRevision = room.planRevision.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.activities = Array(room.activities.suffix(BotRoom.maxActivityEntries))
         updated.steerAddressee = room.steerAddressee.flatMap { acceptedSet.contains($0) ? $0 : nil }
         updated.turnLevel = BotRoom.normalizedOptional(room.turnLevel)
@@ -209,19 +206,6 @@ final class BotRoomStore: ObservableObject {
                 roomCompactAt: settings.roomCompactAt,
                 roomSessions: settings.roomSessions
             )
-        }
-    }
-
-    func updateRoomPlan(
-        roomId: String,
-        goal: String? = nil,
-        summary: String? = nil,
-        revision: String? = nil
-    ) async -> Result<BotRoom, RoomStoreError> {
-        await mutateRoom(roomId: roomId) { room in
-            if let goal { room.goal = goal }
-            if let summary { room.planSummary = summary }
-            if let revision { room.planRevision = revision }
         }
     }
 
@@ -380,7 +364,6 @@ final class BotRoomStore: ObservableObject {
 
     func deleteRoom(id: String) async {
         await ChatStore.shared.deleteRoom(id)
-        BotRoomPlanStore.shared.removeRoomPlan(roomId: id)
         await reload()
     }
 

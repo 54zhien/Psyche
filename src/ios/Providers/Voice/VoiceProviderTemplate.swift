@@ -1,27 +1,5 @@
 import SwiftUI
 
-// MARK: - Voice Chat Provider templates (single source of truth)
-//
-// Voice-specialised vendors (MiniMax / Alibaba / Doubao / iFlytek) are NOT
-// distinct ProviderType cases — they ride on an OpenAI/Anthropic-compatible
-// instance identified by its base URL (see VoiceProviderFactory). A template:
-//   1. Preseeds the Add-Provider flow (underlying type + base URL).
-//   2. Carries a list of mock voice models (`mockModels`) tagged with
-//      audioInput / audioOutput modality. These vendors have no OpenAI-style
-//      /models endpoint, so addInstance seeds these entries directly instead
-//      of relying on an API fetch. Once seeded they are ordinary ModelEntry
-//      values — indistinguishable from a Whisper entry — so the Model Group
-//      voice pickers reuse the exact Agent-Loop selection + modality-badge UI.
-//
-// Lives in the data layer (not the View) because both ProviderConfigStore
-// (seeding) and AddProviderView (the picker) depend on it.
-//
-// [T-mimo-shadow-voice] A template's `baseURLMarkers` now serve TWO narrow roles
-// only: (1) seed the mock voice models at add-time, (2) route voice REQUESTS to
-// the right vendor adapter in VoiceProviderFactory. They no longer classify an
-// entire instance as "voice-only" (that misfiled mixed vendors like MiMo). Voice
-// visibility is per-model-modality; Voice Services shows a runtime SHADOW view of
-// any instance that has audio-modality models (ProviderConfigStore.shadowVoiceProviders()).
 
 struct VoiceProviderTemplate: Identifiable {
     let id: String
@@ -39,7 +17,7 @@ struct VoiceProviderTemplate: Identifiable {
     /// this template (mirrors VoiceProviderFactory's base-URL matching).
     let baseURLMarkers: [String]
     /// Mock voice models seeded as ModelEntry on add. Each carries an
-    /// audioInput / audioOutput modalityOverride so the Group voice pickers and
+    /// audioInput / audioOutput modalityOverride so the voice pickers and
     /// modality badges treat them like any other multimodal model.
     let mockModels: [LLMModel]
     /// SF Symbol for the row icon.

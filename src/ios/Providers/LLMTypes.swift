@@ -822,7 +822,7 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
         // GH#265 shape: an uncatalogued Grok (grok-4.6 on the day it shipped) has
         // no models.dev row, no literal `modalityOverride` and — before this — no
         // table row, so `hasImageInput` was false for a model that can see
-        // images, which excludes it from Vision Group membership and turns every
+        // images, which excludes it from vision model membership and turns every
         // modality switch off. Kimi has the same shape. Copilot's models always
         // carry an explicit override from `supports.vision`, so its row is
         // insurance against that one line changing rather than a live fix.
@@ -899,15 +899,12 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
             if lid.contains("grok-2") || lid.contains("grok-3") { return 131_072 }
             return 256_000
         }
-        // Default: assume a modern long-context model rather than 64K so the
-        // group context-limit slider doesn't collapse to a single Unlimited stop.
         return 128_000
     }
 
     // MARK: - Voice candidates [T-openrouter-voice-catalog]
 
-    /// Voice INPUT (ASR) candidate — behind voice pickers and voice-group
-    /// resolution. Deliberately separate from the `.audioInput` modality bit,
+    /// Voice input (ASR) eligibility is separate from the `.audioInput` modality bit,
     /// which still answers "can this chat model hear audio" for multimodal
     /// chat. A catalog-tagged model is judged by its tag alone ("stt", or the
     /// chat-audio allowlist); an untagged one keeps the modality rule — the
@@ -1032,21 +1029,17 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
 ///     the current build reads first. Cross-device consistent.
 /// New build resolves via `compositeKey` when present, falling back to
 /// `modelEntryId`. An old build only sees `modelEntryId` (uuid) and resolves
-/// fine. group sources are NOT dual-written (group has fallback; downgrade
-/// re-select accepted) — `resolvedEntryId` carries the composite key.
+/// fine.
 enum SessionModelSource: Codable, Hashable {
     case directEntry(modelEntryId: String, compositeKey: String? = nil)
-    case group(groupId: String, resolvedEntryId: String)
 
     // Encoding format = Swift's auto-synthesized NESTED enum shape, so an OLD
     // build's auto-synthesized decoder reads it without changes (downgrade
     // safety). We just add an extra `compositeKey` key inside the directEntry
     // payload that the old decoder ignores and the new decoder prefers:
     //   {"directEntry":{"modelEntryId":"<uuid>","compositeKey":"<inst/model>"}}
-    //   {"group":{"groupId":"...","resolvedEntryId":"..."}}
-    private enum OuterKeys: String, CodingKey { case directEntry, group }
+    private enum OuterKeys: String, CodingKey { case directEntry }
     private enum DirectKeys: String, CodingKey { case modelEntryId, compositeKey }
-    private enum GroupKeys: String, CodingKey { case groupId, resolvedEntryId }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: OuterKeys.self)
@@ -1054,11 +1047,6 @@ enum SessionModelSource: Codable, Hashable {
             self = .directEntry(
                 modelEntryId: try dc.decodeIfPresent(String.self, forKey: .modelEntryId) ?? "",
                 compositeKey: try dc.decodeIfPresent(String.self, forKey: .compositeKey)
-            )
-        } else if let gc = try? c.nestedContainer(keyedBy: GroupKeys.self, forKey: .group) {
-            self = .group(
-                groupId: try gc.decode(String.self, forKey: .groupId),
-                resolvedEntryId: try gc.decode(String.self, forKey: .resolvedEntryId)
             )
         } else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unrecognized SessionModelSource encoding"))
@@ -1072,22 +1060,15 @@ enum SessionModelSource: Codable, Hashable {
             var dc = c.nestedContainer(keyedBy: DirectKeys.self, forKey: .directEntry)
             try dc.encode(modelEntryId, forKey: .modelEntryId)
             try dc.encodeIfPresent(compositeKey, forKey: .compositeKey)
-        case .group(let groupId, let resolvedEntryId):
-            var gc = c.nestedContainer(keyedBy: GroupKeys.self, forKey: .group)
-            try gc.encode(groupId, forKey: .groupId)
-            try gc.encode(resolvedEntryId, forKey: .resolvedEntryId)
         }
     }
 
     /// The preferred reference for the CURRENT build: composite key if present,
-    /// else the (possibly-uuid) modelEntryId. Group source returns its
-    /// resolvedEntryId.
+    /// else the (possibly-uuid) modelEntryId.
     var preferredReference: String {
         switch self {
         case .directEntry(let modelEntryId, let compositeKey):
             return compositeKey ?? modelEntryId
-        case .group(_, let resolvedEntryId):
-            return resolvedEntryId
         }
     }
 }
@@ -1097,6 +1078,15 @@ struct SessionModelBinding: Codable, Hashable {
     let sessionId: String
     var primarySource: SessionModelSource
     var subModelSource: SessionModelSource?
+}
+
+extension SessionModelBinding {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionId = try c.decode(String.self, forKey: .sessionId)
+        primarySource = try c.decode(SessionModelSource.self, forKey: .primarySource)
+        subModelSource = try? c.decode(SessionModelSource.self, forKey: .subModelSource)
+    }
 }
 
 // MARK: - Session Inference Config
@@ -1168,28 +1158,6 @@ extension LLMModel {
         // ceiling of that family's non-reasoning members (mimo-v2.5-tts/-asr).
         // [T-fallback-thinking-preclamp]
         if supportsReasoning == false { return .off }
-        // [T-thinking-levels-data-driven] A declared effort set is a stronger
-        // statement than any id-substring rule: it names the exact tiers the
-        // backend accepts. Take its top tier as the ceiling so a model whose
-        // declaration reaches beyond the hardcoded default (.xhigh) — e.g.
-        // zhipuai glm-5.2 / deepseek-v4, both `["high","max"]` — is actually
-        // reachable from the UI. Without this, "max" was declared by the
-        // catalog, clamped to by the wire path, and yet unselectable.
-        // [T-thinking-max-unreachable] …but only ever as a RAISE, never as a cut.
-        //
-        // The declared set is what models.dev happens to list, and it is often
-        // incomplete for a model whose family rule we know reaches higher:
-        // gpt-5.6-sol has an explicit `.max` rule below, yet commonly declares
-        // only ["low","medium","high"]. Returning the declared top verbatim let
-        // that incomplete list LOWER a known ceiling, so Max vanished from the
-        // picker for exactly the models the rule exists to describe — the
-        // reported "model group is set to Max but the session won't offer it".
-        //
-        // Taking the higher of the two keeps the original intent (a declaration
-        // reaching past the .xhigh default is honoured) while a rule that knows
-        // better still wins. The wire path is unaffected: `clampEffort` snaps
-        // onto the declared set independently, so this cannot send an
-        // undeclared tier.
         let ruleTop = ThinkingLevelCatalog.declaredMaxLevel(for: id)
         if let declaredTop = selectableThinkingLevels.last {
             return Swift.max(declaredTop, ruleTop ?? declaredTop)

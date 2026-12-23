@@ -1,23 +1,5 @@
 import Foundation
 
-/// A dynamically-keyed group of fields, e.g. one ModelEntry per uuid,
-/// one ProviderInstance per id, one ModelGroup per id.
-///
-/// Static fields go through the flat `ConfigRegistry.fields` map. A
-/// collection adds two more capabilities:
-///
-///   1. Enumerate runtime children (`childIds()`) — the bridge uses
-///      this for `psyche-config <topic> list` and to resolve dynamic
-///      paths like `models.<uuid>.maxOutputTokens`.
-///
-///   2. Define `add` / `remove` semantics — these create or dispose
-///      the entire child rather than mutate one of its fields. The
-///      bridge surfaces them as topic subcommands and they CANNOT be
-///      reverted (revert would need to re-mint a uuid that no longer
-///      exists in dependent stores like model groups).
-///
-/// New collections subclass-by-conformance: implement the protocol,
-/// register an instance via `ConfigRegistry.shared.register(collection)`.
 @MainActor
 protocol ConfigCollection {
     /// First segment of every member's path, e.g. "models" or "groups".
@@ -33,8 +15,6 @@ protocol ConfigCollection {
     /// scalar.
     var risk: ConfigRisk { get }
 
-    /// Currently-existing child ids. Order is meaningful for the few
-    /// collections where ordering is user-visible (e.g. group members).
     func childIds() -> [String]
 
     /// All field instances exposed for one child id. Empty if id missing.

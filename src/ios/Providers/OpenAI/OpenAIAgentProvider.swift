@@ -29,22 +29,6 @@ final class OpenAIAgentProvider: AgentProvider {
     /// AND same model id.
     static let responsesAPIProviderKind: String = "openai-responses"
 
-    /// [T-responses-reasoning-inherit issue #368] Identity an encrypted
-    /// reasoning item may be replayed to.
-    ///
-    /// `providerKind` alone is a FAMILY tag, so two unrelated relays both
-    /// speaking the Responses protocol share it; `model.id` alone changes on
-    /// every model-group fallback hop even when the upstream is the same relay.
-    /// Neither is the right question. What actually has to match is the
-    /// endpoint that minted the blob, because `encrypted_content` is opaque and
-    /// only that endpoint can decrypt it.
-    ///
-    /// So identity is the base URL (nil for official OpenAI). A fallback hop
-    /// between two entries on the SAME instance now keeps its reasoning instead
-    /// of silently dropping the head off a turn that still carries
-    /// `function_call` items — the shape that produced the 400 in #368. A hop
-    /// to a genuinely different upstream still degrades rather than replaying a
-    /// foreign blob.
     var reasoningUpstreamIdentity: String {
         provider.customBaseURL ?? "openai-official"
     }

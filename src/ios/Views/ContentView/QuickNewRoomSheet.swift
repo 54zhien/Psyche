@@ -51,7 +51,7 @@ struct QuickNewRoomSheet: View {
                             }
                         } label: {
                             HStack(spacing: PsycheSpacing.smPlus) {
-                                BotAvatarView(name: bot.name, size: 24)
+                                BotAvatarView(bot: bot, size: 24)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(verbatim: bot.name)
                                         .foregroundStyle(PsycheColors.textPrimary)

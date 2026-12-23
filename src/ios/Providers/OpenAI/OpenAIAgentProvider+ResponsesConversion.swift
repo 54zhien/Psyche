@@ -221,7 +221,7 @@ extension OpenAIAgentProvider {
                         var content: [[String: Any]] = [
                             ["type": "input_image", "image_url": "data:\(mimeType);base64,\(base64)"],
                         ]
-                        if let note = VisionGroupResolver.visionImagePathNote(linuxPath: linuxPath) {
+                        if let note = VisionModelResolver.visionImagePathNote(linuxPath: linuxPath) {
                             content.append(["type": "input_text", "text": note])
                         }
                         result.append([

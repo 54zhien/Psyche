@@ -66,7 +66,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         // showed the new RecordTypes and no zones were created.
         "ProviderInstanceV3":   secretsZoneName,
         "ProviderModelEntryV3": secretsZoneName,
-        "ProviderModelGroupV3": secretsZoneName,
         "ProviderThinkingRuleV3": secretsZoneName,
         // [T-subagent-own-store] Instructions can quote anything the user
         // pasted, so co-locate with the other config records rather than
@@ -234,15 +233,8 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     /// (non-full-history) fetchRecentV2 query follows per type: 5000 rows.
     static let incrementalPageCap = 25
 
-    // [T-icloud-fresh-restore-provider-groups] Secrets-zone "config" record
-    // types whose payload is low-volume but long-lived (created once, edited
-    // rarely). The global 24h `recentFetchWindow` is wrong for these on a fresh
-    // device restored from iCloud: the user's providers / model groups were
-    // created months ago, so a `now − 24h` floor never sees them and they stay
-    // invisible. These types instead pull their FULL history (no time floor)
-    // until they have been anchored once via `configTypeAnchoredKey`.
     private static let fullHistoryConfigTypes: Set<String> = [
-        "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3",
+        "ProviderInstanceV3", "ProviderModelEntryV3",
         "ProviderThinkingRuleV3", "SubAgentV3",
         "ProviderConfigV2", "MCPServerItem", "EnvVarItem", "EnvVarStateItem",
         // Folders are low-volume config-like records: a fresh device must
@@ -257,14 +249,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     private static func configTypeAnchoredKey(_ type: String) -> String {
         "cloudSync.v2.configAnchored.\(type)"
     }
-    /// [T-provider-anchor-two-run-confirm] Count fetched by the LAST clean
-    /// full-history pull of an un-anchored type. Anchoring requires TWO
-    /// consecutive clean full-history pulls returning the same count: CK
-    /// queries are eventually consistent, and anchoring on a single
-    /// "successful" pull permanently trusted a snapshot that could be a
-    /// subset — observed on device as a peer's Default Model group never
-    /// arriving because the anchor closed the full-history window before the
-    /// record was visible to the query.
     private static func configTypeAnchorPendingCountKey(_ type: String) -> String {
         "cloudSync.v2.configAnchorPendingCount.\(type)"
     }
@@ -277,7 +261,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     /// incremental window can therefore never see older-updatedAt records.
     static func resetProviderConfigAnchors() {
         let types = ["ProviderInstanceV3", "ProviderModelEntryV3",
-                     "ProviderModelGroupV3", "ProviderThinkingRuleV3",
+                     "ProviderThinkingRuleV3",
                      "SubAgentV3", "ProviderConfigV2"]
         for t in types {
             UserDefaults.standard.removeObject(forKey: configTypeAnchoredKey(t))
@@ -696,7 +680,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         // code hardcoded psyche-shared for every query, so those types always
         // came back count=0 inbound — provider/model-entry/MCP changes from a
         // peer device never arrived (the CKSyncEngine token path did not cover
-        // them either). ProviderModelEntryV3 / ProviderModelGroupV3 carry only
+        // them either). ProviderModelEntryV3 carries only
         // updatedAt (no createdAt), so sort all V3 types by updatedAt.
         let typesAndKeys: [(String, String)] = [
             // [T-icloud-session-poll-by-updatedat] SessionV2 is polled by
@@ -723,7 +707,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             ("ProviderConfigV2", "updatedAt"),
             ("ProviderInstanceV3", "updatedAt"),
             ("ProviderModelEntryV3", "updatedAt"),
-            ("ProviderModelGroupV3", "updatedAt"),
             ("ProviderThinkingRuleV3", "updatedAt"),
             ("SubAgentV3", "updatedAt"),
             // [T-icloud-unknown-type-backoff] MCPServersV2 is deliberately NOT
@@ -778,22 +761,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             // to the actor with the cheap [(CKRecord.ID, CKRecord, Portable?)]
             // result list, then mutate state in a tight loop.
             let db = container.privateCloudDatabase
-            // [T-icloud-fresh-restore-provider-groups] A full-history pull
-            // (fresh device, cutoff=.distantPast) must follow queryCursor to
-            // completion: a single page is capped at 200 records, but a power
-            // user can have far more model entries than that (e.g. OpenRouter
-            // ships 300+), and silently truncating to 200 would drop the rest —
-            // including model-group members.
-            //
-            // [T-icloud-inbound-serial-apply] Incremental windows follow the
-            // cursor too, up to `incrementalPageCap` pages. They used to stop at
-            // the first 200 rows, and because the query sorts NEWEST first, a
-            // busy window silently lost its OLDEST rows — then the cursor
-            // commit moved the next window past them, so the poll never saw
-            // them again. Withholding the cursor instead would not help: the
-            // next poll re-runs the same newest-first query and gets the same
-            // 200 rows. Paging costs nothing in the common case (one page, no
-            // queryCursor) and is bounded by the ≤24 h window plus the cap.
             let paginate = (cutoff == .distantPast)
             let pageCap = paginate ? Int.max : Self.incrementalPageCap
             let outcome: Result<(rows: [(CKRecord, PortableRecord?)], truncated: Bool), Error>
@@ -921,7 +888,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         // provider DB being open; other config types anchor on a clean run.
         let providerDBReady = ProviderConfigStore.shared.db != nil
         let providerGatedTypes: Set<String> = [
-            "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderModelGroupV3", "ProviderConfigV2",
+            "ProviderInstanceV3", "ProviderModelEntryV3", "ProviderConfigV2",
             "ProviderThinkingRuleV3",
         ]
         // [T-icloud-provider-anchor-per-type] Anchor each full-history type on

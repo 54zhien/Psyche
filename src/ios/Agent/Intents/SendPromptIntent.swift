@@ -32,7 +32,7 @@ struct SendPromptIntent: AppIntent {
     @Parameter(title: "Session", description: "Existing session to continue. Leave empty for a new session.")
     var session: SessionEntity?
 
-    @Parameter(title: "Model", description: "Specify a model or model group to use. Leave empty to use the app default.")
+    @Parameter(title: "Model", description: "Specify a model to use. Leave empty to use the app default.")
     var model: ModelSelectionEntity?
 
     @Parameter(title: "Wait for Result", description: "When enabled, waits for the AI to finish and returns the full response. Use this to chain the result into subsequent Shortcuts actions.", default: false)
@@ -200,15 +200,9 @@ struct SendPromptIntent: AppIntent {
         var modelName = vm.selectedModel.displayName
         let store = ProviderConfigStore.shared
         if let binding = store.binding(for: sid) {
-            switch binding.primarySource {
-            case .group(_, let resolvedEntryId):
-                if let entry = store.entry(for: resolvedEntryId) {
-                    modelName = entry.model.displayName
-                }
-            case .directEntry(let modelEntryId, _):
-                if let entry = store.entry(for: modelEntryId) {
-                    modelName = entry.model.displayName
-                }
+            let modelEntryId = binding.primarySource.preferredReference
+            if let entry = store.entry(for: modelEntryId) {
+                modelName = entry.model.displayName
             }
         }
 

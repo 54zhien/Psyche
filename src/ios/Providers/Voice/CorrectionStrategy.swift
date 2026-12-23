@@ -40,9 +40,7 @@ final class PromptDiagnosticsSink: @unchecked Sendable {
 
 struct CorrectionOutcome: Sendable {
     let correctedText: String
-    /// The model group we actually reached ("sub" / "primary") — surfaced by
-    /// `debug.voiceCorrection.runCorrection` so a bad correction can be traced to a model.
-    let modelGroupUsed: String
+    let modelNameUsed: String
     let durationMs: Int
     /// The prompt that was actually sent, plus which evidence terms survived clamping.
     /// Populated only when the strategy builds a prompt (the LLM one); a future
@@ -110,16 +108,12 @@ struct LLMCorrectionStrategy: CorrectionStrategy {
 
         let ms = Int(Date().timeIntervalSince(started) * 1000)
         return CorrectionOutcome(correctedText: cleaned,
-                                 modelGroupUsed: resolved.groupKind,
+                                 modelNameUsed: resolved.modelName,
                                  durationMs: ms,
                                  prompt: prompt,
                                  diagnostics: diagnostics)
     }
 
-    /// Output-token budget for one correction call (user decision 2026-07-17):
-    /// max(512, ceil(1.2 × transcript chars)), clamped to the resolved model
-    /// entry's maxOutputTokens (which already reflects any Model Group
-    /// per-entry override) when one is declared.
     static func correctionMaxTokens(transcriptChars: Int, modelCap: Int?) -> Int {
         let target = max(512, Int((Double(transcriptChars) * 1.2).rounded(.up)))
         guard let cap = modelCap, cap > 0 else { return target }
@@ -455,32 +449,18 @@ enum CorrectionLanguageProfile: String, Sendable, CaseIterable {
 
 // MARK: - Model resolution
 
-/// Sub-model-group → primary-model-group fallback (design §6), but VM-independent so the
-/// engine and the debug RPCs can both use it. Mirrors the *intent* of
-/// `AIChatViewModel.resolveSubEntry()`: prefer the cheap sub group, degrade to primary
-/// rather than failing.
 enum CorrectionModelResolver {
     struct Resolved {
         let entry: ModelEntry
-        let groupKind: String   // "sub" | "primary"
+        let modelName: String   // "sub" | "primary"
     }
 
     @MainActor
     static func resolve() -> Resolved? {
         let store = ProviderConfigStore.shared
-        if let subId = store.defaultSubGroupId,
-           let group = store.group(for: subId),
-           let entryId = ModelGroupRouter.resolve(group: group, sessionId: "voice-correction", store: store),
-           let entry = store.entry(for: entryId) {
-            return Resolved(entry: entry, groupKind: "sub")
+        if let entry = store.defaultSubEntry ?? store.defaultPrimaryEntry {
+            return Resolved(entry: entry, modelName: entry.model.displayName)
         }
-        if let primaryId = store.defaultPrimaryGroupId,
-           let group = store.group(for: primaryId),
-           let entryId = ModelGroupRouter.resolve(group: group, sessionId: "voice-correction", store: store),
-           let entry = store.entry(for: entryId) {
-            return Resolved(entry: entry, groupKind: "primary")
-        }
-        logger.error("[VoiceCorrection][Correct] no sub/primary model group configured — correction unavailable")
         return nil
     }
 }

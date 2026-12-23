@@ -155,7 +155,6 @@ enum BotRoomDefaultResponder: Codable, Equatable, Hashable, Sendable {
 
 struct BotRoomTurnMembers: Equatable, Sendable {
     let availableMembers: [BotRosterMember]
-    let goalMembers: [BotRosterMember]
     let routableMembers: [BotRosterMember]
 }
 
@@ -611,16 +610,13 @@ enum BotRoomEngine {
 
     static func roomTurnMembers(
         _ members: [BotRosterMember],
-        heldInRoom: (BotRosterMember) -> Bool,
-        botHeld: (BotRosterMember) -> Bool
+        heldInRoom: (BotRosterMember) -> Bool
     ) -> BotRoomTurnMembers {
         let availableMembers = members.filter { !$0.isHidden && !$0.isPrivate }
         let present = availableMembers.filter { !heldInRoom($0) }
-        let goalMembers = present
-        let routableMembers = present.filter { !botHeld($0) && $0.activity != .dead }
+        let routableMembers = present.filter { $0.activity != .dead }
         return BotRoomTurnMembers(
             availableMembers: availableMembers,
-            goalMembers: goalMembers,
             routableMembers: routableMembers
         )
     }
@@ -665,8 +661,7 @@ enum BotRoomEngine {
     ) -> [BotRosterMember] {
         let turnMembers = roomTurnMembers(
             members,
-            heldInRoom: { heldIds.contains($0.id) },
-            botHeld: { _ in false }
+            heldInRoom: { heldIds.contains($0.id) }
         )
         let presentAvailable = turnMembers.availableMembers.filter { !heldIds.contains($0.id) }
         let routable = turnMembers.routableMembers
@@ -1449,8 +1444,6 @@ enum BotRoomEngine {
         recentMessages: [BotRoomTranscriptMessage],
         triggeringMessage: BotRoomTranscriptMessage,
         finalTurnNotice: String = "",
-        roomGoal: String = "",
-        planContext: String = "",
         steerNotice: String = "",
         activityContext: String = "",
         workingDirectory: String? = nil
@@ -1488,14 +1481,6 @@ enum BotRoomEngine {
             sections.append("Recent room messages:\n\(transcript)")
         }
 
-        let trimmedGoal = roomGoal.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedGoal.isEmpty {
-            sections.append("Room goal:\n\(escapeNotes(trimmedGoal))")
-        }
-        let trimmedPlan = planContext.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedPlan.isEmpty {
-            sections.append(trimmedPlan)
-        }
         let trimmedSteer = steerNotice.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedSteer.isEmpty {
             sections.append(trimmedSteer)

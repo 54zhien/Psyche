@@ -14,8 +14,6 @@ extension AIChatViewModel {
     nonisolated static let listRoomsToolName = "list_rooms"
     nonisolated static let postToRoomToolName = "post_to_room"
     nonisolated static let createRoomToolName = "create_room"
-    nonisolated static let roomPlanToolName = "room_plan"
-    nonisolated static let roomGoalToolName = "room_goal"
     nonisolated static let roomActivityToolName = "room_activity"
     nonisolated static let roomSettingsToolName = "room_settings"
 
@@ -108,88 +106,13 @@ extension AIChatViewModel {
         return tools
     }
 
-    /// Advanced room tools (plan/goal/activity/settings). Kept separate from
+    /// Advanced room tools (activity and settings). Kept separate from
     /// `botRoomToolDefinitions(for:)` so existing tool-list contracts stay
     /// unchanged; the tool registry can merge these when room features are on.
     nonisolated static func botRoomAdvancedToolDefinitions(for bot: BotProfile) -> [AgentToolDefinition] {
         guard !bot.isPrivate else { return [] }
 
         return [
-            AgentToolDefinition(
-                name: roomPlanToolName,
-                description: "Read or update the shared room plan/goal. Actions: list, read, write, append, summary. Use base_revision from a prior read to avoid overwriting another bot's changes.",
-                parameters: [
-                    "tool_title": AgentToolParam(
-                        type: .string,
-                        description: "A concise 5-10 word summary of what this tool call does, shown to the user."
-                    ),
-                    "room_id": AgentToolParam(
-                        type: .string,
-                        description: "The room id (from list_rooms) or exact room name."
-                    ),
-                    "action": AgentToolParam(
-                        type: .string,
-                        description: "One of list, read, write, append, summary. Defaults to list."
-                    ),
-                    "slug": AgentToolParam(
-                        type: .string,
-                        description: "Page slug (lowercase letters, digits and hyphens). Required for read/write/append."
-                    ),
-                    "title": AgentToolParam(
-                        type: .string,
-                        description: "Page title (1-120 characters)."
-                    ),
-                    "kind": AgentToolParam(
-                        type: .string,
-                        description: "Page kind: plan (4096 bytes) or handoff (2048 bytes)."
-                    ),
-                    "content": AgentToolParam(
-                        type: .string,
-                        description: "Page content for write/append, or summary text for summary."
-                    ),
-                    "summary": AgentToolParam(
-                        type: .string,
-                        description: "One-paragraph room summary for action=summary."
-                    ),
-                    "base_revision": AgentToolParam(
-                        type: .string,
-                        description: "Revision you read before editing; write/append/summary fail on conflict."
-                    ),
-                    "continues_from": AgentToolParam(
-                        type: .string,
-                        description: "Optional previous page slug this new page continues."
-                    ),
-                ],
-                required: ["tool_title", "room_id"],
-                propertyOrdering: [
-                    "tool_title", "room_id", "action", "slug", "title", "kind",
-                    "content", "summary", "base_revision", "continues_from",
-                ]
-            ),
-            AgentToolDefinition(
-                name: roomGoalToolName,
-                description: "Get or set the shared room goal.",
-                parameters: [
-                    "tool_title": AgentToolParam(
-                        type: .string,
-                        description: "A concise 5-10 word summary of what this tool call does, shown to the user."
-                    ),
-                    "room_id": AgentToolParam(
-                        type: .string,
-                        description: "The room id (from list_rooms) or exact room name."
-                    ),
-                    "action": AgentToolParam(
-                        type: .string,
-                        description: "get, set or clear. Defaults to get."
-                    ),
-                    "goal": AgentToolParam(
-                        type: .string,
-                        description: "The room goal text for action=set."
-                    ),
-                ],
-                required: ["tool_title", "room_id"],
-                propertyOrdering: ["tool_title", "room_id", "action", "goal"]
-            ),
             AgentToolDefinition(
                 name: roomActivityToolName,
                 description: "Read or record a member's room activity (idle, working, waiting-on-you, no-signal).",
@@ -490,214 +413,6 @@ extension AIChatViewModel {
             ]), false)
         }
     }
-
-    // MARK: - Advanced Room Tool Execution
-
-    func executeRoomPlanTool(args: [String: Any]) async -> (output: String, success: Bool) {
-        guard let selfBot = activeBotProfile else {
-            return (Self.jsonString(["ok": false, "error": "room_plan is only available in a Bot conversation."]), false)
-        }
-        guard !isHelper else {
-            return (Self.jsonString(["ok": false, "error": "Sub-agents cannot access room plans."]), false)
-        }
-        if selfBot.isPrivate {
-            return (Self.jsonString(["ok": false, "error": "Private Bots cannot access group rooms."]), false)
-        }
-        let rawRoom = Self.trimmedString(args["room_id"])
-        guard !rawRoom.isEmpty else {
-            return (Self.jsonString(["ok": false, "error": "Missing required 'room_id' parameter."]), false)
-        }
-        let resolution = await resolveAccessibleRoom(rawRoom, selfBot: selfBot)
-        guard let room = resolution.room else {
-            return (Self.jsonString(["ok": false, "error": resolution.error ?? "Room was not found."]), false)
-        }
-
-        let store = BotRoomOrchestrator.shared.planStore
-        let action = (Self.trimmedString(args["action"]).lowercased())
-        let resolvedAction = action.isEmpty ? "list" : action
-        do {
-            switch resolvedAction {
-            case "list":
-                let snapshot = store.snapshot(roomId: room.id)
-                return (Self.jsonString([
-                    "ok": true,
-                    "room_id": room.id,
-                    "goal": room.goal,
-                    "summary": snapshot.summary?.summary ?? "",
-                    "summary_revision": snapshot.summary?.revision ?? "",
-                    "pages": snapshot.pages.map { Self.planPagePayload($0) },
-                ]), true)
-            case "read":
-                let slug = Self.trimmedString(args["slug"])
-                guard !slug.isEmpty else {
-                    return (Self.jsonString(["ok": false, "error": "Missing required 'slug' parameter."]), false)
-                }
-                let page = try store.read(roomId: room.id, slug: slug)
-                return (Self.jsonString([
-                    "ok": true,
-                    "room_id": room.id,
-                    "page": Self.planPagePayload(page),
-                ]), true)
-            case "write":
-                let slug = Self.trimmedString(args["slug"])
-                guard !slug.isEmpty else {
-                    return (Self.jsonString(["ok": false, "error": "Missing required 'slug' parameter."]), false)
-                }
-                let page = try store.write(
-                    roomId: room.id,
-                    slug: slug,
-                    title: args["title"] as? String,
-                    kind: args["kind"] as? String,
-                    content: (args["content"] as? String) ?? "",
-                    baseRevision: Self.trimmedString(args["base_revision"]).isEmpty ? nil : Self.trimmedString(args["base_revision"]),
-                    botId: selfBot.id,
-                    botName: selfBot.name,
-                    continuesFrom: Self.trimmedString(args["continues_from"]).isEmpty ? nil : Self.trimmedString(args["continues_from"])
-                )
-                BotRoomOrchestrator.shared.contextTracker.markPlanHandoffWritten(
-                    threadId: room.id,
-                    botId: selfBot.id
-                )
-                _ = await BotRoomStore.shared.recordRoomActivity(
-                    roomId: room.id,
-                    botId: selfBot.id,
-                    activity: .working,
-                    note: "Wrote plan page \(page.slug)"
-                )
-                return (Self.jsonString([
-                    "ok": true,
-                    "room_id": room.id,
-                    "page": Self.planPagePayload(page),
-                ]), true)
-            case "append":
-                let slug = Self.trimmedString(args["slug"])
-                guard !slug.isEmpty else {
-                    return (Self.jsonString(["ok": false, "error": "Missing required 'slug' parameter."]), false)
-                }
-                let page = try store.append(
-                    roomId: room.id,
-                    slug: slug,
-                    content: (args["content"] as? String) ?? "",
-                    title: args["title"] as? String,
-                    kind: args["kind"] as? String,
-                    baseRevision: Self.trimmedString(args["base_revision"]).isEmpty ? nil : Self.trimmedString(args["base_revision"]),
-                    botId: selfBot.id,
-                    botName: selfBot.name
-                )
-                BotRoomOrchestrator.shared.contextTracker.markPlanHandoffWritten(
-                    threadId: room.id,
-                    botId: selfBot.id
-                )
-                return (Self.jsonString([
-                    "ok": true,
-                    "room_id": room.id,
-                    "page": Self.planPagePayload(page),
-                ]), true)
-            case "summary":
-                let rawSummary = (args["summary"] as? String) ?? (args["content"] as? String) ?? ""
-                let baseRevision = Self.trimmedString(args["base_revision"])
-                let record = try store.writeSummary(
-                    roomId: room.id,
-                    summary: rawSummary,
-                    baseRevision: baseRevision.isEmpty ? nil : baseRevision,
-                    botId: selfBot.id,
-                    botName: selfBot.name
-                )
-                _ = await BotRoomStore.shared.updateRoomPlan(
-                    roomId: room.id,
-                    summary: record.summary,
-                    revision: record.revision
-                )
-                return (Self.jsonString([
-                    "ok": true,
-                    "room_id": room.id,
-                    "summary": record.summary,
-                    "summary_revision": record.revision,
-                ]), true)
-            default:
-                throw BotRoomPlanError.invalidAction(resolvedAction)
-            }
-        } catch let error as BotRoomPlanError {
-            return (Self.jsonString([
-                "ok": false,
-                "room_id": room.id,
-                "error": error.localizedDescription,
-            ]), false)
-        } catch {
-            return (Self.jsonString([
-                "ok": false,
-                "room_id": room.id,
-                "error": error.localizedDescription,
-            ]), false)
-        }
-    }
-
-    func executeRoomGoalTool(args: [String: Any]) async -> (output: String, success: Bool) {
-        guard let selfBot = activeBotProfile else {
-            return (Self.jsonString(["ok": false, "error": "room_goal is only available in a Bot conversation."]), false)
-        }
-        guard !isHelper else {
-            return (Self.jsonString(["ok": false, "error": "Sub-agents cannot change room goals."]), false)
-        }
-        if selfBot.isPrivate {
-            return (Self.jsonString(["ok": false, "error": "Private Bots cannot access group rooms."]), false)
-        }
-        let rawRoom = Self.trimmedString(args["room_id"])
-        guard !rawRoom.isEmpty else {
-            return (Self.jsonString(["ok": false, "error": "Missing required 'room_id' parameter."]), false)
-        }
-        let resolution = await resolveAccessibleRoom(rawRoom, selfBot: selfBot)
-        guard let room = resolution.room else {
-            return (Self.jsonString(["ok": false, "error": resolution.error ?? "Room was not found."]), false)
-        }
-        let action = Self.trimmedString(args["action"]).lowercased()
-        let resolvedAction = action.isEmpty ? "get" : action
-
-        switch resolvedAction {
-        case "get":
-            let snapshot = BotRoomOrchestrator.shared.planStore.snapshot(roomId: room.id)
-            return (Self.jsonString([
-                "ok": true,
-                "room_id": room.id,
-                "goal": room.goal,
-                "plan_summary": room.planSummary,
-                "plan_revision": room.planRevision,
-                "summary": snapshot.summary?.summary ?? "",
-            ]), true)
-        case "set", "clear":
-            let goalText: String
-            if resolvedAction == "clear" {
-                goalText = ""
-            } else {
-                goalText = (args["goal"] as? String) ?? ""
-                if goalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return (Self.jsonString(["ok": false, "error": "Missing required 'goal' parameter."]), false)
-                }
-            }
-            let result = await BotRoomStore.shared.updateRoomPlan(roomId: room.id, goal: goalText)
-            switch result {
-            case .success(let updated):
-                _ = await BotRoomStore.shared.recordRoomActivity(
-                    roomId: updated.id,
-                    botId: selfBot.id,
-                    activity: .working,
-                    note: goalText.isEmpty ? "Cleared room goal" : "Updated room goal"
-                )
-                return (Self.jsonString([
-                    "ok": true,
-                    "room_id": updated.id,
-                    "goal": updated.goal,
-                    "plan_summary": updated.planSummary,
-                    "plan_revision": updated.planRevision,
-                ]), true)
-            case .failure(let error):
-                return (Self.jsonString(["ok": false, "error": error.localizedDescription]), false)
-            }
-        default:
-            return (Self.jsonString(["ok": false, "error": "room_goal action must be get, set or clear."]), false)
-        }
-    }
-
     func executeRoomActivityTool(args: [String: Any]) async -> (output: String, success: Bool) {
         guard let selfBot = activeBotProfile else {
             return (Self.jsonString(["ok": false, "error": "room_activity is only available in a Bot conversation."]), false)
@@ -1052,24 +767,6 @@ extension AIChatViewModel {
         return nil
     }
 
-    private static func planPagePayload(_ page: BotRoomPlanPage) -> [String: Any] {
-        var payload: [String: Any] = [
-            "slug": page.slug,
-            "title": page.title,
-            "kind": page.kind.rawValue,
-            "revision": page.revision,
-            "content": page.content,
-            "bytes": page.byteCount,
-            "updated_at": page.updatedAt,
-        ]
-        if let editor = page.updatedBy {
-            payload["updated_by"] = ["bot_id": editor.botId, "name": editor.name]
-        }
-        if let from = page.continuesFrom { payload["continues_from"] = from }
-        if let to = page.continuedBy { payload["continued_by"] = to }
-        return payload
-    }
-
     private static func roomSettingsPayload(_ room: BotRoom) -> [String: Any] {
         let context: [String: Any] = [
             "auto_compact": room.contextSettings.autoCompact,
@@ -1078,9 +775,6 @@ extension AIChatViewModel {
         ]
         var settings: [String: Any] = [
             "context": context,
-            "goal": room.goal,
-            "plan_summary": room.planSummary,
-            "plan_revision": room.planRevision,
             "thread_closed": room.threadClosed,
         ]
         if let timeout = room.turnTimeoutMinutes { settings["turn_timeout_minutes"] = timeout }

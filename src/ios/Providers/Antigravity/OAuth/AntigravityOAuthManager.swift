@@ -502,13 +502,6 @@ struct AntigravityTokenStorage: Codable {
         return expire < Date()
     }
 
-    /// [T-antigravity-credential-routing] The single definition of "this
-    /// credential can be used right now": present, non-empty, and either not
-    /// expired or refreshable. `ProviderInstance.computeHasAnyCredential` and
-    /// `AntigravityOAuthManager.isAuthenticated` both ask this — before, the
-    /// routing probe answered `false` unconditionally for `.antigravity`, so a
-    /// signed-in instance was filtered out of groups, the default group and
-    /// sub-task resolution by `hasAnyCredential`.
     static func isUsable(accessToken: String?,
                          refreshToken: String?,
                          expireDate: Date?,

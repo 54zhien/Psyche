@@ -1,30 +1,3 @@
-// Tests for [T-ios-vision-modality-freshness] (M09, issue #340) — Vision-Group
-// membership and `hasImageInput` are re-evaluated from the LIVE catalog entry
-// after a refresh, never from the snapshot taken when the model was added.
-//
-// The field case: DeepSeek V4.1 Flash gained image input, the user refreshed the
-// model list, and the app kept routing its images through the Vision Group and
-// kept emitting the "here is a path, use shell_execute" placeholder — because
-// the capability being consulted was the one frozen at add time.
-//
-// On iOS the freshness comes from three facts that have to hold TOGETHER, and
-// each is a separate way to reintroduce the bug:
-//
-//   1. `VisionGroupResolver.candidates()` (src/ios/Providers/VisionGroupResolver.swift
-//      ~120-137) looks the member up by id in the store on every call and reads
-//      `entry.model.capabilities` — no cached array, no captured list.
-//   2. `ProviderConfigStore.replaceEntries` (~1611-1690) rebuilds each entry's
-//      `baseModel` from the freshly fetched LLMModel while REUSING the prior
-//      `uuid`, so the new capability lands under the id the group already holds
-//      — membership survives a refresh without the user re-adding anything.
-//   3. `ModelEntry.model` layers user `overrides` over that fresh base, so a
-//      user's explicit choice still wins in both directions.
-//
-// This is the iOS twin of Android's VisionGroupResolverTest. The candidate
-// filter, replaceEntries' entry rebuild and the capability resolution are ported
-// verbatim (the real ones are @MainActor and read ProviderConfigStore.shared);
-// section [6] re-reads the shipping sources so the copies cannot drift.
-//
 // Standalone (`swift VisionModalityFreshnessTests.swift`) like its neighbours.
 
 import Foundation
@@ -87,35 +60,22 @@ struct ModelEntry {
 }
 
 struct Instance { var id: String; var isEnabled = true }
-enum Strategy { case fallback, loadBalance }
-struct Group { var id: String; var memberEntryIds: [String]; var strategy: Strategy = .fallback }
 
 final class Store {
     var entries: [ModelEntry] = []
     var instances: [Instance] = []
-    var groups: [Group] = []
-    var visionGroupId: String?
+    var visionEntryId: String?
 
     func entry(for id: String) -> ModelEntry? { entries.first { $0.id == id } }
     func instance(for id: String) -> Instance? { instances.first { $0.id == id } }
-    func group(for id: String) -> Group? { groups.first { $0.id == id } }
 
-    /// Verbatim from VisionGroupResolver.candidates(seed:).
-    func candidates(seed: Int = 0) -> [ModelEntry] {
-        guard let gid = visionGroupId, let group = group(for: gid) else { return [] }
-        var members = group.memberEntryIds.compactMap { entryId -> ModelEntry? in
-            guard let entry = entry(for: entryId),
+    func candidates() -> [ModelEntry] {
+        guard let id = visionEntryId, let entry = entry(for: id),
                   !entry.isHidden,
                   entry.model.capabilities.contains(.imageInput),
                   let instance = instance(for: entry.providerInstanceId),
-                  instance.isEnabled else { return nil }
-            return entry
-        }
-        if group.strategy == .loadBalance, members.count > 1 {
-            let offset = abs(seed) % members.count
-            members = Array(members[offset...] + members[..<offset])
-        }
-        return members
+              instance.isEnabled else { return [] }
+        return [entry]
     }
     var isConfigured: Bool { !candidates().isEmpty }
 
@@ -161,8 +121,7 @@ func makeStore(flashSeesImages: Bool) -> Store {
         ModelEntry(uuid: "u-flash", providerInstanceId: instanceId, baseModel: flash),
         ModelEntry(uuid: "u-claude", providerInstanceId: instanceId, baseModel: claude),
     ]
-    s.groups = [Group(id: "g-vision", memberEntryIds: ["u-flash", "u-claude"])]
-    s.visionGroupId = "g-vision"
+    s.visionEntryId = "u-flash"
     return s
 }
 
@@ -172,8 +131,8 @@ print("\n[1] The reported case: a refresh that ADDS vision flips the resolver")
 
 let store = makeStore(flashSeesImages: false)
 check("before the refresh, Flash is text-only", store.entry(for: "u-flash")!.hasImageInput, false)
-checkEq("…so it is not a Vision-Group candidate",
-        store.candidates().map(\.uuid), ["u-claude"])
+checkEq("…so it is not a vision model candidate",
+        store.candidates().map(\.uuid), [])
 
 // The vendor catalogues the new capability; the user taps Refresh. No group edit,
 // no re-adding the model.
@@ -183,9 +142,9 @@ store.replaceEntries(for: instanceId, models: [
     LLMModel(id: "claude-opus-5", displayName: "Claude Opus 5", provider: "Anthropic"),
 ])
 check("after the refresh, Flash reports image input", store.entry(for: "u-flash")!.hasImageInput)
-checkEq("…and is now a candidate, in the group's own order",
-        store.candidates().map(\.uuid), ["u-flash", "u-claude"])
-check("the user never touched the group", store.group(for: "g-vision")!.memberEntryIds == ["u-flash", "u-claude"])
+checkEq("the selected entry is now usable",
+        store.candidates().map(\.uuid), ["u-flash"])
+check("selection is unchanged", store.visionEntryId == "u-flash")
 
 print("\n[2] Membership survives because the uuid is REUSED, not regenerated")
 
@@ -205,23 +164,23 @@ dropped.replaceEntries(for: instanceId, models: [
 ])
 check("a dropped model leaves its member id dangling", dropped.entry(for: "u-flash") == nil)
 checkEq("…and candidates() skips it instead of failing",
-        dropped.candidates().map(\.uuid), ["u-claude"])
-check("the group still reads as configured thanks to the surviving member", dropped.isConfigured)
+        dropped.candidates().map(\.uuid), [])
+check("removing a selected model clears availability", !dropped.isConfigured)
 
 print("\n[3] A refresh that REMOVES vision flips it back")
 
 // The reverse direction matters just as much: a model re-catalogued as text-only
 // must stop being a describer, or read_image silently sends pixels nowhere useful.
 let losing = makeStore(flashSeesImages: true)
-checkEq("initially both members are candidates",
-        losing.candidates().map(\.uuid), ["u-flash", "u-claude"])
+checkEq("only the selected model is considered",
+        losing.candidates().map(\.uuid), ["u-flash"])
 losing.replaceEntries(for: instanceId, models: [
     LLMModel(id: "deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash",
              provider: "DeepSeek", modalityOverride: .textOnly),
     LLMModel(id: "claude-opus-5", displayName: "Claude Opus 5", provider: "Anthropic"),
 ])
-checkEq("after the refresh only the vision model remains",
-        losing.candidates().map(\.uuid), ["u-claude"])
+checkEq("the selected model no longer handles images",
+        losing.candidates().map(\.uuid), [])
 // And when the LAST vision-capable member loses it, the group reads unconfigured.
 losing.replaceEntries(for: instanceId, models: [
     LLMModel(id: "deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash",
@@ -271,16 +230,16 @@ print("\n[5] The other filter conditions are also read live, not snapshotted")
 // Disabling the instance, or hiding the entry, must take effect on the very next
 // candidates() call — there is no cached member array to invalidate.
 let live = makeStore(flashSeesImages: true)
-checkEq("both members are candidates", live.candidates().count, 2)
+checkEq("one direct model is configured", live.candidates().count, 1)
 live.instances[0].isEnabled = false
 checkEq("disabling the instance empties the candidate list immediately",
         live.candidates().count, 0)
 check("…so the group reads as not configured", live.isConfigured, false)
 live.instances[0].isEnabled = true
-checkEq("re-enabling restores it with no refresh", live.candidates().count, 2)
+checkEq("re-enabling restores it with no refresh", live.candidates().count, 1)
 live.entries[0].isHidden = true
 checkEq("hiding an entry removes just that member",
-        live.candidates().map(\.uuid), ["u-claude"])
+        live.candidates().map(\.uuid), [])
 live.entries[0].isHidden = false
 // Hidden survives a refresh too (prior?.isHidden is carried), so a user who hid
 // a model does not get it back as a describer on the next refresh.
@@ -290,20 +249,11 @@ live.replaceEntries(for: instanceId, models: [
     LLMModel(id: "claude-opus-5", displayName: "C", provider: "Anthropic"),
 ])
 check("isHidden survives the refresh", live.entry(for: "u-flash")?.isHidden == true)
-checkEq("…so the hidden member stays out", live.candidates().map(\.uuid), ["u-claude"])
+checkEq("…so the hidden member stays out", live.candidates().map(\.uuid), [])
 
-// Load-balance rotation reads the same live list.
-let lb = makeStore(flashSeesImages: true)
-lb.groups[0].strategy = .loadBalance
-checkEq("seed 0 keeps author order", lb.candidates(seed: 0).map(\.uuid), ["u-flash", "u-claude"])
-checkEq("seed 1 rotates", lb.candidates(seed: 1).map(\.uuid), ["u-claude", "u-flash"])
-lb.entries[0].overrides.modalityOverride = .textOnly
-checkEq("a member that drops out changes the rotation base, not just the order",
-        lb.candidates(seed: 1).map(\.uuid), ["u-claude"])
-// No group pointer → nothing, regardless of what the catalog says.
 let unbound = makeStore(flashSeesImages: true)
-unbound.visionGroupId = nil
-checkEq("no vision group pointer → no candidates", unbound.candidates().count, 0)
+unbound.visionEntryId = nil
+checkEq("no vision model pointer → no candidates", unbound.candidates().count, 0)
 check("…and not configured", unbound.isConfigured, false)
 
 print("\n[6] Source-grep drift guard")
@@ -314,16 +264,16 @@ func source(_ rel: String) -> String {
           root.pathComponents.count > 1 { root.deleteLastPathComponent() }
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
-let resolver = source("src/ios/Providers/VisionGroupResolver.swift")
-let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
+let resolver = source("src/ios/Providers/VisionModelResolver.swift")
+let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("src/ios/Providers/" + $0) }.joined(separator: "\n")
 let entrySrc = source("src/ios/Providers/ModelEntry.swift")
-check("VisionGroupResolver read", !resolver.isEmpty)
+check("VisionModelResolver read", !resolver.isEmpty)
 check("ProviderConfigStore read", !storeSrc.isEmpty)
 check("ModelEntry read", !entrySrc.isEmpty)
 
 // 1 — candidates() resolves live, per call.
 check("candidates() looks each member up in the store on every call",
-      resolver.contains("guard let entry = store.entry(for: entryId),"))
+      resolver.contains("let entry = store.entry(for: id),"))
 check("…and reads the EFFECTIVE model's modalities, not baseModel's",
       resolver.contains("entry.model.capabilities.supportedModalities.contains(.imageInput)"))
 check("…never entry.baseModel.capabilities",
@@ -333,7 +283,7 @@ check("the store is read fresh inside candidates(), not captured",
 check("there is no memoized candidate array",
       resolver.contains("cachedCandidates") || resolver.contains("private static var candidatesCache"), false)
 check("isConfigured is derived from candidates() every read",
-      resolver.contains("let configured = !candidates().isEmpty"))
+      resolver.contains("let configured = selectedEntry != nil"))
 // The one thing that IS cached is the cross-actor mirror of isConfigured, and it
 // is refreshed from the live value — worst case one turn stale, and only for
 // placeholder wording.
@@ -345,7 +295,7 @@ check("…and it is refreshable from a MainActor context",
 // (The doc comment above candidates() explains at length why it must NOT, so
 // grep the function BODY rather than the file.)
 check("candidates()' body still does not probe the Keychain", {
-    guard let r = resolver.range(of: "static func candidates(seed: Int = 0) -> [ModelEntry] {") else { return true }
+    guard let r = resolver.range(of: "private static var selectedEntry: ModelEntry? {") else { return true }
     let body = String(resolver[r.upperBound...]).prefix(900)
     return body.contains("hasAnyCredential")
 }(), false)

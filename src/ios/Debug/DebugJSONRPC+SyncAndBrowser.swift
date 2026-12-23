@@ -50,11 +50,11 @@ extension DebugJSONRPC {
         let enabled = await MainActor.run { ProviderV3Bootstrap.isEnabled }
         let migrated = UserDefaults.standard.bool(forKey: "cloudSync.providerV3.migrationCompleted")
         let db = await MainActor.run { ProviderConfigStore.shared.db }
-        let counts: (instances: Int, entries: Int, groups: Int)
+        let counts: (instances: Int, entries: Int)
         if let db {
             counts = await db.counts()
         } else {
-            counts = (0, 0, 0)
+            counts = (0, 0)
         }
         return [
             "enabled": enabled,
@@ -63,7 +63,6 @@ extension DebugJSONRPC {
             "counts": [
                 "instances": counts.instances,
                 "entries": counts.entries,
-                "groups": counts.groups,
             ],
         ] as [String: Any]
     }

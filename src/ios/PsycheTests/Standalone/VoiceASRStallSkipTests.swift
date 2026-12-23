@@ -1,22 +1,12 @@
-// [T-voice-asr-stall-skip] Voice input: when an ASR attempt has no result after
-// 5 s, the mic button becomes "retry with the next voice model" and a tap
-// abandons the hung attempt and continues on the next model (System ASR as
-// the last resort).
-//
-// Why: the fail-over chain only advanced when an attempt THREW. A half-dead
-// connection or an inference server that accepted the upload and went quiet
-// never throws, so a long utterance could leave the user waiting with no way
-// out except cancelling (and losing) the transcription.
+// [T-voice-asr-stall-skip] After a 5 s cloud ASR stall, the user may
+// transcribe the same audio with system speech instead of discarding it.
 //
 //   A. SkippableASRAttempts, compiled out of VoiceInputPanel.swift and run with
 //      a 0.2 s threshold: fast attempts never stall; a slow one stalls, and a
 //      skip releases the caller at once EVEN IF the operation ignores
 //      cancellation; canSkip=false never stalls; errors pass through; caller
 //      cancellation returns promptly; concurrent stalls skip together.
-//   B. Source wiring: the fail-over loop runs each candidate through the
-//      helper with the right next hop, falls back to System only after a user
-//      skip, the threshold is 5 s, and the button shows the composed icon,
-//      skipping BEFORE it pauses a running capture.
+//   B. Verify the direct model, the optional system switch and the cancel button.
 //
 // Standalone: `swift VoiceASRStallSkipTests.swift` (needs swiftc).
 
@@ -133,7 +123,7 @@ if let helper {
         out.append("both=\(both) j1=\(await j1.value) j2=\(await j2.value) flips=\(flips)")
 
         // 8. A stalled attempt that completes on its own clears the stall
-        //    (the Switch Model pill goes away and delete comes back).
+        //    (the Use System Speech pill goes away and delete comes back).
         flips = []
         let late = try? await a.run(label: "late", nextEntryId: "B", canSkip: true) { await stubbornSleep(0.45); return "done" }
         out.append("selfDone=\(late ?? "nil") stalledAfter=\(a.hasStalled) flips=\(flips)")
@@ -166,7 +156,7 @@ if let helper {
         p.waitUntilExit()
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
-    let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5", main.path, "-o", bin.path])
+    let (cc, ccOut) = run("/usr/bin/env", ["swiftc", "-swift-version", "5", main.path, "-o", bin.path])
     check("helper compiles standalone", cc == 0)
     if cc != 0 { print(ccOut) }
     let (rc, out) = run(bin.path, [])
@@ -198,40 +188,25 @@ if let helper {
 
 print("B. Wiring")
 check("stall threshold is 5 s", panel.contains("static let asrStallThreshold: TimeInterval = 5"))
-let failover = between(panel, "private func transcribeWithFailover(", "func skipStalledTranscription()") ?? ""
-check("fail-over loop located", !failover.isEmpty)
-check("each candidate runs through the skippable helper with its next hop",
-      failover.contains("try await asrAttempts.run(label: entry.model.displayName,")
-      && failover.contains("nextEntryId: nextEntryId,")
-      && failover.contains("canSkip: nextEntryId != nil"))
-check("the last candidate's next hop is System unless System is already in the chain",
-      failover.contains(": (chainHasSystem ? nil : VoiceProviderResolver.systemEntryId)"))
-check("a user skip moves on to the next candidate instead of failing the utterance",
-      failover.contains("} catch is SkippableASRAttempts.Skipped {") && failover.contains("userSkipped = true"))
-if let skipCatch = failover.range(of: "} catch is SkippableASRAttempts.Skipped {"),
-   let cancelCatch = failover.range(of: "} catch is CancellationError {") {
-    check("cancellation is still re-thrown before the skip branch", cancelCatch.lowerBound < skipCatch.lowerBound)
-} else {
-    check("cancellation is still re-thrown before the skip branch", false)
-}
-check("System fallback only after a user skip and only when System is not in the chain",
-      failover.contains("if userSkipped, !chainHasSystem {")
-      && failover.contains("return try await SystemVoiceProvider.shared.transcribe(request).text"))
+let transcribe = between(panel, "private func transcribe(audioData:", "func skipStalledTranscription()") ?? ""
+check("cloud transcription passes the selected model and offers system recognition",
+      transcribe.contains("model: entry.model.id")
+      && transcribe.contains("try await asrAttempts.run(label: entry.model.displayName,")
+      && transcribe.contains("nextEntryId: VoiceProviderResolver.systemEntryId,")
+      && transcribe.contains("canSkip: true"))
+check("only a manual skip switches a cloud attempt to system recognition",
+      transcribe.components(separatedBy: "catch").count == 2
+      && transcribe.contains("} catch is SkippableASRAttempts.Skipped {")
+      && transcribe.contains("try Task.checkCancellation()")
+      && transcribe.contains("return try await SystemVoiceProvider.shared.transcribe(request).text"))
 let skipFn = between(panel, "func skipStalledTranscription() {", "func cancelTranscription()") ?? ""
-check("skip re-points the NEXT segments synchronously",
-      skipFn.contains("asrAttempts.skipStalled()") && skipFn.contains("stickyInputEntryId = entry.id")
-      && skipFn.contains("systemASRPinned = true"))
-check("a pinned System fallback routes later segments to System",
-      panel.contains("let candidates = systemASRPinned ? [] : orderedInputCandidates()"))
-check("re-resolving candidates clears the System pin",
-      (between(panel, "private func resolveInputCandidates(reseed: Bool) {", "inputCandidates = ") ?? "")
-        .contains("systemASRPinned = false"))
+check("skip also redirects later segments for this recording",
+      skipFn.contains("asrAttempts.skipStalled()") && skipFn.contains("selectedInputEntry = nil")
+      && skipFn.contains("inputProvider = SystemVoiceProvider.shared"))
+check("next session resolves the saved input model",
+      panel.contains("selectedInputEntry = VoiceProviderResolver.resolvedInputEntry()"))
 
-// UI (revised): the mic button stays "cancel" while transcribing — cancelling
-// is how the user discards a take to re-record it — and the next-model retry is
-// a separate "Switch Model" pill to the RIGHT of the button, shown once stalled.
-// (First version turned the button itself into a retry icon, which sat on top
-// of the progress ring and took the cancel away.)
+// The mic button still cancels the recording. A separate pill offers system recognition.
 let button = between(inline, "private var micButton: some View {", "// MARK: - [T-ios-context-usage-hint]") ?? ""
 check("mic button located", !button.isEmpty)
 check("mic button cancels while transcribing (no stall override)",
@@ -241,8 +216,8 @@ check("mic button cancels while transcribing (no stall override)",
 check("no composed retry icon on the button any more",
       !inline.contains("retryNextModelIcon") && !inline.contains("showSkipIcon"))
 let pill = between(inline, "private var switchModelButton: some View {", "private var micButton: some View {") ?? ""
-check("Switch Model pill: next-track glyph + short label, and it only skips",
-      pill.contains("PsycheIconView(systemName: \"forward.end.fill\"") && pill.contains("Text(\"Switch Model\"")
+check("Use System Speech pill: next-track glyph + short label, and it only skips",
+      pill.contains("PsycheIconView(systemName: \"forward.end.fill\"") && pill.contains("Text(\"Use System Speech\"")
       && pill.contains("viewModel.skipStalledTranscription()") && !pill.contains("handleMainButtonTap"))
 check("pill shows only when stalled, to the right of the button (overlay, button stays centered)",
       inline.contains("if viewModel.isASRStalled {\n                    switchModelButton")
@@ -254,7 +229,7 @@ check("the delete control yields the right-hand side while the pill shows",
 check("status line no longer tells the user to tap the button to retry",
       !inline.contains("\"Tap to retry with the next voice model\"")
       && !inline.contains("\"Tap to pause and retry with the next voice model\""))
-// Delete ↔ Switch Model: mutually exclusive on the right-hand side, and delete
+// Delete ↔ Use System Speech: mutually exclusive on the right-hand side, and delete
 // comes back once the stall ends (skip / self-completion / cancel — the flag
 // transitions themselves are exercised by the compiled scenarios above).
 func rightSide(hasText: Bool, stalled: Bool) -> (pill: Bool, delete: Bool) {
@@ -281,8 +256,8 @@ check("source: skip clears the stall (restores delete)",
       (between(panel, "func skipStalled() -> [String?] {", "\n    }") ?? "").contains("stalled.removeAll()"))
 
 let catalog = source("Localizable.xcstrings")
-check("\"Switch Model\" is localized (zh-Hans / zh-Hant)",
-      catalog.contains("\"Switch Model\" : {") && catalog.contains("\"切换模型\"") && catalog.contains("\"切換模型\""))
+check("system speech switch is localized (zh-Hans / zh-Hant)",
+      catalog.contains("\"Use System Speech\" : {") && catalog.contains("\"用系统识别\"") && catalog.contains("\"用系統辨識\""))
 
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

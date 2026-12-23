@@ -11,9 +11,9 @@ import XCTest
 /// are gone rather than lingering as vestigial values.
 final class SubAgentDefinitionTests: XCTestCase {
 
-    private func custom(_ name: String, order: Int = 1, group: String? = nil) -> SubAgentDefinition {
+    private func custom(_ name: String, order: Int = 1, model: String? = nil) -> SubAgentDefinition {
         SubAgentDefinition(name: name, description: "desc for \(name)",
-                           modelGroupId: group, sortOrder: order)
+                           modelEntryId: model, sortOrder: order)
     }
 
     // MARK: - ensureBuiltIn / self-heal
@@ -111,7 +111,7 @@ final class SubAgentDefinitionTests: XCTestCase {
 
     func testDefinitionRoundTripsThroughJSON() throws {
         let original = SubAgentDefinition(name: "Reviewer", description: "Reviews code",
-                                          instructions: "Be terse.", modelGroupId: "grp-1",
+                                          instructions: "Be terse.", modelEntryId: "provider/chat",
                                           sortOrder: 3)
         let data = try JSONEncoder().encode(original)
         let back = try JSONDecoder().decode(SubAgentDefinition.self, from: data)
@@ -147,7 +147,7 @@ final class SubAgentDefinitionTests: XCTestCase {
     func testRosterFileRoundTripPreservesCustomAgents() throws {
         let roster = SubAgentRoster.normalize([
             SubAgentDefinition(id: "a1", name: "coding-agent", description: "Writes code",
-                               instructions: "Be terse.", modelGroupId: "grp-1"),
+                               instructions: "Be terse.", modelEntryId: "provider/chat"),
             SubAgentDefinition(id: "a2", name: "reviewer", description: "Reviews diffs"),
         ])
 
@@ -159,8 +159,8 @@ final class SubAgentDefinitionTests: XCTestCase {
         XCTAssertTrue(back.contains { $0.id == "a1" }, "a custom agent must not be lost on reload")
         XCTAssertTrue(back.contains { $0.id == "a2" })
         XCTAssertEqual(back.first?.id, SubAgentDefinition.builtInId, "built-in stays first")
-        XCTAssertEqual(back.first(where: { $0.id == "a1" })?.modelGroupId, "grp-1",
-                       "the group foreign key survives — it is the only provider reference left")
+        XCTAssertEqual(back.first(where: { $0.id == "a1" })?.modelEntryId, "provider/chat",
+                       "the model entry ID survives — it is the only provider reference left")
     }
 
     // MARK: - Model origin
@@ -180,8 +180,8 @@ final class SubAgentDefinitionTests: XCTestCase {
     /// (The resolver itself needs a live view model; what is pinned here is the
     /// input that decides which branch it takes.)
     func testPinnedIsDecidedByTheDefinitionAlone() {
-        XCTAssertNil(custom("Plain").modelGroupId, "no pin = inherit the parent's binding")
-        XCTAssertEqual(custom("Fast", group: "grp-1").modelGroupId, "grp-1")
+        XCTAssertNil(custom("Plain").modelEntryId, "no pin = inherit the parent's binding")
+        XCTAssertEqual(custom("Fast", model: "provider/chat").modelEntryId, "provider/chat")
     }
 
     /// Identity carries the origin; the legacy tier fields are read-only

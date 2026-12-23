@@ -8,8 +8,7 @@ enum SettingsDeepLinkTarget: Equatable {
     case home
     case providers
     case providerDetail(instanceId: String)
-    case modelGroups
-    case modelGroupDetail(groupId: String)
+    case models
     case usage
     case skills
     /// [T-ios-assistant-header-open-soul] Soul settings (SOUL.md identity:

@@ -249,8 +249,6 @@ extension ContentView {
         .accessibilityLabel(Text("Settings"))
     }
 
-    /// Default (untinted) circular glass button in the top-right. Tap creates
-    /// a new Bot directly; long-press offers New Bot / New Group Chat.
     private var homeNewBotButton: some View {
         Menu {
             Button {
@@ -270,11 +268,9 @@ extension ContentView {
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
                 .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
-        } primaryAction: {
-            presentNewBot()
         }
         .buttonStyle(PsychePressableButtonStyle())
-        .accessibilityLabel(Text("New Bot"))
+        .accessibilityLabel(Text("Create"))
     }
 
     private func presentNewBot() {
@@ -474,7 +470,7 @@ private struct HomeBotListScrollBody: View {
             .padding(.bottom, bottomInset)
         }
         .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .overlay {
             if didInitialLoad, isSearching, !hasAnySearchMatches(snapshot: snapshot) {
                 Text("No matching bots or rooms")

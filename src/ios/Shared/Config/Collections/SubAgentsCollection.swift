@@ -39,15 +39,12 @@ struct SubAgentsCollection: ConfigCollection {
     ///   "name": "Translator",                    // required, ≤40, unique
     ///   "description": "Translate zh/en docs.",  // required, ≤200
     ///   "instructions": "Always keep tone.",     // optional, ≤4000
-    ///   "model_group": "<groupId or group name>",// optional; omit = Auto
-    ///   "thinking": "high",                       // optional; omit = follow the group
+    ///   "model": "<entryId or unique model name>",// optional; omit = Auto
+    ///   "thinking": "high",                       // optional; omit = inherit the model setting
     ///   "position": 1                            // optional insert index
     /// }
     let addPayloadSchema: ConfigValueSchema = .json
 
-    /// [T-subagent-own-store] The roster lives in SubAgentStore now; only
-    /// `resolveGroupId` still reaches into ProviderConfigStore, and it does so
-    /// explicitly, because model groups really are provider configuration.
     private var store: SubAgentStore { .shared }
 
     /// [T-sub-agents-cli] The path segment used for the built-in.
@@ -85,7 +82,7 @@ struct SubAgentsCollection: ConfigCollection {
             nameField(id, seg: seg, isBuiltIn: def.isBuiltIn),
             descriptionField(id, seg: seg, isBuiltIn: def.isBuiltIn),
             instructionsField(id, seg: seg),
-            modelGroupField(id, seg: seg),
+            modelField(id, seg: seg),
             thinkingField(id, seg: seg),
             builtInField(id, seg: seg),
         ]
@@ -123,9 +120,9 @@ struct SubAgentsCollection: ConfigCollection {
                 throw ConfigError.invalidValue("`instructions` must be at most \(SubAgentLimits.instructionsMaxLength) characters")
             }
         }
-        var groupId: String? = nil
-        if case .string(let g)? = dict["model_group"], !g.isEmpty {
-            groupId = try Self.resolveGroupId(g)
+        var entryId: String? = nil
+        if case .string(let g)? = dict["model"], !g.isEmpty {
+            entryId = try Self.resolveEntryId(g)
         }
         // Checked before writing so the CLI reports the limit instead of the
         // store silently declining the append.
@@ -146,7 +143,7 @@ struct SubAgentsCollection: ConfigCollection {
         }
 
         let def = SubAgentDefinition(name: name, description: desc, instructions: instructions,
-                                     modelGroupId: groupId, thinkingLevelOverride: thinking,
+                                     modelEntryId: entryId, thinkingLevelOverride: thinking,
                                      isBuiltIn: false)
         store.upsertSubAgent(def)
 
@@ -229,8 +226,8 @@ struct SubAgentsCollection: ConfigCollection {
         guard case .object(let d) = payload.value else { return [] }
         let name: String = { if case .string(let s)? = d["name"] { return s }; return "?" }()
         var lines = [ReadableLine("Create sub agent “%@”", [.text(name)])]
-        if case .string(let g)? = d["model_group"], !g.isEmpty {
-            lines.append(ReadableLine("Model group: %@", [Self.groupPhrase(.string(g))]))
+        if case .string(let g)? = d["model"], !g.isEmpty {
+            lines.append(ReadableLine("Model: %@", [Self.modelPhrase(.string(g))]))
         }
         return lines
     }
@@ -240,13 +237,12 @@ struct SubAgentsCollection: ConfigCollection {
         return [ReadableLine("Delete sub agent “%@”", [.text(def.name)])]
     }
 
-    /// `model_group` is read back as a group NAME and written as a name or an
-    /// id; "" = Auto.
-    static func groupPhrase(_ v: ConfigValue) -> ReadableArg {
+    /// The model is stored by entry ID. An empty value means Auto.
+    static func modelPhrase(_ v: ConfigValue) -> ReadableArg {
         guard case .string(let raw) = v else { return ConfigReadableRenderer.genericPhrase(v) }
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return .key("Auto") }
-        if let g = ProviderConfigStore.shared.group(for: s) { return .text(g.name) }
+        if let entry = ProviderConfigStore.shared.entry(for: s) { return .text(entry.model.displayName) }
         return .text(s)
     }
 
@@ -254,23 +250,16 @@ struct SubAgentsCollection: ConfigCollection {
 
     // MARK: - Helpers
 
-    /// Accept a group id or a group name, so a caller can write what they see
-    /// in `psyche-config get groups` without copying a UUID.
-    private static func resolveGroupId(_ raw: String) throws -> String {
-        // Model groups are provider configuration — this one genuinely reads
-        // ProviderConfigStore, unlike the roster accesses around it.
+    /// Accept an entry ID or a model name that identifies one entry.
+    private static func resolveEntryId(_ raw: String) throws -> String {
         let store = ProviderConfigStore.shared
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if store.group(for: trimmed) != nil { return trimmed }
-        let matches = store.config.modelGroups.filter {
-            $0.name.compare(trimmed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        if let entry = store.entry(for: trimmed) { return entry.id }
+        let matches = store.modelEntries.filter { $0.model.id == trimmed || $0.model.displayName == trimmed }
+        guard matches.count == 1 else {
+            throw ConfigError.invalidValue("Choose a unique model entry ID for '\(trimmed)'.")
         }
-        if matches.count == 1 { return matches[0].id }
-        if matches.count > 1 {
-            throw ConfigError.invalidValue("More than one model group is called '\(trimmed)' — use its id instead.")
-        }
-        let known = store.config.modelGroups.map(\.name).joined(separator: ", ")
-        throw ConfigError.invalidValue("Unknown model group '\(trimmed)'. Available: \(known.isEmpty ? "(none configured)" : known)")
+        return matches[0].id
     }
 
     private func mutate(_ id: String, _ apply: (inout SubAgentDefinition) throws -> Void) throws {
@@ -386,27 +375,24 @@ struct SubAgentsCollection: ConfigCollection {
 
     /// Also writable for the built-in — "which model runs my sub agents" is a
     /// user decision, not part of the definition's identity.
-    private func modelGroupField(_ id: String, seg: String) -> ConfigField {
+    private func modelField(_ id: String, seg: String) -> ConfigField {
         ClosureField(
-            path: "subagents.\(seg).model_group",
-            displayName: "Model group",
-            description: "Model Group this sub agent runs on, by id or name. Empty string = Auto: the assistant chooses per task between this conversation's model, the default group and the light group.",
+            path: "subagents.\(seg).model",
+            displayName: "Model",
+            description: "Model entry ID. Leave empty for Auto.",
             valueSchema: .string(),
             risk: .sensitive, revertable: true,
-            readable: ConfigReadable(.custom(Self.groupPhrase)),
+            readable: ConfigReadable(.custom(Self.modelPhrase)),
             reader: { [self] in
                 guard let def = store.subAgent(id: id) else { return .null }
-                guard let gid = def.modelGroupId else { return .string("") }
-                // Report the name when it resolves, so `get` output is readable;
-                // a dangling id is reported verbatim rather than hidden.
-                if let g = ProviderConfigStore.shared.group(for: gid) { return .string(g.name) }
+                guard let gid = def.modelEntryId else { return .string("") }
                 return .string(gid)
             },
             writer: { [self] v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
                 let raw = s.trimmingCharacters(in: .whitespacesAndNewlines)
-                let gid = raw.isEmpty ? nil : try Self.resolveGroupId(raw)
-                try mutate(id) { $0.modelGroupId = gid }
+                let gid = raw.isEmpty ? nil : try Self.resolveEntryId(raw)
+                try mutate(id) { $0.modelEntryId = gid }
             }
         )
     }
@@ -415,12 +401,12 @@ struct SubAgentsCollection: ConfigCollection {
     ///
     /// Reported and written as the ThinkingLevel raw value ("high"), with the
     /// empty string meaning "not set" — the same "" = inherit convention
-    /// `model_group` uses for Auto, rather than a second spelling for absent.
+    /// `model` uses for Auto, rather than a second spelling for absent.
     private func thinkingField(_ id: String, seg: String) -> ConfigField {
         ClosureField(
             path: "subagents.\(seg).thinking",
             displayName: "Reasoning override",
-            description: "Reasoning level every run of this sub agent uses, overriding its Model Group's default: \(ThinkingLevel.allCases.filter { $0 != .off }.map(\.rawValue).joined(separator: ", ")). Empty string = not set: follow the Model Group, or the delegating conversation when the model is Auto. Models that cannot reason this hard are clamped to their own ceiling.",
+            description: "Reasoning level for this sub agent.",
             valueSchema: .string(),
             risk: .sensitive, revertable: true,
             readable: ConfigReadable(.enumLabels(Self.thinkingLabels)),

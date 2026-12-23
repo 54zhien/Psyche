@@ -259,49 +259,8 @@ extension AIChatViewModel {
 
     // MARK: - Dynamic Max Tokens
 
-    /// Effective context window for the given model, respecting the bound
-    /// group's context-limit override. The slider's "Unlimited" stop stores
-    /// `Int.max` as a sentinel meaning "no override — use whatever the model
-    /// declares natively". This keeps the slider visible (toggle stays ON,
-    /// slider at the rightmost stop) without leaking Int.max as a real ceiling.
-    ///
-    /// The group limit is read LIVE from the store on every call — it used to
-    /// be mirrored into an in-memory `activeContextLimitTokens` that was only
-    /// refreshed on model/group re-bind, so editing the group's limit (or the
-    /// model's context window) with a session open kept judging capacity by
-    /// the stale mirror until the user re-picked the model. One live lookup
-    /// (binding + group) per capacity check is cheap and always current.
     func effectiveContextWindow(for model: LLMModel) -> Int {
-        resolvedContextWindow(for: model).window
-    }
-
-    /// The window plus whether it came from a user-chosen group cap, which
-    /// `ContextPolicy` needs in order to pick proportional thresholds
-    /// ([T-ctx-user-cap]).
-    ///
-    /// The cap is applied as `min(modelWindow, groupLimit)`, matching Android's
-    /// `effectiveContextWindowTokens()`. A cap set ABOVE the model's native
-    /// window is not a licence to overflow the model — it just means "no
-    /// practical limit", so it must not raise the ceiling. `isUserCap` is
-    /// therefore true only when the cap actually binds.
-    func resolvedContextWindow(for model: LLMModel) -> (window: Int, isUserCap: Bool) {
-        let native = model.contextWindowTokens
-        guard let override = activeGroupContextLimit(), override > 0, override < Int.max else {
-            return (native, false)
-        }
-        guard native > 0 else { return (override, true) }
-        return override < native ? (override, true) : (native, false)
-    }
-
-    /// The bound group's context-limit override for the current session, or nil
-    /// when the session is bound to a direct entry / has no binding / the group
-    /// has no limit configured.
-    private func activeGroupContextLimit() -> Int? {
-        guard let sid = sessionId,
-              let binding = ProviderConfigStore.shared.binding(for: sid),
-              case .group(let gid, _) = binding.primarySource,
-              let group = ProviderConfigStore.shared.group(for: gid) else { return nil }
-        return group.contextLimitTokens
+        model.contextWindowTokens
     }
 
     /// Hard ceiling on max_tokens we ever send to a provider, regardless of

@@ -54,7 +54,7 @@ final class SubAgentsCollectionTests: XCTestCase {
             XCTAssertEqual(f.path.split(separator: ".", maxSplits: 2).count, 3)
         }
         let leaves = Set(fields.map { $0.path.replacingOccurrences(of: prefix, with: "") })
-        XCTAssertEqual(leaves, ["name", "description", "instructions", "model_group", "built_in"])
+        XCTAssertEqual(leaves, ["name", "description", "instructions", "model", "built_in"])
     }
 
     /// `childIds()` reports the alias, not the raw id — otherwise `list`
@@ -123,7 +123,7 @@ final class SubAgentsCollectionTests: XCTestCase {
     /// instructions for every unnamed delegation.
     func testBuiltInInstructionsAndModelAreWritable() {
         let fields = collection.fields(for: SubAgentsCollection.builtInAlias)
-        for leaf in ["instructions", "model_group"] {
+        for leaf in ["instructions", "model"] {
             guard let f = fields.first(where: { $0.path.hasSuffix(".\(leaf)") }) else {
                 return XCTFail("missing \(leaf)")
             }
@@ -189,11 +189,11 @@ final class SubAgentsCollectionTests: XCTestCase {
 
     /// An unknown group must fail loudly rather than storing a dangling id that
     /// would silently fall back to the parent's model at run time.
-    func testAddRejectsAnUnknownModelGroup() {
+    func testAddRejectsAnUnknownModel() {
         XCTAssertThrowsError(try collection.add(.object([
             "name": .string("Fine"),
             "description": .string("d"),
-            "model_group": .string("definitely-not-a-group-\(UUID().uuidString)"),
+            "model": .string("definitely-not-a-model-\(UUID().uuidString)"),
         ]))) { err in
             guard case ConfigError.invalidValue(let msg) = err else {
                 return XCTFail("expected invalidValue, got \(err)")

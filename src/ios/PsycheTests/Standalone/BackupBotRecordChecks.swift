@@ -42,8 +42,7 @@ enum BackupBotRecordChecks {
             isMain: false,
             isPrivate: true,
             pinnedAt: pinned,
-            executionTarget: .remoteHost(hostId: "win-1", agentKind: "claude-code"),
-            modelGroupId: "grp-1",
+            avatarShape: .robot,
             modelIdOverride: "model-x",
             thinkingLevelOverrideRaw: "high",
             toolPolicy: BotToolPolicy(
@@ -73,7 +72,7 @@ enum BackupBotRecordChecks {
             let sparseRec = try decoder.decode(BackupBotRecord.self, from: sparse)
             expect(sparseRec.id == "bot-sparse", "sparse id decodes")
             expect(sparseRec.name == "Bot", "missing name defaults")
-            expect(sparseRec.executionTarget == .localIOS, "missing executionTarget defaults to localIOS")
+            expect(sparseRec.avatarShape == .circle, "legacy Bot avatars remain circular")
             expect(sparseRec.toolPolicy == .default, "missing toolPolicy defaults")
             expect(!sparseRec.makeProfile().isMain, "sparse non-main id is not main")
 

@@ -17,7 +17,6 @@ enum BotRoutineLimits {
     static let maxIntervalMinutes = 1440
     static let defaultDurationMinutes = 15
     static let maxRunLimitMinutes = 180
-    static let maxRoomGoalLimitMinutes = 720
     /// Newest occurrence that came due runs late when no more than 12 hours late.
     static let catchUpGraceSeconds: TimeInterval = 12 * 60 * 60
     /// A firing within this many seconds of its scheduled time counts as on time.
@@ -31,7 +30,7 @@ enum BotRoutineLimits {
     static let busyRecheckSeconds: TimeInterval = 30
     static let busyWindowSeconds: TimeInterval = 60 * 60
     static let maxBusyRetries = 120
-    /// Default run limit: 3 hours for a Bot routine, 12 hours for a room goal.
+    /// Default run limit for a Bot routine.
     static let stallTimeoutSeconds: TimeInterval = 180 * 60
     static let checkBackoffBaseSeconds: TimeInterval = 15 * 60
     static let checkBackoffMaxSeconds: TimeInterval = 4 * 60 * 60
@@ -49,10 +48,16 @@ enum BotRoutineLimits {
 enum BotRoutineTargetKind: String, Codable, Sendable, CaseIterable {
     /// Fire a turn to a Bot.
     case bot
-    /// Start a goal inside a room (the room's bots work on the prompt together).
-    case roomGoal = "room-goal"
     /// Post a message into a room (optionally mentioning bots).
     case roomMessage = "room-message"
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if raw == "room-goal" { self = .roomMessage; return }
+        guard let target = Self(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown routine target"))
+        }
+        self = target
+    }
 
     static func parse(_ raw: String) -> BotRoutineTargetKind? {
         let cleaned = raw
@@ -62,8 +67,6 @@ enum BotRoutineTargetKind: String, Codable, Sendable, CaseIterable {
         switch cleaned {
         case "bot", "chat", "turn":
             return .bot
-        case "room-goal", "roomgoal", "goal":
-            return .roomGoal
         case "room-message", "roommessage", "post", "message":
             return .roomMessage
         default:
@@ -76,9 +79,9 @@ struct BotRoutineTarget: Codable, Equatable, Hashable, Sendable {
     var kind: BotRoutineTargetKind
     /// Bot id for `.bot` targets.
     var botId: String?
-    /// Room id for `.roomGoal` and `.roomMessage` targets.
+    /// Destination for room messages.
     var roomId: String?
-    /// Bot ids mentioned when posting a room message or starting a room goal.
+    /// Bot ids mentioned when posting a room message.
     var mentions: [String]
 
     init(kind: BotRoutineTargetKind, botId: String? = nil, roomId: String? = nil, mentions: [String] = []) {
@@ -1441,9 +1444,6 @@ struct BotRoutine: Codable, Equatable, Identifiable, Sendable {
     var effectiveTimeoutSeconds: TimeInterval {
         if let timeoutMinutes = timeoutMinutes, timeoutMinutes > 0 {
             return TimeInterval(timeoutMinutes) * 60
-        }
-        if target.kind == .roomGoal {
-            return TimeInterval(BotRoutineLimits.maxRoomGoalLimitMinutes) * 60
         }
         return BotRoutineLimits.stallTimeoutSeconds
     }

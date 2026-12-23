@@ -2,7 +2,7 @@
 //  BotHandoffCoordinator.swift
 //  Psyche - Live Bot-to-Bot Call & Return Coordinator (Agent/Bots)
 //
-//  Drives recipient Bots via `BotRuntimeRegistry.shared`, persists lifecycle
+//  Drives recipient Bots via `LocalSwiftBotRuntime.shared`, persists lifecycle
 //  state into `ChatStore` (`bot_handoffs`), and automatically resumes the
 //  requesting Bot when awaited teammates settle or ask a question.
 //
@@ -375,9 +375,7 @@ final class BotHandoffCoordinator: ObservableObject {
     }
 
     private func isAssigneeRuntimeRunning(_ record: BotHandoffRecord) async -> Bool {
-        let bot = await resolveBot(record.assigneeBotId)
-        let runtime = BotRuntimeRegistry.shared.runtime(for: bot?.executionTarget ?? .localIOS)
-            ?? LocalSwiftBotRuntime.shared
+        let runtime = LocalSwiftBotRuntime.shared
         return runtime.isRunning(sessionId: record.assigneeThreadId)
     }
 
@@ -545,8 +543,7 @@ final class BotHandoffCoordinator: ObservableObject {
         if let activeId = activeHandoffIdBySession[req.requesterThreadId],
            let existingParent = await ChatStore.shared.getHandoff(activeId),
            !existingParent.status.isTerminal {
-            let requesterRuntime = BotRuntimeRegistry.shared.runtime(for: req.requesterBot.executionTarget)
-                ?? LocalSwiftBotRuntime.shared
+            let requesterRuntime = LocalSwiftBotRuntime.shared
             if existingParent.status == .waiting,
                requesterRuntime.isRunning(sessionId: req.requesterThreadId) {
                 var reopened = existingParent
@@ -618,8 +615,7 @@ final class BotHandoffCoordinator: ObservableObject {
                 guard let mainSession = await BotStore.shared.openOrCreateActiveSession(for: targetProfile.id) else {
                     return .error("Could not open conversation for @\(targetProfile.name).")
                 }
-                let runtime = BotRuntimeRegistry.shared.runtime(for: targetProfile.executionTarget)
-                    ?? LocalSwiftBotRuntime.shared
+                let runtime = LocalSwiftBotRuntime.shared
                 if runtime.isRunning(sessionId: mainSession.id) {
                     candidateThreadId = UUID().uuidString
                     destinationKind = .workThread
@@ -775,8 +771,7 @@ final class BotHandoffCoordinator: ObservableObject {
             assigneeName: targetBot.name
         )
 
-        let runtime = BotRuntimeRegistry.shared.runtime(for: targetBot.executionTarget)
-            ?? LocalSwiftBotRuntime.shared
+        let runtime = LocalSwiftBotRuntime.shared
         let turnStream = runtime.sendTurn(BotTurnRequest(
             botId: targetBot.id,
             sessionId: current.assigneeThreadId,
@@ -912,7 +907,7 @@ final class BotHandoffCoordinator: ObservableObject {
             questionPairs.append((child, name))
         }
 
-        guard let parentBot = await resolveBot(parent.assigneeBotId) else {
+        guard await resolveBot(parent.assigneeBotId) != nil else {
             return
         }
 
@@ -934,8 +929,7 @@ final class BotHandoffCoordinator: ObservableObject {
             }
         }
 
-        let runtime = BotRuntimeRegistry.shared.runtime(for: parentBot.executionTarget)
-            ?? LocalSwiftBotRuntime.shared
+        let runtime = LocalSwiftBotRuntime.shared
         let stream = runtime.sendTurn(BotTurnRequest(
             botId: parent.assigneeBotId,
             sessionId: parent.assigneeThreadId,
@@ -1068,9 +1062,7 @@ final class BotHandoffCoordinator: ObservableObject {
         runningTasks[id]?.cancel()
         runningTasks.removeValue(forKey: id)
 
-        let bot = await resolveBot(record.assigneeBotId)
-        let runtime = BotRuntimeRegistry.shared.runtime(for: bot?.executionTarget ?? .localIOS)
-            ?? LocalSwiftBotRuntime.shared
+        let runtime = LocalSwiftBotRuntime.shared
         runtime.cancel(sessionId: record.assigneeThreadId)
 
         let now = Date().timeIntervalSince1970

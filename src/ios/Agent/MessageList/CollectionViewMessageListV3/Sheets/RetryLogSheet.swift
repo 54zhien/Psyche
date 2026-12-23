@@ -107,10 +107,6 @@ struct RetryLogSheet: View {
             }
             Text(String(format: AppLocalized("Model: %@"), e.model))
                 .font(.caption).foregroundStyle(.secondary)
-            if let to = e.switchedTo {
-                Text(String(format: AppLocalized("Switched to: %@"), to))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             if !e.reason.isEmpty {
                 Text(e.reason)
                     .font(.caption)
@@ -126,7 +122,6 @@ struct RetryLogSheet: View {
         switch k {
         case .autoRetry: return "clock.arrow.circlepath"
         case .streamInterrupted: return "bolt.horizontal.circle"
-        case .modelSwitch: return "arrow.triangle.swap"
         case .emptyResponse: return "text.bubble"
         }
     }
@@ -135,7 +130,6 @@ struct RetryLogSheet: View {
         switch k {
         case .autoRetry: return AppLocalized("Automatic retry")
         case .streamInterrupted: return AppLocalized("Reply interrupted")
-        case .modelSwitch: return AppLocalized("Switched model")
         case .emptyResponse: return AppLocalized("Empty reply, asked again")
         }
     }

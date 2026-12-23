@@ -129,7 +129,7 @@ struct HomeBotListRow: View {
     }
 
     private var avatar: some View {
-        BotAvatarView(name: bot.name, size: HomeDockMetrics.botRowHeight)
+        BotAvatarView(bot: bot, size: HomeDockMetrics.botRowHeight)
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
             .overlay(alignment: .bottomTrailing) {
                 if isActive {
@@ -189,7 +189,7 @@ struct HomeRoomListRow: View {
 // MARK: - Context Menus
 
 /// Long-press menu for a Bot. Marker rows are informational (disabled) so
-/// Chief / Private / Pinned / remote target status stays available without
+/// Chief / Private / Pinned status stays available without
 /// adding visual chrome to the flat row.
 struct HomeBotContextMenu: View {
     let bot: BotProfile
@@ -197,10 +197,8 @@ struct HomeBotContextMenu: View {
     var onTogglePin: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
 
-    private var isRemote: Bool { !bot.executionTarget.isLocal }
-
     private var hasMarkers: Bool {
-        bot.isMain || bot.isPrivate || bot.isPinned || isRemote
+        bot.isMain || bot.isPrivate || bot.isPinned
     }
 
     var body: some View {
@@ -212,9 +210,6 @@ struct HomeBotContextMenu: View {
         }
         if bot.isPinned {
             infoItem("Pinned", icon: .pinFilled)
-        }
-        if isRemote {
-            infoItem("Remote Execution", icon: .monitor)
         }
 
         if hasMarkers {

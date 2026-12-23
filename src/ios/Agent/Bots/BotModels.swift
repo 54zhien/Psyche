@@ -2,9 +2,6 @@
 //  BotModels.swift
 //  Psyche - bot domain model (Agent/Bots)
 //
-//  The first-class Bot entity: where a Bot executes its agent loop (Phase 1
-//  local iOS, Phase 3 remote psyche-host), its capability allowlist, and the
-//  persisted profile stored in the SQLite `bots` table.
 //
 //  Foundation-only on purpose: this file must typecheck on its own via
 //  `xcrun swiftc src/ios/Agent/Bots/BotModels.swift`, so it may not reference
@@ -13,48 +10,8 @@
 
 import Foundation
 
-/// Where a Bot executes its agent loop and tool calls.
-/// Phase 1 ships `.localIOS`; `.remoteHost` reserves the wire-compatible slot
-/// for Phase 3 Windows/macOS `psyche-host`.
-enum BotExecutionTarget: Codable, Equatable, Hashable, Sendable {
-    case localIOS
-    case remoteHost(hostId: String, agentKind: String)
-
-    private enum CodingKeys: String, CodingKey {
-        case kind
-        case hostId
-        case agentKind
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let kind = try c.decode(String.self, forKey: .kind)
-        switch kind {
-        case "remoteHost":
-            let hostId = try c.decode(String.self, forKey: .hostId)
-            let agentKind = try c.decode(String.self, forKey: .agentKind)
-            self = .remoteHost(hostId: hostId, agentKind: agentKind)
-        default:
-            self = .localIOS
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case .localIOS:
-            try c.encode("localIOS", forKey: .kind)
-        case .remoteHost(let hostId, let agentKind):
-            try c.encode("remoteHost", forKey: .kind)
-            try c.encode(hostId, forKey: .hostId)
-            try c.encode(agentKind, forKey: .agentKind)
-        }
-    }
-
-    var isLocal: Bool {
-        if case .localIOS = self { return true }
-        return false
-    }
+enum BotAvatarShape: String, CaseIterable, Codable, Sendable {
+    case circle, roundedSquare, hexagon, flower, robot
 }
 
 /// Per-Bot capability allowlist / toggles.
@@ -235,8 +192,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// cannot join group chats in Phase 2.
     var isPrivate: Bool
     var pinnedAt: Date?
-    var executionTarget: BotExecutionTarget
-    var modelGroupId: String?
+    var avatarShape: BotAvatarShape
     var modelIdOverride: String?
     /// Stores `ThinkingLevel.rawValue` ("off", "low", "medium", "high", "xhigh") so
     /// BotModels stays Foundation-only with zero dependency on Providers/LLMTypes.
@@ -259,11 +215,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// Tool names / patterns that are turned off for this Bot; evaluated as deny.
     var toolsOff: [String]
 
-    // MARK: Pause and conservative profile metadata
-
-    /// Non-nil while the Bot is paused. Resume clears it; assigning a new pause
-    /// preserves the original timestamp until resumed.
-    var pausedAt: Date?
     /// Short subtitle under the Bot's name (may be empty).
     var title: String
     /// Longer profile description distinct from the one-line `roleSummary`.
@@ -274,8 +225,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var maxThreads: Int?
 
     var isPinned: Bool { pinnedAt != nil }
-
-    var isPaused: Bool { pausedAt != nil }
 
     var visibility: BotVisibility {
         get { isPrivate ? .private : .public }
@@ -290,8 +239,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         isMain: Bool = false,
         isPrivate: Bool = false,
         pinnedAt: Date? = nil,
-        executionTarget: BotExecutionTarget = .localIOS,
-        modelGroupId: String? = nil,
+        avatarShape: BotAvatarShape = .circle,
         modelIdOverride: String? = nil,
         thinkingLevelOverrideRaw: String? = nil,
         toolPolicy: BotToolPolicy = .default,
@@ -302,7 +250,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         autoApproveRules: BotAutoApproveRules = .default,
         alwaysAllow: [String] = [],
         toolsOff: [String] = [],
-        pausedAt: Date? = nil,
         title: String = "",
         description: String = "",
         playbooks: [String] = [],
@@ -315,8 +262,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.isMain = isMain
         self.isPrivate = isPrivate
         self.pinnedAt = pinnedAt
-        self.executionTarget = executionTarget
-        self.modelGroupId = modelGroupId
+        self.avatarShape = avatarShape
         self.modelIdOverride = modelIdOverride
         self.thinkingLevelOverrideRaw = thinkingLevelOverrideRaw
         self.toolPolicy = toolPolicy
@@ -327,7 +273,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.autoApproveRules = autoApproveRules
         self.alwaysAllow = alwaysAllow
         self.toolsOff = toolsOff
-        self.pausedAt = pausedAt
         self.title = title
         self.description = description
         self.playbooks = playbooks
@@ -342,8 +287,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         case isMain
         case isPrivate
         case pinnedAt
-        case executionTarget
-        case modelGroupId
+        case avatarShape
         case modelIdOverride
         case thinkingLevelOverrideRaw
         case toolPolicy
@@ -354,14 +298,13 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         case autoApproveRules
         case alwaysAllow
         case toolsOff
-        case pausedAt
         case title
         case description
         case playbooks
         case maxThreads
     }
 
-    /// Custom decoding keeps old persisted JSON (missing approval/pause/profile
+    /// Custom decoding keeps old persisted JSON (missing avatar/approval/profile
     /// metadata keys) source-compatible by filling in defaults.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -372,8 +315,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         isMain = try c.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
         isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         pinnedAt = try c.decodeIfPresent(Date.self, forKey: .pinnedAt)
-        executionTarget = try c.decodeIfPresent(BotExecutionTarget.self, forKey: .executionTarget) ?? .localIOS
-        modelGroupId = try c.decodeIfPresent(String.self, forKey: .modelGroupId)
+        avatarShape = (try? c.decode(BotAvatarShape.self, forKey: .avatarShape)) ?? .circle
         modelIdOverride = try c.decodeIfPresent(String.self, forKey: .modelIdOverride)
         thinkingLevelOverrideRaw = try c.decodeIfPresent(String.self, forKey: .thinkingLevelOverrideRaw)
         toolPolicy = try c.decodeIfPresent(BotToolPolicy.self, forKey: .toolPolicy) ?? .default
@@ -384,7 +326,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         autoApproveRules = try c.decodeIfPresent(BotAutoApproveRules.self, forKey: .autoApproveRules) ?? .default
         alwaysAllow = try c.decodeIfPresent([String].self, forKey: .alwaysAllow) ?? []
         toolsOff = try c.decodeIfPresent([String].self, forKey: .toolsOff) ?? []
-        pausedAt = try c.decodeIfPresent(Date.self, forKey: .pausedAt)
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         playbooks = try c.decodeIfPresent([String].self, forKey: .playbooks) ?? []
@@ -400,8 +341,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         try c.encode(isMain, forKey: .isMain)
         try c.encode(isPrivate, forKey: .isPrivate)
         try c.encodeIfPresent(pinnedAt, forKey: .pinnedAt)
-        try c.encode(executionTarget, forKey: .executionTarget)
-        try c.encodeIfPresent(modelGroupId, forKey: .modelGroupId)
+        try c.encode(avatarShape, forKey: .avatarShape)
         try c.encodeIfPresent(modelIdOverride, forKey: .modelIdOverride)
         try c.encodeIfPresent(thinkingLevelOverrideRaw, forKey: .thinkingLevelOverrideRaw)
         try c.encode(toolPolicy, forKey: .toolPolicy)
@@ -412,7 +352,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         try c.encode(autoApproveRules, forKey: .autoApproveRules)
         try c.encode(alwaysAllow, forKey: .alwaysAllow)
         try c.encode(toolsOff, forKey: .toolsOff)
-        try c.encodeIfPresent(pausedAt, forKey: .pausedAt)
         try c.encode(title, forKey: .title)
         try c.encode(description, forKey: .description)
         try c.encode(playbooks, forKey: .playbooks)
@@ -430,8 +369,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
             && lhs.isPrivate == rhs.isPrivate
             && lhs.pinnedAt == rhs.pinnedAt
             && lhs.accentHex == rhs.accentHex
-            && lhs.executionTarget == rhs.executionTarget
-            && lhs.modelGroupId == rhs.modelGroupId
+            && lhs.avatarShape == rhs.avatarShape
             && lhs.modelIdOverride == rhs.modelIdOverride
             && lhs.thinkingLevelOverrideRaw == rhs.thinkingLevelOverrideRaw
             && lhs.toolPolicy == rhs.toolPolicy
@@ -440,7 +378,6 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
             && lhs.autoApproveRules == rhs.autoApproveRules
             && lhs.alwaysAllow == rhs.alwaysAllow
             && lhs.toolsOff == rhs.toolsOff
-            && lhs.pausedAt == rhs.pausedAt
             && lhs.title == rhs.title
             && lhs.description == rhs.description
             && lhs.playbooks == rhs.playbooks

@@ -24,6 +24,7 @@ import UniformTypeIdentifiers
 /// obvious place to reach for when changing it.
 struct BridgedAssistantHeaderV3: View {
     @ObservedObject var message: ChatMessage
+    var bot: BotProfile?
     var maxWidth: CGFloat = 0
     @State private var soulMeta: SoulMetadata = SoulStore.cachedMetadata
     /// [T-ios-assistant-header-open-soul] Injected, NOT read from the
@@ -39,12 +40,10 @@ struct BridgedAssistantHeaderV3: View {
     var onOpenSoulSettings: (() -> Void)?
     var body: some View {
         HStack(spacing: PsycheSpacing.xsPlus) {
-            // Default letter avatar (solid circle + first character of the
-            // Soul name). At 22pt the avatar exceeds the .body cap-height
-            // beside it, so it — not the text — sets the row height.
-            BotAvatarView(name: soulMeta.name.isEmpty ? "Psyche" : soulMeta.name, size: 22)
+            let displayName = bot?.name ?? (soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)
+            BotAvatarView(name: displayName, size: 22, shape: bot?.avatarShape ?? .circle, accentHex: bot?.accentHex)
                 .accessibilityHidden(true)
-            Text(soulMeta.name.isEmpty ? "Psyche" : soulMeta.name)
+            Text(verbatim: displayName)
                 .font(PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
         }

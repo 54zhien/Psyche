@@ -83,17 +83,13 @@ final class BotAppServices {
 
     private func fireRoutine(_ request: BotRoutineFireRequest) async throws -> BotRoutineFireResult {
         let botId = request.routine.botId
-        guard let profile = await resolveBot(botId) else {
+        guard await resolveBot(botId) != nil else {
             throw BotRoutineFireError.setup("The Bot for this routine no longer exists.")
-        }
-        if BotPausePolicy.isPaused(profile) {
-            throw BotRoutineFireError.refused
         }
         guard let session = await BotStore.shared.openOrCreateActiveSession(for: botId) else {
             throw BotRoutineFireError.setup("Could not open the Bot's conversation.")
         }
-        let runtime = BotRuntimeRegistry.shared.runtime(for: profile.executionTarget)
-            ?? LocalSwiftBotRuntime.shared
+        let runtime = LocalSwiftBotRuntime.shared
         let stream = runtime.sendTurn(BotTurnRequest(
             botId: botId,
             sessionId: session.id,
@@ -132,7 +128,7 @@ final class BotAppServices {
             roomId: post.roomId,
             fromBot: bot,
             text: post.text,
-            triggerResponders: post.isGoal
+            triggerResponders: false
         )
         guard outcome.ok else {
             throw BotRoutineFireError.setup(outcome.message)

@@ -7,7 +7,7 @@
 // reads never saw it (728bf68d8 moved it into ModelEntry.model). Then 6fff8231b
 // found the Gemini row keyed "Google" while ProviderType.displayName is
 // "Google Gemini" — an uncatalogued Gemini model therefore got no default at
-// all: hasImageInput false, excluded from Vision Group membership, every
+// all: hasImageInput false, excluded from vision model membership, every
 // modality switch OFF. The failure is silent by construction: a dictionary miss
 // falls through to `defaultCapabilities` (textOnly), which looks exactly like a
 // model that genuinely cannot see images.
@@ -177,7 +177,7 @@ checkEq("Antigravity's default is fullMultimodal", ProviderType.antigravity.defa
 for t in [ProviderType.anthropic, .openAI, .openRouter, .openAIResponses, .xAI, .kimiCode, .githubCopilot] {
     checkEq("\(t.rawValue)'s default is vision", t.defaultModality, .vision)
 }
-// Every default must at least allow image input, or the Vision-Group /
+// Every default must at least allow image input, or the vision model /
 // image-preflight paths see a provider-default that is worse than useless.
 for t in ProviderType.allCases {
     check("\(t.rawValue)'s default includes imageInput", t.defaultModality.contains(.imageInput))

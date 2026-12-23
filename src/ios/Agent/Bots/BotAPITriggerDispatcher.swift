@@ -274,10 +274,6 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
             _ = waiter.resolveReady(.failed(reason: "Bot not found"), willComplete: false)
             return
         }
-        if BotPausePolicy.isPaused(profile) {
-            _ = waiter.resolveReady(.failed(reason: "Bot is paused"), willComplete: false)
-            return
-        }
 
         let thread: ChatSession
         if let requestedThreadId = dispatch.threadId, !requestedThreadId.isEmpty {
@@ -327,12 +323,7 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
             return
         }
 
-        let runtime: any BotRuntime
-        if let registered = BotRuntimeRegistry.shared.runtime(for: profile.executionTarget) {
-            runtime = registered
-        } else {
-            runtime = LocalSwiftBotRuntime.shared
-        }
+        let runtime = LocalSwiftBotRuntime.shared
 
         // `dispatch.prompt` was built by BotAPIRouter via BotAPIPrompt.prompt,
         // which fences the untrusted message against overriding system rules.
@@ -668,14 +659,7 @@ final class BotAPITriggerDispatcher: @unchecked Sendable {
         if SessionActivityTracker.shared.activeSessions.contains(threadId) {
             return true
         }
-        let runtime: any BotRuntime
-        if let profile = BotStore.shared.bot(id: botId),
-           let registered = BotRuntimeRegistry.shared.runtime(for: profile.executionTarget) {
-            runtime = registered
-        } else {
-            runtime = LocalSwiftBotRuntime.shared
-        }
-        return runtime.isRunning(sessionId: threadId)
+        return LocalSwiftBotRuntime.shared.isRunning(sessionId: threadId)
     }
 
     private static func lastAssistantReply(in messages: [RawMessage]) -> String? {

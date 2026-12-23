@@ -1,28 +1,5 @@
 import Foundation
 
-/// Exposes per-provider thinking rules to `psyche-config` under
-/// `thinkingrules.<instanceId>:<ruleId>.…`.
-///
-/// WHY THE COMPOSITE CHILD ID. A rule belongs to a provider instance, so the natural
-/// path would be `providers.<instanceId>.thinkingRules.<ruleId>.<field>`. That cannot
-/// work: `ConfigRegistry.resolveField` splits a path with `maxSplits: 2` into exactly
-/// `[base, id, leaf]`, so a collection gets ONE id segment. Encoding both halves into
-/// that segment as `<instanceId>:<ruleId>` keeps the whole feature inside the existing
-/// resolver contract instead of changing path parsing for every collection.
-/// `:` is safe as the separator — instance ids are UUIDs and rule ids are either UUIDs
-/// or `builtin:<label>:<scope>:<pattern>` (see below for how those are kept out).
-///
-/// WHAT IS WRITABLE. Only user-authored (`.custom`) rules. Built-ins are a static code
-/// registry computed per request — they are never persisted and never synced — so they
-/// are exposed READ-ONLY through the aggregate `thinkingrules` summary and are not
-/// enumerated as children at all. A built-in therefore has no writable path, which is
-/// what makes "cannot modify a built-in" a structural guarantee rather than a runtime
-/// check that could be forgotten. Attempts to remove one by id still fail loudly.
-///
-/// ORDERING IS PRIORITY. Rules are first-match-wins, so list order is a real setting.
-/// It is exposed the same way `GroupsCollection` exposes `entries`: one array-valued
-/// field (`thinkingrules.<instanceId>.order`) holding the ordered rule ids. Writing it
-/// reorders in one audited operation.
 @MainActor
 struct ThinkingRulesCollection: ConfigCollection {
     let basePath = "thinkingrules"

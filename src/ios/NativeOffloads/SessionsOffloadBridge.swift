@@ -220,12 +220,7 @@ private let logger = AppLogger(category: "SessionsOffload")
     @MainActor
     private static func resolveBindingModelName(_ binding: SessionModelBinding) -> String? {
         let store = ProviderConfigStore.shared
-        switch binding.primarySource {
-        case .group(_, let resolvedEntryId):
-            return store.entry(for: resolvedEntryId)?.model.displayName
-        case .directEntry(let modelEntryId, _):
-            return store.entry(for: modelEntryId)?.model.displayName
-        }
+        return store.entry(for: binding.primarySource.preferredReference)?.model.displayName
     }
 
     /// Wait for `vm.isProcessing` to flip to false OR a timeout to elapse.

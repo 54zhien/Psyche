@@ -205,10 +205,6 @@ extension AIChatViewModel {
             let output = BotRecallTool.recall(messages: messages, arguments: args)
             return (output, true)
 
-        case Self.roomPlanToolName:
-            return await executeRoomPlanTool(args: args)
-        case Self.roomGoalToolName:
-            return await executeRoomGoalTool(args: args)
         case Self.roomActivityToolName:
             return await executeRoomActivityTool(args: args)
         case Self.roomSettingsToolName:

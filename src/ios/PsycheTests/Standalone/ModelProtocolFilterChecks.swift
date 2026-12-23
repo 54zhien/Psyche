@@ -55,7 +55,7 @@ enum ModelProtocolFilterChecks {
 
     static func main() {
         let apiSrc = readRepoFile("src/ios/Providers/OpenAI/OpenAIModelsAPI.swift")
-        let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Groups.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { readRepoFile("src/ios/Providers/" + $0) }.joined(separator: "\n")
+        let storeSrc = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { readRepoFile("src/ios/Providers/" + $0) }.joined(separator: "\n")
 
         guard let parsingBlock = between(apiSrc, "// BEGIN ModelListParsing", "// END ModelListParsing") else {
             expect(false, "Missing // BEGIN ModelListParsing ... // END ModelListParsing in OpenAIModelsAPI.swift")
@@ -64,6 +64,7 @@ enum ModelProtocolFilterChecks {
 
         let harness = """
         import Foundation
+        import CoreFoundation
         \(parsingBlock)
 
         var harnessFailures = 0
@@ -167,7 +168,7 @@ enum ModelProtocolFilterChecks {
             exit(1)
         }
 
-        let (ccStatus, ccOut) = run("/usr/bin/xcrun", ["swiftc", harnessURL.path, "-o", binURL.path])
+        let (ccStatus, ccOut) = run("/usr/bin/env", ["swiftc", harnessURL.path, "-o", binURL.path])
         expect(ccStatus == 0, "Shipping ModelListParsing block compiles standalone: \(ccOut)")
         if ccStatus == 0 {
             let (runStatus, runOut) = run(binURL.path, [])

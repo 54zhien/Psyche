@@ -253,14 +253,10 @@ extension ConfigRegistry {
             }
         ))
 
-        // Model binding: surfaced as a single string the agent sets to
-        // either an entry uuid or a group id. Reader returns the active
-        // primary source as `entry:<uuid>` / `group:<id>` so the value
-        // round-trips losslessly through the audit log.
         r.register(ClosureField(
             path: "session.primaryModel",
             displayName: "Primary model (current session)",
-            description: "Set as `entry:<uuid>` or `group:<id>` (use `models` / `groups` topics to discover ids). Empty clears the binding.",
+            description: "Set to entry:<entry_id> from the models list.",
             valueSchema: .string(maxLength: 200),
             risk: .sensitive, revertable: true,
             readable: ConfigReadable(.ref(.modelSource)),
@@ -269,12 +265,7 @@ extension ConfigRegistry {
                       let binding = ProviderConfigStore.shared.binding(for: sid) else {
                     return .string("")
                 }
-                switch binding.primarySource {
-                case .directEntry(let uuid, _):
-                    return .string("entry:\(uuid)")
-                case .group(let gid, _):
-                    return .string("group:\(gid)")
-                }
+                return .string("entry:\(binding.primarySource.preferredReference)")
             },
             writer: { v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
@@ -300,7 +291,7 @@ extension ConfigRegistry {
         r.register(ClosureField(
             path: "session.subModel",
             displayName: "Sub model (current session)",
-            description: "Optional fallback. Format same as primaryModel. Empty clears.",
+            description: "Model for secondary tasks. Format same as primaryModel. Empty clears.",
             valueSchema: .string(maxLength: 200),
             risk: .sensitive, revertable: true,
             readable: ConfigReadable(.ref(.modelSource)),
@@ -310,12 +301,7 @@ extension ConfigRegistry {
                       let sub = binding.subModelSource else {
                     return .string("")
                 }
-                switch sub {
-                case .directEntry(let uuid, _):
-                    return .string("entry:\(uuid)")
-                case .group(let gid, _):
-                    return .string("group:\(gid)")
-                }
+                return .string("entry:\(sub.preferredReference)")
             },
             writer: { v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
@@ -336,9 +322,6 @@ extension ConfigRegistry {
         ))
     }
 
-    /// Parse `entry:<uuid>` / `group:<id>` strings into a SessionModelSource.
-    /// Verifies the referenced entry / group actually exists, since a
-    /// dangling binding would silently break the chat's next request.
     @MainActor
     private static func parseModelSource(_ s: String,
                                          store: ProviderConfigStore) throws -> SessionModelSource {
@@ -357,19 +340,7 @@ extension ConfigRegistry {
             }
             return .directEntry(modelEntryId: entryId)
         }
-        if s.hasPrefix("group:") {
-            let gid = String(s.dropFirst("group:".count))
-            guard !gid.isEmpty,
-                  let group = store.config.modelGroups.first(where: { $0.id == gid }) else {
-                throw ConfigError.invalidValue("Unknown group id: \(gid)")
-            }
-            // group source carries a resolvedEntryId for fast read-paths.
-            // Pick the first member; consumers re-resolve at request time
-            // using the group's strategy, so this is a hint, not a binding.
-            let resolved = group.memberEntryIds.first ?? ""
-            return .group(groupId: gid, resolvedEntryId: resolved)
-        }
-        throw ConfigError.invalidValue("Expected `entry:<uuid>` or `group:<id>`, got '\(s)'")
+        throw ConfigError.invalidValue("Expected entry:<entry_id>, got '\(s)'.")
     }
 
     /// One thinking rule rendered for the read-only `thinkingrules` summary.
@@ -402,13 +373,12 @@ extension ConfigRegistry {
         return .object(obj)
     }
 
-    // MARK: Collections (providers / models / groups / envvars)
+    // MARK: Collections (providers / models / envvars)
 
     @MainActor
     private static func registerProviderCollections(into r: ConfigRegistry) {
         r.register(ProvidersCollection())
         r.register(ModelsCollection())
-        r.register(GroupsCollection())
         r.register(EnvVarsCollection())
         r.register(ThinkingRulesCollection())
         // [T-sub-agents-cli] Sub agents are global (not per-provider), so the
@@ -437,7 +407,7 @@ extension ConfigRegistry {
         r.register(ReadOnlyField(
             path: "subagents",
             displayName: "Sub agents (summary)",
-            description: "Read-only roster view. Each entry's writable paths are subagents.<id>.{name,description,instructions,model_group}; the built-in one refuses name/description and cannot be removed. Reorder with subagents.order.",
+            description: "Read-only roster view. Each entry's writable paths are subagents.<id>.{name,description,instructions,model}; the built-in one refuses name/description and cannot be removed. Reorder with subagents.order.",
             valueSchema: .json,
             reader: {
                 let store = ProviderConfigStore.shared
@@ -452,14 +422,13 @@ extension ConfigRegistry {
                     if !def.instructions.isEmpty {
                         obj["instructions"] = .string(def.instructions)
                     }
-                    if let gid = def.modelGroupId {
-                        obj["model_group"] = .string(store.group(for: gid)?.name ?? gid)
+                    if let gid = def.modelEntryId {
+                        obj["model"] = .string(gid)
                     } else {
                         // Spelled out rather than omitted: "Auto" is a real
                         // setting, not an absence, and the reader should not
                         // have to infer it from a missing key.
-                        obj["model_group"] = .string("")
-                        obj["model"] = .string("auto — chosen per task")
+                        obj["model"] = .string("")
                     }
                     if def.isBuiltIn {
                         obj["note"] = .string("Built-in: name and description are fixed and it cannot be deleted; model and instructions are writable.")
@@ -605,112 +574,53 @@ extension ConfigRegistry {
             }
         ))
 
-        // Aggregate read-only summary so `psyche-config get groups`
-        // returns every model group with its expanded entries. Each
-        // entry is enriched with display_name + provider info so the
-        // agent doesn't need to cross-reference `models` to know what
-        // a group's entries actually are.
-        r.register(ReadOnlyField(
-            path: "groups",
-            displayName: "Model groups (summary)",
-            description: "Read-only list of model groups with entries expanded.",
-            valueSchema: .json,
-            reader: {
-                let cfg = ProviderConfigStore.shared.config
-                // Lookup maps; tolerate duplicate ids (corrupt config /
-                // mid-migration state). Dictionary(uniqueKeysWithValues:)
-                // would assert and crash the read.
-                let entriesById = Dictionary(
-                    cfg.modelEntries.map { ($0.id, $0) },
-                    uniquingKeysWith: { _, new in new }
-                )
-                let providersById = Dictionary(
-                    cfg.instances.map { ($0.id, $0) },
-                    uniquingKeysWith: { _, new in new }
-                )
-                let summaries: [ConfigValue] = cfg.modelGroups.map { g in
-                    let entries: [ConfigValue] = g.memberEntryIds.map { entryId in
-                        guard let entry = entriesById[entryId] else {
-                            return .object([
-                                "entry_id": .string(entryId),
-                                "missing": .bool(true),
-                            ])
-                        }
-                        let inst = providersById[entry.providerInstanceId]
-                        return .object([
-                            "entry_id": .string(entryId),
-                            "display_name": .string(entry.model.displayName),
-                            "model_id": .string(entry.baseModel.id),
-                            "provider_id": .string(entry.providerInstanceId),
-                            "provider_label": inst.map { .string($0.label) } ?? .null,
-                        ])
-                    }
-                    return .object([
-                        "id": .string(g.id),
-                        "name": .string(g.name),
-                        "strategy": .string(g.strategy.rawValue),
-                        "fallback_strategy": .string(g.fallbackStrategy.rawValue),
-                        "default_thinking_level": g.defaultThinkingLevel
-                            .map { .string($0.rawValue) } ?? .null,
-                        "context_limit_tokens": g.contextLimitTokens
-                            .map { .int($0) } ?? .null,
-                        "entries": .array(entries),
-                    ])
-                }
-                return .array(summaries)
-            }
-        ))
     }
 
-    // MARK: Defaults — primary/sub group + agent-loop bundles
 
     @MainActor
     private static func registerDefaults(into r: ConfigRegistry) {
         r.register(ClosureField(
-            path: "defaults.primaryGroup",
-            displayName: "Default primary group",
-            description: "Group used by new sessions. Empty string clears the default.",
+            path: "defaults.primaryModel",
+            displayName: "Default primary model",
+            description: "Model for new sessions. Empty string clears the default.",
             valueSchema: .string(maxLength: 200),
             risk: .sensitive, revertable: true,
-            readable: ConfigReadable(.ref(.group)),
-            reader: { .string(ProviderConfigStore.shared.defaultPrimaryGroupId ?? "") },
+            readable: ConfigReadable(.ref(.modelEntry)),
+            reader: { .string(ProviderConfigStore.shared.defaultPrimaryEntryId ?? "") },
             writer: { v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
                 let store = ProviderConfigStore.shared
                 if s.isEmpty {
-                    store.defaultPrimaryGroupId = nil
+                    store.defaultPrimaryEntryId = nil
                 } else {
-                    guard store.config.modelGroups.contains(where: { $0.id == s }) else {
-                        throw ConfigError.invalidValue("No group with id \(s)")
+                    guard store.entry(for: s) != nil else {
+                        throw ConfigError.invalidValue("No model with id \(s)")
                     }
-                    store.defaultPrimaryGroupId = s
+                    store.defaultPrimaryEntryId = s
                 }
             }
         ))
         r.register(ClosureField(
-            path: "defaults.subGroup",
-            displayName: "Default sub group",
-            description: "Secondary group for fallback. Empty string clears the default.",
+            path: "defaults.subModel",
+            displayName: "Default sub model",
+            description: "Model for lightweight tasks. Empty string clears the default.",
             valueSchema: .string(maxLength: 200),
             risk: .sensitive, revertable: true,
-            readable: ConfigReadable(.ref(.group)),
-            reader: { .string(ProviderConfigStore.shared.defaultSubGroupId ?? "") },
+            readable: ConfigReadable(.ref(.modelEntry)),
+            reader: { .string(ProviderConfigStore.shared.defaultSubEntryId ?? "") },
             writer: { v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
                 let store = ProviderConfigStore.shared
                 if s.isEmpty {
-                    store.defaultSubGroupId = nil
+                    store.defaultSubEntryId = nil
                 } else {
-                    guard store.config.modelGroups.contains(where: { $0.id == s }) else {
-                        throw ConfigError.invalidValue("No group with id \(s)")
+                    guard store.entry(for: s) != nil else {
+                        throw ConfigError.invalidValue("No model with id \(s)")
                     }
-                    store.defaultSubGroupId = s
+                    store.defaultSubEntryId = s
                 }
             }
         ))
-        // Agent loop members are stored as two parallel arrays
-        // (entryIds + groupIds). Expose each as an array-of-strings
-        // field; writes replace the whole list.
         r.register(ClosureField(
             path: "defaults.agentLoopEntries",
             displayName: "Agent loop model entries",
@@ -757,33 +667,6 @@ extension ConfigRegistry {
                     AppLogger(category: "PsycheConfig").info("[PsycheConfig] skipped unknown agentLoopEntries ids: \(skipped.joined(separator: ", "))")
                 }
                 store.agentLoopModelEntryIds = ids
-            }
-        ))
-        r.register(ClosureField(
-            path: "defaults.agentLoopGroups",
-            displayName: "Agent loop groups",
-            description: "Whole groups exposed via psyche-model-use.",
-            valueSchema: .array(.string()),
-            risk: .sensitive, revertable: true,
-            // [T-ios-agentloop-dirty-data-skip] Filter unknown group ids on read.
-            readable: ConfigReadable(.refList(.group, ordered: false)),
-            reader: {
-                let store = ProviderConfigStore.shared
-                let validIds = Set(store.config.modelGroups.map(\.id))
-                return .array(store.agentLoopGroupIds.filter { validIds.contains($0) }.map { .string($0) })
-            },
-            writer: { v in
-                guard case .array(let arr) = v else { throw ConfigError.typeMismatch(expected: "array") }
-                let rawIds: [String] = arr.compactMap { if case .string(let s) = $0 { return s } else { return nil } }
-                let valid = Set(ProviderConfigStore.shared.config.modelGroups.map(\.id))
-                // [T-ios-agentloop-dirty-data-skip] Silent-skip unknown group ids
-                // (see agentLoopEntries writer) so stale ids can't block a write.
-                let ids = rawIds.filter { valid.contains($0) }
-                let skipped = rawIds.filter { !valid.contains($0) }
-                if !skipped.isEmpty {
-                    AppLogger(category: "PsycheConfig").info("[PsycheConfig] skipped unknown agentLoopGroups ids: \(skipped.joined(separator: ", "))")
-                }
-                ProviderConfigStore.shared.agentLoopGroupIds = ids
             }
         ))
     }

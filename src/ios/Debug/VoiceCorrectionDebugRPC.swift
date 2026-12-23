@@ -144,7 +144,7 @@ enum VoiceCorrectionDebugRPC {
             "corrected": s.corrected,
             "diffApplied": s.hasChange,
             "diffSummary": s.diffSummary,
-            "modelGroupUsed": s.modelGroupUsed,
+            "modelNameUsed": s.modelNameUsed,
             "durationMs": s.durationMs,
             "rejectedReason": s.rejectedReason ?? NSNull(),
         ]
@@ -426,7 +426,7 @@ enum VoiceCorrectionDebugRPC {
                 "changed": e.changed ?? NSNull(),
                 "appliedPairs": e.appliedPairs ?? [],
                 "rejectedReason": e.rejectedReason ?? NSNull(),
-                "modelGroup": e.modelGroup ?? NSNull(),
+                "modelName": e.modelName ?? NSNull(),
                 "totalMs": e.totalMs ?? NSNull(),
             ] as [String: Any],
         ]

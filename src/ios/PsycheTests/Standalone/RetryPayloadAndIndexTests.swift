@@ -1,13 +1,12 @@
 // [T28] A retry after the 120 s stream timeout must pass the context check
 // before the same oversized payload is re-sent, and every `messages[msgIdx]`
-// on the retry / fallback paths must be re-resolved by stable id after each
+// on the retry paths must be re-resolved by stable id after each
 // suspension point.
 //
 // Pins:
 //   1b625fe96  capture `runMsgId`, resync at both catch entries, bounds-guard
 //              the MainActor.run mutations
 //   6f137c42c  re-resync after every MainActor.run suspension (3 sites)
-//   bfe9d4bcd  resync before the fallback-notice insert (applyFallbackSwitch)
 //   22631d5ae  resync before the empty-reminder request and the per-round
 //              main request (compaction runs in between)
 //   71993e213  retryFromToolBlock snapshots the trimmed entry by VALUE
@@ -291,7 +290,7 @@ do {
 
 // MARK: - [3] Source scan: no bare subscript after an await in the retry region
 
-print("\n[3] Shipping retry / fallback region: every messages[msgIdx] after a suspension is preceded by a resync")
+print("\n[3] Shipping retry region: every messages[msgIdx] after a suspension is preceded by a resync")
 func source(_ rel: String) -> String {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -308,25 +307,20 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
         for i in from..<lines.count where lines[i].contains(needle) { return i }
         return nil
     }
-    // The retry / fallback region: from the mid-stream catch to the end of
-    // the nested retry-exhausted fallback (its applyFallbackSwitch).
     guard let catchStart = lineIndex(containing: "catch let streamError as LLMError where streamError.isRetryable"),
-          let nestedCatch = lineIndex(containing: "catch let retryError as LLMError where", from: catchStart),
-          let regionEnd = lineIndex(containing: "await applyFallbackSwitch()", from: nestedCatch) else {
-        check("retry / fallback catch region located", false); exit(1)
+          let regionEnd = lineIndex(containing: "let streamEnd = Date()", from: catchStart) else {
+        check("retry catch region located", false); exit(1)
     }
-    check("retry / fallback catch region located", true)
+    check("retry catch region located", true)
 
     // Statements that genuinely suspend and CLOSE before the next line — a
     // subscript after one of these needs a fresh resync. `await` calls whose
-    // argument list itself contains the subscript (streamWithAutoRetry /
-    // streamWithGroupFallbackUntilContent) evaluate it before suspending and
+    // argument list contains the subscript evaluate it before suspending and
     // are covered by the resync that precedes the call.
     func isClosedSuspension(_ l: String) -> Bool {
         let t = l.trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("//") { return false }
         return t.hasPrefix("await MainActor.run")
-            || t.contains("await applyFallbackSwitch()")
             || t.contains("try await processStreamEvents(")
             || t.hasPrefix("await self.") || t.hasPrefix("await persist")
     }
@@ -352,7 +346,8 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
         }
         if !guarded { unguarded.append(i + 1) }
     }
-    check("region contains the subscripts this test is about (\(subscripts) found)", subscripts >= 6)
+    check("mid-stream retry reads its message before dispatch", subscripts > 0 &&
+          lines[catchStart...regionEnd].contains { $0.contains("chatMessage: messages[msgIdx]") })
     check("no messages[msgIdx] in the region follows a suspension without a resync/guard (unguarded lines: \(unguarded))",
           unguarded.isEmpty)
 
@@ -360,12 +355,7 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
     check("runMsgId is captured at turn start",
           vm.contains("var runMsgId: UUID = msgIdx < messages.count ? messages[msgIdx].id : UUID()"))
     check("outer catch entry resyncs", vm.contains("🔁STREAM mid-stream catch: assistant message id="))
-    check("always-strategy branch re-resyncs post-await", vm.contains("🔀STREAM always-strategy: assistant message id="))
     check("autoRetry branch re-resyncs post-await", vm.contains("🔁STREAM autoRetry path: assistant message id="))
-    check("retry-exhausted catch resyncs on entry", vm.contains("🔀STREAM retry-exhausted catch: assistant message id="))
-    check("retry-exhausted fallback re-resyncs post-await", vm.contains("🔀STREAM retry-exhausted fallback: assistant message id="))
-    check("applyFallbackSwitch resyncs before the notice insert (bfe9d4bcd)",
-          vm.contains("🔀AGENT_LOOP applyFallbackSwitch: assistant message id="))
     check("empty-reminder request resyncs (22631d5ae)", vm.contains("🔁STREAM empty-reminder: assistant message id="))
     check("per-round main request resyncs after the compaction guard (22631d5ae)",
           vm.contains("🔀STREAM round-start: assistant message id="))
@@ -381,14 +371,14 @@ if vm.isEmpty || compaction.isEmpty || policySrc.isEmpty {
     let retryFn = lineIndex(containing: "    func retry() {")!
     check("retry() resumes the loop rather than re-sending directly",
           lines[retryFn..<min(retryFn + 260, lines.count)].contains { $0.contains("try await self.runAgentLoop(resumingAt: existingMsgIdx, committedBlocks: existingBlockCount)") })
-    let loopFn = lineIndex(containing: "private func runAgentLoop(resumingAt existingMsgIdx: Int? = nil")!
-    let guardIdx = lineIndex(containing: "switch checkContextBeforeSend(site: \"in-loop\") {", from: loopFn)!
-    let mainReq = lineIndex(containing: "let stream = try await streamWithGroupFallback(", from: loopFn)!
+    let loopFn = lineIndex(containing: "func runAgentLoopCore(resumingAt existingMsgIdx: Int? = nil")!
+    let guardIdx = lineIndex(containing: "checkContextBeforeSend(site: \"in-loop\")", from: loopFn)!
+    let mainReq = lineIndex(containing: "stream = try await streamWithAutoRetry(", from: loopFn)!
     check("the in-loop context guard precedes the round's request", loopFn < guardIdx && guardIdx < mainReq)
     check("the guard compacts in place and continues",
-          lines[guardIdx..<guardIdx + 40].contains { $0.contains("await compactBefore(anchorId, allowDuringProcessing: true)") })
+          lines[guardIdx..<mainReq].contains { $0.contains("await compactBefore(anchorId, allowDuringProcessing: true)") })
     check("checkContextBeforeSend judges the calibrated outbound measurement",
-          compaction.contains("let measured = m.measured\n        let result = policy.check(estimatedTokens: measured, contextWindow: contextWindow)")
+          compaction.contains("let measured = m.measured") && compaction.contains("policy.check(estimatedTokens: measured, contextWindow: contextWindow)")
           && !compaction.contains("max(estimated, apiReported)"))
     check("ContextPolicy.check: compact line first, then ceiling, then exhausted tier",
           policySrc.contains("if compactThreshold > 0, estimatedTokens >= compactThreshold {")
