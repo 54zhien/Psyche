@@ -590,7 +590,7 @@ jobs:
           if [[ "${{ steps.version.outputs.config }}" == Release ]]; then
             BIN=build/ipa/Payload/Psyche.app/Psyche
             xcrun strip -x "$BIN"
-            xcrun lipo -verify_arch arm64 "$BIN"
+            xcrun lipo "$BIN" -verify_arch arm64
           fi
           (cd build/ipa && zip -r -y "../$IPA_NAME" Payload >/dev/null)
           ls -lh "build/$IPA_NAME"
