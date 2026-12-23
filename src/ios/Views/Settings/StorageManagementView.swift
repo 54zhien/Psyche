@@ -588,8 +588,53 @@ struct StorageManagementView: View {
             }
     }
 
+    private var storageUsage: some View {
+        let fraction = min(1, max(0, Double(vm.totalSessionSize) / Double(max(1, vm.containerTotalSize))))
+        return VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Psyche")
+                Spacer()
+                if vm.isLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(vm.format(vm.containerTotalSize)).monospacedDigit()
+                }
+            }
+            .font(PsycheTypography.titleMedium)
+            .foregroundStyle(PsycheColors.textPrimary)
+
+            if !vm.isLoading {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Session Files")
+                    Spacer()
+                    Text(fraction, format: .percent.precision(.fractionLength(0...1)))
+                        .monospacedDigit()
+                }
+                .font(PsycheTypography.bodySmall)
+                .foregroundStyle(PsycheColors.textSecondary)
+
+                Capsule()
+                    .fill(PsycheColors.bgUserBubble)
+                    .frame(height: 10)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { proxy in
+                            Capsule()
+                                .fill(PsycheColors.textPrimary)
+                                .frame(width: proxy.size.width * CGFloat(fraction))
+                        }
+                    }
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, PsycheSpacing.lg)
+        .listRowInsets(EdgeInsets(top: 0, leading: 32, bottom: 0, trailing: 32))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
     private var storageContent: some View {
         List {
+            storageUsage
             PsycheSettingsNovaSection(
                 "Overview",
                 footer: "Total is the app's full container size and should match the figure iOS Settings shows for Psyche. \"Other\" covers everything not itemized above, so the categories always add up to the total."
@@ -606,17 +651,6 @@ struct StorageManagementView: View {
                 conditionalOverviewRows
                 PsycheSettingsNovaDivider()
                 storageRow(label: "Other", value: vm.format(vm.otherSize))
-                PsycheSettingsNovaDivider()
-                LabeledContent {
-                    Text(vm.format(vm.containerTotalSize))
-                        .font(PsycheTypography.titleMedium.monospacedDigit())
-                        .foregroundStyle(PsycheColors.textPrimary)
-                } label: {
-                    Text("Total")
-                        .font(PsycheTypography.titleMedium)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                }
-                .settingsNovaControlRow()
             }
             .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
                                      bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))

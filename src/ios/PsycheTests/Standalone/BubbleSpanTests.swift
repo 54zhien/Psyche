@@ -570,7 +570,7 @@ check("queued bubbles (enqueue / compact-and-send) carry the queuedPromptId the 
 // Operations.
 let retryFn = between(vm, "    func retryFromMessage(", "\n    }\n")
 let deleteFn = between(vm, "    func deleteFromMessage(", "\n    }\n")
-let sendFn = between(vm, "    func send(overrideText: String? = nil) {", "\n    }\n")
+let sendFn = between(vm, "    func send(overrideText: String? = nil, submittedAttachments: [InputAttachment] = []) {", "\n    }\n")
 check("retry uses the shared cut, keeping the bubble", retryFn.contains("cutAtUserBubble(idx, keepBubble: true, site: \"retryFromMessage\")"))
 check("retry ignores a pending bubble before cutting", {
     guard let p = retryFn.range(of: "if messages[idx].awaitingHistoryEntry {"),
@@ -578,8 +578,8 @@ check("retry ignores a pending bubble before cutting", {
     return p.lowerBound < c.lowerBound
 }())
 check("delete uses the shared cut, removing the bubble", deleteFn.contains("cutAtUserBubble(idx, keepBubble: false, site: \"deleteFromMessage\")"))
-check("edit = delete-from-here + the ordinary send (no return in the edit branch)", {
-    let branch = between(sendFn, "if editingMessageIndex != nil {", "// Close any stale tool blocks")
+check("only an explicit composer send commits an edit and then continues sending", {
+    let branch = between(sendFn, "if usingComposer, editingMessageIndex != nil {", "// Close any stale tool blocks")
     return branch.contains("cutAtUserBubble(editIdx, keepBubble: false, site: \"edit\")") && !branch.contains("return")
 }())
 check("the edit is re-found by id first",

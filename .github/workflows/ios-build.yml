@@ -285,8 +285,12 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-room-settings-checks"
           "$RUNNER_TEMP/psyche-bot-room-settings-checks"
 
-      - name: Verify programmatic prompts preserve composer state
-        run: xcrun swift "$PWD/src/ios/PsycheTests/Standalone/ProgrammaticPromptComposerTests.swift"
+      - name: Verify composer isolation, message editing and bubble layout
+        run: |
+          set -euo pipefail
+          for check in ProgrammaticPromptComposerTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests; do
+            xcrun swift "$PWD/src/ios/PsycheTests/Standalone/$check.swift"
+          done
 
       - name: Verify Pure Bot Mode
         run: |

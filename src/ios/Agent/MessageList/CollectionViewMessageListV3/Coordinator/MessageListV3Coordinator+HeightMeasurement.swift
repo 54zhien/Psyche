@@ -180,7 +180,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 context: nil
             )
             let textH = ceil(bounds.height)
-            // [T-ios-decel-inv-estimate-calibration → superseded] There used to
             // User rows reserve one point above and below. One point of
             // pixel rounding is already included in the measurement below.
             let rowChrome: CGFloat = 1

@@ -196,7 +196,7 @@ check("prepare reads heights under the lock",
 check("prepare reads footer/content-key/turn-spacing state under the lock",
       prepareBody.contains("withLayoutCacheLock { contentKeyByIndex[i + 1]?.hasPrefix(\"f:\")")
       && prepareBody.contains("withLayoutCacheLock { footerHugByIndex[i + 1] ?? true }")
-      && prepareBody.contains("withLayoutCacheLock({ _turnSpacingAfterIndices.contains(i) })"))
+      && prepareBody.contains("withLayoutCacheLock { (joinedBubbleIndices.contains(i), _turnSpacingAfterIndices.contains(i)) }"))
 check("prepare builds attributes locally and publishes them in one assignment",
       prepareBody.contains("var attributes: [UICollectionViewLayoutAttributes] = []")
       && prepareBody.contains("itemAttributes = attributes")
@@ -250,7 +250,9 @@ check("the turn-spacing set is no longer an unlocked stored property",
       !layout.contains("var turnSpacingAfterIndices: Set<Int>")
       && layout.contains("private var _turnSpacingAfterIndices: Set<Int> = []"))
 check("the coordinator uses the locked turn-spacing mutators",
-      snapshot.contains("layout.resetTurnSpacingAfterIndices()")
+      snapshot.contains("layout.resetTurnSpacingAfterIndices(joinedAfter: joinedAfter)")
+      && layout.contains("withLayoutCacheLock {\n            _turnSpacingAfterIndices.removeAll(keepingCapacity: true)\n            joinedBubbleIndices = joinedAfter")
+      && !snapshot.contains("layout.joinedBubbleIndices")
       && snapshot.contains("layout.insertTurnSpacingAfter(i)")
       && !snapshot.contains("layout.turnSpacingAfterIndices"))
 check("the width purge clears and updates settled state under the lock",
