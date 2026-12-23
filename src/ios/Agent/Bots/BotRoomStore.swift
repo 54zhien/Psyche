@@ -18,6 +18,7 @@ extension Notification.Name {
 final class BotRoomStore: ObservableObject {
     static let shared = BotRoomStore()
 
+    private(set) var revision: UInt64 = 0
     @Published private(set) var rooms: [BotRoom] = []
     @Published private(set) var hasBootstrapped: Bool = false
 
@@ -57,7 +58,9 @@ final class BotRoomStore: ObservableObject {
     // MARK: - Reload & Lookups
 
     func reload() async {
-        rooms = await ChatStore.shared.listRooms()
+        let current = await ChatStore.shared.listRooms()
+        revision &+= 1
+        rooms = current
         NotificationCenter.default.post(name: .botRoomsDidChange, object: self)
     }
 

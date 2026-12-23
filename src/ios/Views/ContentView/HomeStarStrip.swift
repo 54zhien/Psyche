@@ -11,7 +11,7 @@ struct HomeStarStrip: View {
     let mainBot: BotProfile?
     let starredRooms: [BotRoom]
     let memberBots: (BotRoom) -> [BotProfile]
-    let isBotRunning: (BotProfile) -> Bool
+    let statusForBot: (BotProfile) -> HomeFilterKind
     let onOpenBot: (BotProfile) -> Void
     let onEditBot: (BotProfile) -> Void
     let onOpenRoom: (String) -> Void
@@ -49,7 +49,7 @@ struct HomeStarStrip: View {
         ) {
             HomeStarMainAvatar(
                 bot: bot,
-                isRunning: isBotRunning(bot),
+                status: statusForBot(bot),
                 size: HomeDockMetrics.starAvatarSize
             )
         }
@@ -114,7 +114,7 @@ private struct HomeStarTile<Avatar: View>: View {
 
 private struct HomeStarMainAvatar: View {
     let bot: BotProfile
-    let isRunning: Bool
+    let status: HomeFilterKind
     let size: CGFloat
 
     var body: some View {
@@ -123,13 +123,13 @@ private struct HomeStarMainAvatar: View {
             size: size,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: size),
-            activity: bot.isPaused ? .sleep : (isRunning ? .thinking : .idle)
+            activity: status.portraitActivity
         )
             .overlay(alignment: .bottomTrailing) {
                 HomeStarBadge()
             }
             .overlay(alignment: .topTrailing) {
-                if isRunning {
+                if status == .working || status == .scheduled {
                     HomeBotRunningDot()
                         .offset(x: -8, y: 8)
                 }

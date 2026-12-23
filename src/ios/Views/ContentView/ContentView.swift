@@ -108,63 +108,9 @@ struct ContentView: View {
     /// publisher is attached (typical cold-launch race) would otherwise be
     /// dropped.
     @ObservedObject private var quickActionRouter = QuickActionRouter.shared
-    // [T-ios-ipad-sidebar-running-indicator-stale] Observe the activity /
-    // concurrency trackers AT THE LIST LEVEL too (SessionRow already observes
-    // them, but the #584 id-list ForEach reuses an already-materialized cell
-    // for the running session and swallows the row's @ObservedObject change
-    // when only the running flag flips — id list & resolved ChatSession value
-    // are unchanged). Observing here re-evaluates the list body when
-    // activeSessions / suspended flips, which regenerates each row's composite
-    // diff key (see sessionRowKeys) so the ForEach can't skip re-materializing
-    // the row whose running state changed.
-    @ObservedObject var sidebarActivityTracker = SessionActivityTracker.shared
     /// WP-5: the Bot roster and multi-Bot rooms shown on Home.
     @ObservedObject var botStore = BotStore.shared
     @ObservedObject var botRoomStore = BotRoomStore.shared
-    /// [T-sidebar-subagent-running] Is this conversation busy, by the same
-    /// rule the composer uses (`AIChatView.isBusy`)?
-    ///
-    /// `SessionActivityTracker` only knows about a session's OWN agent loop.
-    /// When a turn delegates to background sub agents the parent's loop ends
-    /// while they work, so the row went back to looking idle even though the
-    /// composer still showed Stop and results were still on their way. The two
-    /// surfaces have to answer this the same way.
-    /// [T-ios-listsessions-perf] Every session id currently running work, as
-    /// ONE set built per body pass.
-    ///
-    /// This used to be two calls per row per body pass —
-    /// `SessionActivityTracker.isActive(id)` plus
-    /// `AgentJobRegistry.hasActiveChildren(parent: id)`, the latter of which
-    /// scans the job registry for a matching parent. The CPU Profiler trace
-    /// measured 8.4 G cycles in that pair alone (inside 28.6 G of total
-    /// `erasedSessionRow` work), because the cost is O(rows x registry) on a
-    /// path that re-runs whenever ANY tracked activity ticks.
-    ///
-    /// Both underlying properties are already materialised sets — the folder
-    /// header aggregate in `sidebarGroups` computes exactly this union — so
-    /// gathering them once per pass and letting each row do a hash lookup
-    /// makes the row side O(1) and the pass O(rows + registry).
-    ///
-    /// Held as @State rather than recomputed per row: the two ForEach bodies
-    /// that build rows would each pay the union again, which is the cost this
-    /// removes. `sidebarGroups` already builds the same union for its folder
-    /// aggregates and publishes it here (see `noteRunningSessionIds`), so the
-    /// set costs nothing extra to maintain.
-    @State private var runningSessionIds: Set<String> = []
-
-    /// Publish the running-id set computed by the groups pass. Assigns only on
-    /// a real change: Set == is O(n) but the sets are small, and an
-    /// unconditional write would invalidate the sidebar on every activity tick
-    /// even when nothing started or stopped.
-    func noteRunningSessionIds(_ ids: Set<String>) {
-        guard ids != runningSessionIds else { return }
-        DispatchQueue.main.async { runningSessionIds = ids }
-    }
-
-    func sessionIsRunning(_ id: String) -> Bool {
-        runningSessionIds.contains(id)
-    }
-
     @State var sessions: [ChatSession] = []
     // WP-5 Bot presentations. The sheets themselves live in
     // BotSheetsModifier so ContentView.body keeps its type-check budget.

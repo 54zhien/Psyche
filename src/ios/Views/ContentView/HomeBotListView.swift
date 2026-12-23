@@ -55,7 +55,6 @@ extension ContentView {
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
             topInset: topSafeArea + HomeDockMetrics.topBarInsetHeight + 4,
-            botIsRunning: { botIsRunning($0) },
             botPreviewText: { botPreviewText($0) },
             botTimestamp: { botTimestamp($0) },
             onOpenBot: { openBot($0) },
@@ -154,7 +153,7 @@ extension ContentView {
             homeKeyboardLatchRevision &+= 1
             homeKeyboardLatch = false
         }
-        .task(id: botRoomStore.rooms.map { "\($0.id):\($0.updatedAt.timeIntervalSince1970)" }) {
+        .task(id: botRoomStore.revision) {
             await refreshRoomLastMessagePreviews()
         }
     }
@@ -263,20 +262,13 @@ extension ContentView {
 
     @MainActor
     private func refreshRoomLastMessagePreviews() async {
-        let rooms = botRoomStore.rooms
-        guard !rooms.isEmpty else {
-            if !roomLastMessagePreviews.isEmpty { roomLastMessagePreviews = [:] }
-            return
+        let updated: [String: String]
+        if botRoomStore.rooms.isEmpty {
+            updated = [:]
+        } else {
+            updated = await ChatStore.shared.latestRoomPreviews()
         }
-        var updated: [String: String] = [:]
-        for room in rooms {
-            if let latest = await botRoomStore.messages(for: room.id, limit: 1).last {
-                let text = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty {
-                    updated[room.id] = latest.senderName.isEmpty ? text : "\(latest.senderName): \(text)"
-                }
-            }
-        }
+        guard !Task.isCancelled, updated != roomLastMessagePreviews else { return }
         roomLastMessagePreviews = updated
     }
 
@@ -288,18 +280,6 @@ extension ContentView {
     #endif
 
     // MARK: - Bot Roster Helpers
-
-    func botIsRunning(_ bot: BotProfile) -> Bool {
-        if let session = activeBotSession(bot), sessionIsRunning(session.id) {
-            return true
-        }
-        return sessions.contains {
-            $0.source == "bot"
-                && $0.botId == bot.id
-                && !$0.isArchivedBotSegment
-                && sessionIsRunning($0.id)
-        }
-    }
 
     func botPreviewText(_ bot: BotProfile) -> String? {
         guard let session = activeBotSession(bot) else { return nil }
@@ -343,7 +323,6 @@ private struct HomeBotListScrollBody: View {
     let roomLastMessagePreviews: [String: String]
     let sessions: [ChatSession]
     let topInset: CGFloat
-    let botIsRunning: (BotProfile) -> Bool
     let botPreviewText: (BotProfile) -> String?
     let botTimestamp: (BotProfile) -> Date
 
@@ -453,7 +432,7 @@ private struct HomeBotListScrollBody: View {
                 mainBot: main,
                 starredRooms: stars,
                 memberBots: { memberBots(for: $0) },
-                isBotRunning: botIsRunning,
+                statusForBot: { snapshot.status(for: $0) },
                 onOpenBot: onOpenBot,
                 onEditBot: onEditBot,
                 onOpenRoom: onOpenRoom,
@@ -463,7 +442,7 @@ private struct HomeBotListScrollBody: View {
             )
 
             ForEach(bots, id: \.id) { bot in
-                botRow(bot, highlightQuery: nil)
+                botRow(bot, status: snapshot.status(for: bot), highlightQuery: nil)
             }
 
             roomsContent(rooms: rooms, showsEmptyState: !isFiltering)
@@ -532,7 +511,7 @@ private struct HomeBotListScrollBody: View {
         if !bots.isEmpty {
             searchSectionHeader("Bots")
             ForEach(bots, id: \.id) { bot in
-                botRow(bot, highlightQuery: searchQuery)
+                botRow(bot, status: snapshot.status(for: bot), highlightQuery: searchQuery)
             }
         }
 
@@ -601,10 +580,10 @@ private struct HomeBotListScrollBody: View {
 
     // MARK: - Rows
 
-    private func botRow(_ bot: BotProfile, highlightQuery: String?) -> some View {
+    private func botRow(_ bot: BotProfile, status: HomeFilterKind, highlightQuery: String?) -> some View {
         HomeBotListRow(
             bot: bot,
-            isActive: botIsRunning(bot),
+            status: status,
             previewText: botPreviewText(bot),
             timestamp: botTimestamp(bot),
             highlightQuery: highlightQuery,

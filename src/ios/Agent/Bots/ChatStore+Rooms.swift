@@ -368,6 +368,32 @@ extension ChatStore {
         exec("RELEASE append_bot_room_message")
     }
 
+    /// One indexed lookup per room in one SQLite snapshot. Home needs neither
+    /// attachment payloads nor member / mention decoding.
+    func latestRoomPreviews() -> [String: String] {
+        let sql = """
+            SELECT r.id, m.sender_name, m.text
+            FROM bot_rooms AS r
+            JOIN bot_room_messages AS m ON m.rowid = (
+                SELECT last.rowid FROM bot_room_messages AS last
+                WHERE last.room_id = r.id
+                ORDER BY last.created_at DESC, last.rowid DESC LIMIT 1
+            )
+            """
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [:] }
+        var result: [String: String] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let text = Self.colText(statement, 2).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let sender = Self.colText(statement, 1)
+            let preview = String(text.prefix(256))
+            result[Self.colText(statement, 0)] = sender.isEmpty ? preview : "\(sender): \(preview)"
+        }
+        return result
+    }
+
     /// Returns oldest-first of the newest `limit` messages in `roomId`.
     func listRoomMessages(roomId: String, limit: Int = 100) -> [BotRoomMessage] {
         ensureRoomMessageAttachmentsColumn()

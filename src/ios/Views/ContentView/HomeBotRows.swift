@@ -90,7 +90,7 @@ private struct HomeHighlightedText: View {
 
 struct HomeBotListRow: View {
     let bot: BotProfile
-    let isActive: Bool
+    let status: HomeFilterKind
     let previewText: String?
     let timestamp: Date
     var highlightQuery: String? = nil
@@ -134,11 +134,11 @@ struct HomeBotListRow: View {
             size: HomeDockMetrics.botRowHeight,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: HomeDockMetrics.botRowHeight),
-            activity: bot.isPaused ? .sleep : (isActive ? .thinking : .idle)
+            activity: status.portraitActivity
         )
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
             .overlay(alignment: .bottomTrailing) {
-                if isActive {
+                if status == .working || status == .scheduled {
                     HomeBotRunningDot()
                         .offset(x: 2, y: 2)
                 }

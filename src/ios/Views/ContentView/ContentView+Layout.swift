@@ -15,6 +15,16 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var portraitActivity: BloubActivity {
+        switch self {
+        case .working: .thinking
+        case .needsReply: .notify
+        case .paused: .sleep
+        case .failed: .alert
+        case .idle, .scheduled: .idle
+        }
+    }
+
     var title: LocalizedStringKey {
         switch self {
         case .working: "Working"

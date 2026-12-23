@@ -116,7 +116,8 @@ let registry = src("Agent/Jobs/AgentJobRegistry.swift")
 let runner = src("Agent/Jobs/ScheduledJobRunner.swift")
 let tracker = src("Agent/Chat/ChatLifecycleSupport.swift")
 let bkaSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
-let bka = bkaSplit.map { src("Agent/Background/" + $0) }.joined(separator: "\n")
+let bka = bkaSplit.map { src("Agent/Background/" + $0) }
+    .joined(separator: "\n").replacingOccurrences(of: "\r\n", with: "\n")
 let bgTask = src("Agent/Chat/AIChatViewModel+BackgroundTask.swift")
 let content = contentViewSource()
 let chatView = chatViewSource()
@@ -242,7 +243,12 @@ check("busy = running ∪ scheduled ∪ delegating",
 check("any change to the running set re-derives it", tracker.contains("@Published var activeSessions: Set<String> = [] {\n        didSet { recomputeBusy() }"))
 check("publishes only on a real change", tracker.contains("guard busy != busySessions else { return }"))
 check("isBusy resolves draft aliases", tracker.contains("if let realId = draftAliases[sessionId], busySessions.contains(realId) { return true }"))
-check("list spinner + folder aggregates read it", content.contains("let activeIds = sidebarActivityTracker.resolvedBusySessionIds"))
+check("home rows consume the shared working, delegated and scheduled status",
+      content.contains("status: snapshot.status(for: bot)")
+      && content.contains("scheduledSessionIds: tracker.scheduledSessions")
+      && content.contains("delegatingSessionIds: tracker.delegatingSessions")
+      && content.contains("if status == .working || status == .scheduled")
+      && !content.contains("func noteRunningSessionIds"))
 check("…and the sidebar no longer unions the registry itself", !content.contains("sidebarJobRegistry"))
 check("composer Stop reads it", chatView.contains("vm.isProcessing || hasRunningSubAgent || (vm.sessionId.map(tracker.isBusy) ?? false)"))
 check("Stop says what it stops when only timers are left", chatView.contains("Text(\"Stop scheduled tasks\""))
