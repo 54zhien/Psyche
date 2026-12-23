@@ -15,7 +15,7 @@ enum AssistantHeaderMetrics {
     static func formulaHeight() -> CGFloat {
         let body = UIFont.preferredFont(forTextStyle: .body)
         let name = UIFont.systemFont(ofSize: body.pointSize, weight: .semibold)
-        return ceil(max(22, name.lineHeight)) + 4
+        return ceil(max(28, name.lineHeight)) + 4
     }
 
     /// What a learned header height depends on besides width: the body size.
@@ -272,7 +272,7 @@ final class ToggleRequest {
 /// glyph is a full em — and used a narrower text width than the renderer.
 ///
 /// This follows the renderer's own layout instead (MarkdownNSRenderer):
-/// - text width = container − 32, plus 12, the same as the measured path;
+/// - text width excludes row margins and bubble insets, plus 12, the same as the measured path;
 /// - display width per character: CJK / full-width / emoji 1 em, space
 ///   0.28 em, everything else 0.56 em; markers `**` `__` `` ` `` `~~` dropped;
 /// - line height from the real font metrics (Latin, and the CJK fallback for

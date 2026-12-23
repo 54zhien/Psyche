@@ -42,6 +42,8 @@ struct BridgedAssistantBlockV3: View {
         }
     }
 
+    private var showsBubble: Bool { block.kind == .text && !block.content.isEmpty }
+
     var body: some View {
         AssistantBlockView(
             block: block,
@@ -70,18 +72,18 @@ struct BridgedAssistantBlockV3: View {
             highlightedBlockId: .constant(nil),
             detailBlock: $bridge.detailBlock
         )
+        .padding(.horizontal, showsBubble ? BotBubbleMetrics.horizontal : 0)
+        .padding(.vertical, showsBubble ? BotBubbleMetrics.outerVertical - 2 : 0)
         .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .background(alignment: .leading) {
-            if case .text = block.kind, !block.content.isEmpty {
+        .background {
+            if showsBubble {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(PsycheColors.bgSecondary)
-                    .padding(.horizontal, -10)
-                    .padding(.vertical, -2)
                     .allowsHitTesting(false)
             }
         }
-        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: showsBubble ? .leading : .center)
+        .padding(.horizontal, showsBubble ? BotBubbleMetrics.rowMargin : PsycheMetrics.Conversation.rowPaddingH)
         // [T-in-chat-search] The tool capsule / cards key their highlights by
         // this message; compacted rows use stronger highlight colours.
         .environment(\.chatSearchMessageId, message.id)
@@ -92,8 +94,8 @@ struct BridgedAssistantBlockV3: View {
                case .text = block.kind,
                Self.isUsageAnchor(block: block, in: message) {
                 NovaStreamingCursorDot()
-                    .padding(.leading, PsycheMetrics.Conversation.rowPaddingH)
-                    .padding(.bottom, 2)
+                    .padding(.leading, BotBubbleMetrics.rowMargin + BotBubbleMetrics.horizontal)
+                    .padding(.bottom, BotBubbleMetrics.outerVertical)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }

@@ -278,7 +278,15 @@ extension AIChatViewModel {
             // A removed bubble whose send() has not landed its entry yet must
             // not land it later, behind this cut.
             for msg in messages[uiFrom...] where msg.role == .user && msg.awaitingHistoryEntry {
-                abandonedPendingSendIds.insert(msg.id)
+                if let staging = conversationInputs.remove(msg.id) {
+                    Task {
+                        if let input = await staging.value {
+                            await ChatStore.shared.discardConversationInput(id: input.raw.id)
+                        }
+                    }
+                } else {
+                    abandonedPendingSendIds.insert(msg.id)
+                }
             }
             messages.removeSubrange(uiFrom...)
         }

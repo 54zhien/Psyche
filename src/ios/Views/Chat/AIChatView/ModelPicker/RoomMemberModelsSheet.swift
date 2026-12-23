@@ -138,7 +138,7 @@ struct RoomMemberModelsSheet: View {
 
     private func memberRow(_ row: MemberRowModel) -> some View {
         HStack(spacing: PsycheSpacing.smPlus) {
-            BloubAvatar(name: row.bot.name, size: 30)
+            BloubAvatar(name: row.bot.name, size: 30, botID: row.bot.id)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {

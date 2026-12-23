@@ -66,8 +66,8 @@ print("\n▶️  gesture split")
 check("tap = primary action, long-press = menu (iOS 26 Menu; iOS 16-25 Button + contextMenu)",
       button.contains("} primaryAction: { [primaryActionBox] in\n            primaryActionBox.action()\n        }")
       && button.contains("Button(action: primaryAction) { label() }"))
-check("send and queue buttons both use it",
-      button.contains("returnModeMenu(primaryAction: onEnqueue)") && button.contains("returnModeMenu(primaryAction: { if canSend { onSend() } })"))
+check("the same send button is used while processing",
+      !button.contains("onEnqueue") && button.contains("returnModeMenu(primaryAction: { if canSend { onSend() } })"))
 let codeLines = button.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
 check("grey button is NOT .disabled (that would kill the long-press too)",
       !codeLines.contains { $0.contains(".disabled(!canSend)") })

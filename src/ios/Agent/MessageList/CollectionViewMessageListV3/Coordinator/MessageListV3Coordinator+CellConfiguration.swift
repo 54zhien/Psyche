@@ -114,8 +114,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 let message = messages[msgIdx]
                 cell.backgroundColor = .clear
                 let botName = vm.activeBotProfile?.name
+                let botID = vm.activeBotProfile?.id
                 let config = UIHostingConfiguration {
-                    BridgedAssistantHeaderV3(message: message, maxWidth: width, botName: botName,
+                    BridgedAssistantHeaderV3(message: message, maxWidth: width, botName: botName, botID: botID,
                                             onOpenSoulSettings: onOpenSoulSettings)
                         .transaction { $0.disablesAnimations = true }
                         .environmentObject(vm)
@@ -340,9 +341,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// [T-scroll-first-build-once] Exact cell height for a finished
         /// assistant text block that has not been measured yet, or nil.
         /// Text below `firstSeedMinChars` is cheap to build twice and keeps
-        /// the measured path. The text column is the block's frame inside
-        /// BridgedAssistantBlockV3 (16 pt padding each side, capped at
-        /// `maxWidth`), and AssistantBlockView adds 2 pt above and below.
+        /// the measured path. The text column excludes the bubble padding.
         private func firstDisplaySeed(for item: MessageListItem, messages: [ChatMessage],
                                       collectionWidth: CGFloat, maxWidth: CGFloat) -> CGFloat? {
             guard case .assistantBlock(let msgId, let blockId) = item,
@@ -350,8 +349,7 @@ extension CollectionViewMessageListV3.Coordinator {
                   let block = messages[msgIdx].blocks.first(where: { $0.id == blockId }),
                   case .text = block.kind,
                   block.content.count >= Self.firstSeedMinChars else { return nil }
-            var textWidth = collectionWidth - 32
-            if maxWidth > 0 { textWidth = min(textWidth, maxWidth) }
+            let textWidth = BotBubbleMetrics.textWidth(collectionWidth, limit: maxWidth)
             #if DEBUG
             let seedStart = CACurrentMediaTime()
             #endif
@@ -368,7 +366,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     b: Double(height), note: "blk=\(blockId.uuidString.prefix(8)) len=\(block.content.count) w=\(Int(textWidth))")
             }
             #endif
-            return height + 4
+            return height + 2 * BotBubbleMetrics.outerVertical
         }
 
         private static let firstSeedMinChars = 200

@@ -8,7 +8,7 @@ import SwiftUI
 
 // MARK: - Flat Row Shell
 
-/// Shared large-row layout for Bots and rooms: 72pt avatar, title + timestamp
+/// Shared large-row layout for Bots and rooms: 80pt avatar, title + timestamp
 /// on the first line, preview below. No card chrome, dividers, or badges.
 private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
     let title: String
@@ -131,7 +131,7 @@ struct HomeBotListRow: View {
     private var avatar: some View {
         BloubAvatar(
             name: bot.name,
-            size: HomeDockMetrics.botRowHeight,
+            size: HomeDockMetrics.botRowHeight, botID: bot.id,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: HomeDockMetrics.botRowHeight),
             activity: status.portraitActivity

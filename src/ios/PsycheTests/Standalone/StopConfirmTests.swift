@@ -91,7 +91,7 @@ check("dialog buttons: Stop (destructive) + Keep Running (cancel)",
       stopBranch.contains("Button(AppLocalized(\"Stop\"), role: .destructive)") && stopBranch.contains("Button(AppLocalized(\"Keep Running\"), role: .cancel) {}"))
 check("dialog message", stopBranch.contains("Text(AppLocalized(\"The current reply and any running tools will be stopped.\"))"))
 check("Stop re-checks the turn before stopping", stopBranch.contains("guard StopConfirmPolicy.confirmStillApplies("))
-check("the queue / send branches never ask", !(between(button, "} else if vm.isProcessing && canEnqueue {", "} else if isBusy && !canSend {") ?? "x").contains("StopConfirmPolicy"))
+check("sending a follow-up never asks for stop confirmation", !button.contains("onEnqueue") && button.contains("returnModeMenu(primaryAction: { if canSend { onSend() } })"))
 check("busy branches stay inside body (other suites anchor there)", button.contains("    var body: some View {\n        Group {"))
 check("dialog closes when its turn ends (publisher, not onChange)",
       button.contains(".onReceive(vm.$isProcessing)") && button.contains("processingEndCount &+= 1"))

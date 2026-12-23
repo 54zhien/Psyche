@@ -217,6 +217,7 @@ extension AIChatViewModel {
         // [T-user-ask] A question waiting on the user ends with the run.
         cancelPendingUserAsk()
         userDidCancel = true
+        conversationInputs.stop()
         currentTask?.cancel()
         currentTask = nil
         dropPresetsOfStoppedTurn()  // [T-preset-cleared-on-stop]

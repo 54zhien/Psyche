@@ -1,0 +1,35 @@
+"""Compile the real home controls without the device-only iSH binaries."""
+from pathlib import Path
+import shutil
+import sys
+
+ios = Path("src/ios")
+views = ios / "Views"
+out = Path(sys.argv[1])
+app = out / "App"
+app.mkdir(parents=True, exist_ok=True)
+tests = out / "Tests"
+tests.mkdir(exist_ok=True)
+shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
+for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
+             "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics"]:
+    shutil.copy(views / (part + ".swift"), app)
+
+home = (views / "ContentView/HomeBotListView.swift").read_text()
+surfaces = (views / "DesignSystem/PsycheSurfaces.swift").read_text()
+
+
+def section(start, end):
+    first = home.index(start)
+    return home[first:home.index(end, first)]
+
+
+source = Path(__file__).with_name("Fixture.swift.in").read_text()
+source = source.replace("// METRICS", section("enum HomeDockMetrics", "extension ContentView"))
+source = source.replace("// OVERLAYS", section(".overlay(alignment: .top)", ".task(id: botRoomStore.revision)"))
+source = source.replace("// SETTINGS", section("private var homeProfileButton", "private var homeNewBotButton").rstrip().removesuffix("@ViewBuilder"))
+source = source.replace("// PRESENT", section("private func presentSettings()", "private func botTimestamp"))
+source += home[home.index("private struct HomeBottomSearchDock"):]
+source += "\n" + surfaces[surfaces.index("struct PsycheLiquidGlassContainer"):]
+(app / "Fixture.swift").write_text(source)
+shutil.copy(Path(__file__).with_name("project.yml"), out)

@@ -277,9 +277,10 @@ private struct ChatExportHeaderView: View {
     private static let avatarSize: CGFloat = 28
 
     let botName: String?
+    let botID: String?
 
     private var avatar: some View {
-        BloubAvatar(name: botName ?? SoulStore.cachedMetadata.name, size: Self.avatarSize, live: false)
+        BloubAvatar(name: botName ?? SoulStore.cachedMetadata.name, size: Self.avatarSize, botID: botID, live: false)
     }
 
     /// "model · date" on one line when it fits; otherwise one part per line, so a
@@ -551,7 +552,7 @@ final class ChatExportRenderer {
         // (an empty title names it "Chat <date>").
         let header = options.hideHeader ? nil
             : ChatExportHeaderView(title: title, subtitle: Self.subtitle(for: covered, model: vm.resolveCurrentEntry()?.model.displayName),
-                                   width: canvas, botName: vm.activeBotProfile?.name)
+                                   width: canvas, botName: vm.activeBotProfile?.name, botID: vm.activeBotProfile?.id)
         let fileTitle = options.hideHeader ? "" : title
         logger.info("[ChatExport] start format=\(options.format.rawValue) groups=\(groups.count) cells=\(groups.joined().count) canvas=\(Int(canvas)) wide=\(options.wideLayout) dark=\(options.dark) adaptiveTables=\(options.adaptiveTables) splitBlocks=\(chunks.count) header=\(!options.hideHeader)")
 

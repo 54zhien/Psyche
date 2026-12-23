@@ -39,13 +39,11 @@ struct ChatSendButton: View {
     @ObservedObject var vm: AIChatViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let canSend: Bool
-    let canEnqueue: Bool
     /// [T-voice-send-lock] Send was tapped while voice input still owed text:
     /// the mic is stopping and recognition is finishing, then the message goes
     /// out by itself. Until then the button is busy, not tappable.
     var isWaitingToSendVoice: Bool = false
     let onSend: () -> Void
-    let onEnqueue: () -> Void
     /// Reports the full busy state (own loop, sub agents, scheduled follow-up)
     /// upward so the composer can decide when the send ellipse must stay
     /// visible even though the input is empty (Stop takes its place there).
@@ -115,7 +113,7 @@ struct ChatSendButton: View {
         Group {
             // [T-voice-send-lock] First, before every other state: while the send
             // waits for recognition the button would otherwise still look like
-            // Send (or Queue) and take taps for seconds with nothing visible
+            // Send and take taps for seconds with nothing visible
             // happening, which reads as "the tap did not register". Not a control:
             // nothing to press, so nothing to press twice. Same footprint as
             // the glyphs below, so the row does not move.
@@ -129,12 +127,6 @@ struct ChatSendButton: View {
                     .contentShape(ComposerControlHitShape())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("Transcribing, then sending…", comment: "Voice input: status while a tapped Send waits for speech recognition to finish"))
-            } else if vm.isProcessing && canEnqueue {
-                returnModeMenu(primaryAction: onEnqueue) {
-                    actionGlyph(.arrowUp)
-                }
-                .accessibilityLabel(Text("Add to queue", comment: "VoiceOver label for the send button while a reply is generating"))
-                .accessibilityHint(Text("Queues this message to send after the current reply finishes", comment: "VoiceOver hint for the queue button"))
             } else if isBusy && !canSend {
                 // Stop. When only a sub agent is running, cancelling stops it
                 // rather than a (non-existent) reply — vm.cancel() covers both,
@@ -217,7 +209,6 @@ struct ChatSendButton: View {
         // time the stop button appears.
         .buttonStyle(ComposerSendPressStyle())
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: canSend)
-        .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: canEnqueue)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isBusy)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isWaitingToSendVoice)
         .onReceive(vm.$isProcessing) { processing in

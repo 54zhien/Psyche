@@ -51,6 +51,21 @@ extension ChatStore {
             )
         """)
 
+        // A human can speak while an assistant/tool pair is still open.
+        // Keep the message durable without splitting that pair in sort_order.
+        exec("""
+            CREATE TABLE IF NOT EXISTS conversation_inputs (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                payload TEXT NOT NULL
+            )
+        """)
+        exec("CREATE INDEX IF NOT EXISTS conversation_inputs_session ON conversation_inputs(session_id)")
+        exec("""
+            CREATE TRIGGER IF NOT EXISTS discard_conversation_inputs AFTER DELETE ON sessions
+            BEGIN DELETE FROM conversation_inputs WHERE session_id = OLD.id; END
+        """)
+
         exec("""
             CREATE TABLE IF NOT EXISTS messages (
                 id          TEXT PRIMARY KEY,

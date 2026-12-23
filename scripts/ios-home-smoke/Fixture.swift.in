@@ -1,0 +1,62 @@
+import SwiftUI
+
+// METRICS
+
+@main
+struct FixtureApp: App {
+    var body: some Scene {
+        WindowGroup { NavigationStack { Fixture() } }
+    }
+}
+
+// Stand-ins for app data, vector icons and the destination only.
+enum HomeFilterKind: String, CaseIterable, Identifiable {
+    case working
+    var id: String { rawValue }
+    var title: LocalizedStringKey { "Working" }
+}
+enum MacOS27GlassWorkaround { static let isActive = false }
+enum PsycheSpacing { static let px: CGFloat = 1; static let sm: CGFloat = 8 }
+typealias PsychePressableButtonStyle = PlainButtonStyle
+struct PsycheIconView: View {
+    let systemName: String
+    let size: CGFloat
+    var body: some View { Image(systemName: systemName).font(.system(size: size)) }
+}
+func PsycheLabel(_ title: LocalizedStringKey, systemName: String) -> some View {
+    Label(title, systemImage: systemName)
+}
+
+private struct Fixture: View {
+    enum Sheet { case settings }
+    @State private var activeToolSheet: Sheet?
+    @State private var searchText = ""
+    @State private var searchFocused = false
+    @State private var homeDockClearance: CGFloat = 0
+    @State private var activeHomeFilter: HomeFilterKind?
+    let navigationPath: [String] = []
+    let concentricEdgeInset: CGFloat = 24
+    let restingInset: CGFloat = 24
+    let reduceMotion = false
+    let hasHomeProfileMenu = true
+    var homeProfileMenu: some View { Button("Sync Status") {} }
+    var homeNewBotButton: some View { Button("New") {} }
+    func openInbox() {}
+    func dismissSearch() { searchFocused = false; searchText = "" }
+    func dismissNovaKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+    var body: some View {
+        let topHeight: CGFloat = 115
+        ScrollView {
+            Color.blue.frame(height: 2000)
+        }
+        // OVERLAYS
+        .fullScreenCover(isPresented: Binding(get: { activeToolSheet == .settings },
+                                              set: { if !$0 { activeToolSheet = nil } })) {
+            Button("Close") { activeToolSheet = nil }.accessibilityIdentifier("settings.close")
+        }
+    }
+    // PRESENT
+    // SETTINGS
+}

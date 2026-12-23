@@ -16,10 +16,6 @@ struct SwipeToSendHint: View {
     let progress: CGFloat
     let armFraction: CGFloat
     let location: CGPoint
-    /// When true, the capsule advertises "Release to queue" instead of
-    /// "Release to send" — used while the agent is mid-stream and the
-    /// gesture will be routed through `performEnqueue()`.
-    var isEnqueue: Bool = false
 
     var body: some View {
         if progress > 0 {
@@ -41,9 +37,7 @@ struct SwipeToSendHint: View {
                     .foregroundStyle(chipBg)
                     .background(Circle().fill(chipFg).padding(4))
                     .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
-                Text(isEnqueue
-                     ? AppLocalized("Release to queue")
-                     : AppLocalized("Release to send"))
+                Text(AppLocalized("Release to send"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(chipFg)
                     .padding(.horizontal, 14)

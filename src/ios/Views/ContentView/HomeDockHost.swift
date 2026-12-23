@@ -1,0 +1,144 @@
+import SwiftUI
+import UIKit
+
+/// Neither fade depends on scroll velocity or a particular UIKit scroll view hierarchy.
+struct HomeTopFade: View {
+    let height: CGFloat
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: PsycheColors.bgCanvas, location: 0),
+            .init(color: PsycheColors.bgCanvas.opacity(0.96), location: 0.46),
+            .init(color: PsycheColors.bgCanvas.opacity(0.65), location: 0.68),
+            .init(color: PsycheColors.bgCanvas.opacity(0), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+        .frame(height: height + 36)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct HomeDockHost<Dock: View>: UIViewControllerRepresentable {
+    let height: CGFloat
+    let restingInset: CGFloat
+    let isHome: Bool
+    let focused: Bool
+    @Binding var clearance: CGFloat
+    @ViewBuilder let dock: () -> Dock
+
+    func makeUIViewController(context: Context) -> HomeDockController<Dock> {
+        HomeDockController(root: dock(), height: height)
+    }
+
+    func updateUIViewController(_ controller: HomeDockController<Dock>, context: Context) {
+        controller.update(root: dock(), restingInset: restingInset, isHome: isHome,
+                          focused: focused, clearance: $clearance)
+    }
+}
+
+private final class DockOverlayView: UIView {
+    weak var controls: UIView?
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let controls else { return nil }
+        return controls.hitTest(convert(point, to: controls), with: event)
+    }
+}
+
+private final class DockFadeView: UIView {
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let gradient = layer as? CAGradientLayer else { return }
+        let color = PsycheUIColors.bgCanvas.resolvedColor(with: traitCollection)
+        gradient.colors = [0, 0.55, 0.93, 1].map { color.withAlphaComponent($0).cgColor }
+        gradient.locations = [0, 0.32, 0.65, 1]
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        setNeedsLayout()
+    }
+}
+
+/// The keyboard guide and dock share the same, full-height coordinate system.
+/// Only the list clearance crosses back into SwiftUI, never the animated dock position.
+final class HomeDockController<Dock: View>: UIViewController {
+    private let host: UIHostingController<Dock>
+    private let height: CGFloat
+    private var resting: NSLayoutConstraint!
+    private var raised: NSLayoutConstraint!
+    private var clearance: Binding<CGFloat>?
+    private var lastClearance: CGFloat = -1
+    private var focused = false
+
+    init(root: Dock, height: CGFloat) {
+        self.host = UIHostingController(rootView: root)
+        self.height = height
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func loadView() {
+        let overlay = DockOverlayView()
+        view = overlay
+        overlay.backgroundColor = .clear
+        let fade = DockFadeView()
+        fade.isUserInteractionEnabled = false
+        fade.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(fade)
+        addChild(host)
+        if #available(iOS 16.4, *) { host.safeAreaRegions = [] }
+        let dock = host.view!
+        dock.backgroundColor = .clear
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(dock)
+        overlay.controls = dock
+        host.didMove(toParent: self)
+        let guide = overlay.keyboardLayoutGuide
+        if #available(iOS 17.0, *) { guide.usesBottomSafeArea = false }
+        resting = dock.bottomAnchor.constraint(equalTo: overlay.bottomAnchor)
+        resting.priority = .defaultHigh
+        raised = dock.bottomAnchor.constraint(lessThanOrEqualTo: guide.topAnchor, constant: -12)
+        NSLayoutConstraint.activate([
+            dock.heightAnchor.constraint(equalToConstant: height),
+            dock.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
+            dock.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
+            resting,
+            fade.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
+            fade.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
+            fade.topAnchor.constraint(equalTo: dock.topAnchor, constant: -36),
+            fade.bottomAnchor.constraint(equalTo: dock.bottomAnchor, constant: 44)
+        ])
+    }
+
+    func update(root: Dock, restingInset: CGFloat, isHome: Bool, focused: Bool, clearance: Binding<CGFloat>) {
+        loadViewIfNeeded()
+        self.clearance = clearance
+        self.focused = focused && isHome
+        host.rootView = root
+        resting.constant = -restingInset
+        if #available(iOS 17.0, *) {
+            raised.isActive = isHome
+        } else if !isHome {
+            raised.isActive = false
+        } else if focused {
+            raised.isActive = true
+        }
+        view.setNeedsLayout()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if #unavailable(iOS 17.0), !focused, raised.isActive,
+           view.keyboardLayoutGuide.layoutFrame.height <= view.safeAreaInsets.bottom + 1 {
+            raised.isActive = false
+        }
+        let value = view.bounds.maxY - host.view.frame.minY
+        guard value >= height, abs(value - lastClearance) > 0.5 else { return }
+        lastClearance = value
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lastClearance == value else { return }
+            self.clearance?.wrappedValue = value
+        }
+    }
+}

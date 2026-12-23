@@ -40,7 +40,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// into: the last one that is not a queued candidate bubble. See
         /// `LiveTail`.
         static func liveTailMessage(in messages: [ChatMessage]) -> ChatMessage? {
-            LiveTail.index(in: messages, isQueuedCandidate: { $0.isQueued }).map { messages[$0] }
+            LiveTail.index(in: messages, isQueuedCandidate: { $0.isQueued || $0.awaitingHistoryEntry }).map { messages[$0] }
         }
 
         /// [T-ios-earlier-stream-seed-freeze] Ids of every assistant message
@@ -282,7 +282,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 switch block.kind {
                 case .text:
                     if let attrStr = block.cachedAttributedString {
-                        let textWidth = max(width - 32, 100)
+                        let textWidth = BotBubbleMetrics.textWidth(width)
                         // [T-ios-longreply-boundingRect-watchdog] CTFramesetter instead
                         // of NSAttributedString.boundingRect. estimateItemHeight runs
                         // in prefetch/scroll-back for every not-yet-measured cell;
@@ -293,11 +293,11 @@ extension CollectionViewMessageListV3.Coordinator {
                         // block's cachedAttributedString is attachment-free markdown
                         // text (attachments render as separate blocks), so it's safe.
                         let textH = SelectableMarkdownView.ctFramesetterHeight(for: attrStr, width: textWidth)
-                        // +12 = text view insets (8) + SwiftUI wrapper vertical
-                        // padding (4). This CT path is the coarse prefetch
+                        // Text view and wrapper jointly provide the bubble insets.
+                        // This CT path is the coarse prefetch
                         // fallback; the seed loop's precalc uses the exact
                         // render-engine measure (measureAttributedStringHeight).
-                        return textH + 12
+                        return textH + 2 * BotBubbleMetrics.vertical
                     }
                     return Self.estimateTextBlockHeight(block.content, width: width, scale: scale, lineHeight: lineHeight)
                 case .thinking:
@@ -377,13 +377,13 @@ extension CollectionViewMessageListV3.Coordinator {
             // measured. See MarkdownHeightEstimate. `scale` / `lineHeight` are
             // the old model's inputs, kept for the call sites.
             let base = FontSettings.shared.scaledMessage(16.5)
-            let textWidth = max(width - 32, 100)
+            let textWidth = BotBubbleMetrics.textWidth(width)
             let metrics = Self.estimateLineMetrics(base)
             let estimate = MarkdownHeightEstimate(
                 textWidth: textWidth, baseFontSize: base,
                 latinLineHeight: metrics.latin, wideLineHeight: metrics.wide,
                 imageHeight: { Self.estimateMarkdownImageHeight(line: $0, containerWidth: textWidth) })
-            return estimate.height(of: content)
+            return estimate.height(of: content) - 12 + 2 * BotBubbleMetrics.vertical
         }
 
         /// Line heights at the renderer's base size: the system font, and the

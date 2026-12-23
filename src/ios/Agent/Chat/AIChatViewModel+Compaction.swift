@@ -538,33 +538,11 @@ extension AIChatViewModel {
         pendingSendAttachments = []
         pendingSendIsFromComposer = false
 
-        // Show the message as queued immediately
-        // [T-paste-live-bubble-card] Same birth-time plan as send()/enqueue:
-        // literal stays in the bubble text, cards are born with the row, the
-        // drain writes files to the planned ids.
-        let pastePlanned = planPastedCards(for: text, fromComposer: fromComposer)
-        let queuedPrompt = QueuedPrompt(text: text, attachments: atts,
-                                        pastePlan: pastePlanned.plan)
-        promptQueue.append(queuedPrompt)
-        let chatMsg = ChatMessage(role: .user, content: text, isQueued: true)
-        chatMsg.queuedPromptId = queuedPrompt.id
-        chatMsg.inputAttachments = atts
-        chatMsg.attachments = pastePlanned.metas
-        messages.append(chatMsg)
-        scrollToBottomSignal.send()
-
-        // Find the last active non-queued message as compact target
         let activeMessages = messages.filter {
             $0.role != .compactDivider && $0.role != .systemInfo && !$0.isCompactedHistory && !$0.isQueued
         }
         guard activeMessages.count > 1, let lastActive = activeMessages.last else {
-            // Not enough to compact — send the queued message directly
-            promptQueue.removeAll { $0.id == queuedPrompt.id }
-            messages.removeAll { $0.queuedPromptId == queuedPrompt.id }
             skipCompactCheck = true
-            // A composer-sourced text is sent the composer way (it is still the
-            // draft being committed, and send() clears it); a programmatic one
-            // rides the argument and leaves the composer alone.
             if fromComposer {
                 attachments = atts
                 inputText = text
@@ -573,6 +551,20 @@ extension AIChatViewModel {
                 send(overrideText: text, submittedAttachments: atts)
             }
             return
+        }
+        if fromComposer {
+            acceptConversationInput(text: text, files: atts)
+        } else {
+            let pastePlanned = planPastedCards(for: text, fromComposer: fromComposer)
+            let queuedPrompt = QueuedPrompt(text: text, attachments: atts,
+                                            pastePlan: pastePlanned.plan)
+            promptQueue.append(queuedPrompt)
+            let chatMsg = ChatMessage(role: .user, content: text, isQueued: true)
+            chatMsg.queuedPromptId = queuedPrompt.id
+            chatMsg.inputAttachments = atts
+            chatMsg.attachments = pastePlanned.metas
+            messages.append(chatMsg)
+            scrollToBottomSignal.send()
         }
 
         let target = lastActive
@@ -606,7 +598,7 @@ extension AIChatViewModel {
     /// `postCompactDrainPending` dedups the two schedulers; drainQueuedPrompts'
     /// own reentrancy guard stays the last line of defense.
     func schedulePostCompactDrain() {
-        guard !promptQueue.isEmpty else { return }
+        guard conversationInputs.hasNewInput || !promptQueue.isEmpty else { return }
         guard !postCompactDrainPending else { return }
         postCompactDrainPending = true
         logger.info("[Compact] scheduling post-compact drain — \(self.promptQueue.count) queued prompt(s)")

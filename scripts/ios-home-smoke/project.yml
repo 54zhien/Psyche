@@ -1,0 +1,36 @@
+name: HomeSmoke
+options:
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: "5.0"
+targets:
+  HomeSmoke:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.imzhien.psyche.homefixture
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  HomeInteractions:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.imzhien.psyche.homeinteractions
+        TEST_TARGET_NAME: HomeSmoke
+    dependencies:
+      - target: HomeSmoke
+schemes:
+  HomeSmoke:
+    build:
+      targets:
+        HomeSmoke: all
+        HomeInteractions: [test]
+    test:
+      targets: [HomeInteractions]

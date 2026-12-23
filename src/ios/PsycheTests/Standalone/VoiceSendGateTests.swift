@@ -239,9 +239,9 @@ check("the timer cannot outlive the view model", block(vm, "    deinit {").conta
 
 let submit = block(send, "    func submitAfterVoice() {")
 check("what follows a finished wait never waits again (no second wait, no second send)",
-      submit.contains("performEnqueue(afterVoice: true)") && submit.contains("performSend(afterVoice: true)")
+      !send.contains("performEnqueue(") && submit.contains("performSend(afterVoice: true)")
       && send.contains("func performSend(afterVoice: Bool = false) {\n        if !afterVoice, deferSendUntilVoiceFinished() { return }")
-      && send.contains("func performEnqueue(afterVoice: Bool = false) {\n        if !afterVoice, deferSendUntilVoiceFinished() { return }"))
+      && submit.contains("(vm.isReady || vm.isProcessing) && !vm.hasLoadingAttachments"))
 check("… and decides by what the composer holds, so an empty recognition sends nothing",
       !code(submit).contains("canSend") && !code(submit).contains("canEnqueue")
       && submit.contains("let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty")
@@ -254,9 +254,9 @@ check("the busy state is exactly the pending wait, in voice mode",
 let body = block(button, "    var body: some View {")
 check("the send button shows it before any other state, as a spinner that is not a control",
       index(body, "if isWaitingToSendVoice {") > 0
-      && index(body, "if isWaitingToSendVoice {") < index(body, "} else if vm.isProcessing && canEnqueue {")
+      && index(body, "if isWaitingToSendVoice {") < index(body, "} else if isBusy && !canSend {")
       && { let busy = body.components(separatedBy: "if isWaitingToSendVoice {").dropFirst().first?
-              .components(separatedBy: "} else if vm.isProcessing && canEnqueue {").first ?? ""
+              .components(separatedBy: "} else if isBusy && !canSend {").first ?? ""
            return busy.contains("ProgressView()") && !busy.contains("Button {") && !busy.contains("Button(") && !busy.contains("returnModeMenu") && busy.contains(".accessibilityLabel(") }())
 check("the voice panel says why", panel.contains("if viewModel.isFinishingForSend {\n            return AppLocalized(\"Transcribing, then sending…\""))
 

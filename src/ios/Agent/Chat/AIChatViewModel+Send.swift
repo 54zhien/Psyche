@@ -42,12 +42,13 @@ extension AIChatViewModel {
         // [T-ios-retry-keyboard] A real send clears the retry origin, so the
         // flag can never leak from a retried turn into the next fresh one and
         // suppress a focus the user does want.
-        turnStartedByRetry = false
+        if !isProcessing { turnStartedByRetry = false }
 
         // [T-ios-photo-pick-placeholder] Drop any non-ready attachments (failed
         // photo loads, or a stray still-loading placeholder) so only fully-loaded
         // files are sent. `canSend` already blocks sending while anything loads,
         // so in practice this just prunes failed chips the user left in place.
+        if usingComposer && hasLoadingAttachments { return }
         if usingComposer { attachments.removeAll { $0.loadState != .ready } }
 
         // [T-paste-mediaref] The draft's `[Pasted#N]` literals are NO LONGER
@@ -82,6 +83,15 @@ extension AIChatViewModel {
                 logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] send() deferred while Bot part rollover is in flight")
             } else {
                 logger.warning("🔑DRAFT [vm=\(self.vmInstanceId)] send() ignored while Bot part rollover is in flight (empty)")
+            }
+            return
+        }
+        if usingComposer, isProcessing {
+            guard !text.isEmpty || !pendingAttachments.isEmpty else { return }
+            acceptConversationInput(text: text, files: pendingAttachments)
+            if usingComposer {
+                inputText = ""
+                attachments = []
             }
             return
         }
@@ -319,6 +329,13 @@ extension AIChatViewModel {
 
         currentTask = Task { [weak self] in
             guard let self else { return }
+
+            // A stopped reply must never restart on its own. Keep the user's
+            // interrupted messages in chronological order on their next send.
+            if !self.conversationInputs.interrupted.isEmpty {
+                _ = await self.admitConversationInputs(self.conversationInputs.interrupted)
+                guard !Task.isCancelled else { return }
+            }
 
             // Lazily create session before persisting anything
             await self.ensureSession()
@@ -1392,7 +1409,11 @@ extension AIChatViewModel {
                 let deferredText = deferred.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !deferredText.isEmpty || !deferred.attachments.isEmpty else { continue }
                 if newVM.isProcessing {
-                    newVM.enqueuePrompt(overrideText: deferredText, submittedAttachments: deferred.attachments)
+                    if deferred.fromComposer {
+                        newVM.acceptConversationInput(text: deferredText, files: deferred.attachments)
+                    } else {
+                        newVM.enqueuePrompt(overrideText: deferredText, submittedAttachments: deferred.attachments)
+                    }
                 } else {
                     newVM.skipCompactCheck = true
                     if deferred.fromComposer {

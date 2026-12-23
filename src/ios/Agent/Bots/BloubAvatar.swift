@@ -4,8 +4,9 @@ import UIKit
 struct BloubAvatar: View {
     let name: String
     let size: CGFloat
+    var botID: String? = nil
     var ringColor: Color? = nil
-    var ringWidth: CGFloat = 0
+    var ringWidth: CGFloat? = nil
     var activity: BloubActivity = .idle
     var live: Bool? = nil
     @Environment(\.displayScale) private var displayScale
@@ -17,8 +18,8 @@ struct BloubAvatar: View {
     var body: some View {
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
         let ring = UIColor(ringColor ?? PsycheColors.bgCanvas).resolvedColor(with: traits)
-        let width = ringWidth > 0 ? ringWidth : max(1, size * 0.043)
-        let style = BloubStyle(id: BloubProfile.identity(name), size: size, scale: displayScale,
+        let width = ringWidth ?? max(1, size * 0.043)
+        let style = BloubStyle(id: BloubProfile.identity(botID ?? name), size: size, scale: displayScale,
                                border: ring, width: width)
         Group {
             if !snapshot && !reduceMotion && (live ?? (size >= 40 || activity != .idle)) {
@@ -37,6 +38,7 @@ struct BloubAvatar: View {
 struct BloubAvatarPreview: View {
     let name: String
     let size: CGFloat
+    var botID: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var playing = false
     @State private var activity = BloubActivity.idle
@@ -46,7 +48,7 @@ struct BloubAvatarPreview: View {
             playing.toggle()
         } label: {
             Color.clear.frame(width: size, height: size)
-                .overlay { BloubAvatar(name: name, size: size, activity: activity) }
+                .overlay { BloubAvatar(name: name, size: size, botID: botID, activity: activity) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

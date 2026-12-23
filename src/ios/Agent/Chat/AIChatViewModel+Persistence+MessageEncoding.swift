@@ -22,7 +22,7 @@ extension AIChatViewModel {
     /// through by the three user-message persist sites. Persistence cannot
     /// re-derive this itself: by the time we get here the literal is gone from
     /// the text and the buffer entry is consumed.
-    func buildRawMessage(_ msg: AgentMessage, tokenUsage: TokenUsage? = nil, snapshots: [String: (toolName: String, snapshot: ToolSnapshot)] = [:], thoughtSignatures: [String: String] = [:], reasoningContent: String? = nil, streamInterruptCount: Int = 0, toolStatuses: [String: String] = [:], modelEntryId: String? = nil, pastedParts: [String: [ContentPart]] = [:]) async -> RawMessage? {
+    func buildRawMessage(_ msg: AgentMessage, tokenUsage: TokenUsage? = nil, snapshots: [String: (toolName: String, snapshot: ToolSnapshot)] = [:], thoughtSignatures: [String: String] = [:], reasoningContent: String? = nil, streamInterruptCount: Int = 0, toolStatuses: [String: String] = [:], modelEntryId: String? = nil, pastedParts: [String: [ContentPart]] = [:], messageID: String = UUID().uuidString, submittedAt: Date? = nil) async -> RawMessage? {
         await ensureSession()
         guard let sessionId else { return nil }
 
@@ -43,9 +43,9 @@ extension AIChatViewModel {
         }
 
         var raw = RawMessage(
-            id: UUID().uuidString, sessionId: sessionId,
+            id: messageID, sessionId: sessionId,
             role: msg.role == .user ? .user : .assistant,
-            parts: parts, createdAt: Date(), tokenUsage: storedUsage,
+            parts: parts, createdAt: submittedAt ?? Date(), tokenUsage: storedUsage,
             reasoningContent: reasoningContent ?? msg.reasoningContent,
             streamInterruptCount: streamInterruptCount
         )

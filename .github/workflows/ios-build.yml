@@ -20,6 +20,11 @@ on:
         options:
           - Release
           - Debug
+      verify_home:
+        description: "Check the home controls with an iPhone simulator"
+        required: false
+        default: false
+        type: boolean
       aojit_mode:
         description: "AOJIT native ARM64 image set (core=8 key modules, full=23 modules, off=stub)"
         required: false
@@ -43,6 +48,46 @@ env:
   ISH_ARM64_SHA: 8a61cd5d3a6e226d6a56cfd556123b8658225f69
 
 jobs:
+  home-interactions:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_home
+    name: Exercise home controls on iPhone
+    permissions:
+      contents: read
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run home controls in a simulator host
+        run: |
+          set -euo pipefail
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          python3 scripts/ios-home-smoke/prepare.py "$RUNNER_TEMP/HomeSmoke"
+          cd "$RUNNER_TEMP/HomeSmoke"
+          xcodegen generate
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for r in sorted(runtimes, reverse=True) if "iOS-26" in r
+                     for d in runtimes[r] if d["name"].startswith("iPhone")))')
+          xcodebuild test -project HomeSmoke.xcodeproj -scheme HomeSmoke \
+            -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/Home.xcresult" -quiet
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/Home.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Home.xcresult" --output-path "$RUNNER_TEMP/Screenshots"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: home-simulator
+          path: ${{ runner.temp }}/Screenshots
+          if-no-files-found: ignore
+
   build-ios:
     name: Build Psyche iOS (Xcode 26)
     runs-on: macos-26
@@ -288,6 +333,9 @@ jobs:
       - name: Verify composer isolation, message editing and bubble layout
         run: |
           set -euo pipefail
+          xcrun swiftc src/ios/Agent/Bots/ConversationInputs.swift \
+            src/ios/PsycheTests/Standalone/ConversationInputChecks.swift -o "$RUNNER_TEMP/psyche-input-checks"
+          "$RUNNER_TEMP/psyche-input-checks"
           for check in ProgrammaticPromptComposerTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests; do
             xcrun swift "$PWD/src/ios/PsycheTests/Standalone/$check.swift"
           done

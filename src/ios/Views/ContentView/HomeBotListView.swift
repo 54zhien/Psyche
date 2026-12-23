@@ -2,14 +2,7 @@
 //  HomeBotListView.swift
 //  Psyche - home screen (Bot roster, Multi-Bot rooms, concentric bottom dock)
 //
-//  Primary root view inside NavigationStack:
-//  - Floating 44pt Liquid Glass top bar (settings gear + New Bot glass button)
-//  - Apple iOS 26 .soft top & bottom scroll-edge hosts via PsycheEdgeFade
-//  - ScrollView + LazyVStack with a top star strip (Main Bot + starred group
-//    chats), one flat Bot list, flat Rooms list, and fallback empty states
-//  - Instant search across Bots and Rooms
-//  - Exact 56pt concentric Liquid Glass bottom dock (Inbox + morphing Search capsule + Filter menu)
-//
+//  Native toolbar above a scrolling roster and a keyboard-pinned search dock.
 
 import SwiftUI
 import UIKit
@@ -18,13 +11,13 @@ enum HomeDockMetrics {
     static let pillHeight: CGFloat = 56
     static let topBarControlSize: CGFloat = 44
     static let topBarInsetHeight: CGFloat = 56
-    static let botRowHeight: CGFloat = 72
-    static let starAvatarSize: CGFloat = 84
-    static let starTileWidth: CGFloat = 96
+    static let botRowHeight: CGFloat = 80
+    static let starAvatarSize: CGFloat = 96
+    static let starTileWidth: CGFloat = 108
     static let starTileSpacing: CGFloat = 18
 
     static func avatarRingWidth(for size: CGFloat) -> CGFloat {
-        max(2, size * 0.047)
+        size >= starAvatarSize ? 5.5 : (size >= botRowHeight ? 4.5 : max(2, size * 0.056))
     }
 }
 
@@ -35,17 +28,9 @@ extension ContentView {
     }
 
     var homeBotListRoot: some View {
-        // Home lets the system keyboard safe area move the dock while its own
-        // search field is focused. A pushed chat still owns keyboard avoidance,
-        // so the mounted Home root ignores that keyboard during navigation.
-        let homeOwnsKeyboard = navigationPath.isEmpty && (searchFocused || homeKeyboardLatch)
-        // Home keeps the system navigation bar present but empty/transparent so
-        // popping back from a chat never toggles the bar between visible and
-        // hidden (that toggle shifted the chat toolbar buttons during the
-        // interactive swipe-back). The root therefore ignores the container top
-        // safe area — which now includes the bar — and insets its own floating
-        // top bar by the status bar height.
         let topSafeArea = PsycheDisplayGeometry.topSafeAreaInset
+        let restingInset = concentricEdgeInset
+        let topHeight = topSafeArea + HomeDockMetrics.topBarInsetHeight
 
         return HomeBotListScrollBody(
             didInitialLoad: didInitialLoad,
@@ -54,7 +39,8 @@ extension ContentView {
             activeHomeFilter: activeHomeFilter,
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
-            topInset: topSafeArea + HomeDockMetrics.topBarInsetHeight + 4,
+            topInset: topHeight + 4,
+            bottomInset: max(homeDockClearance, restingInset + HomeDockMetrics.pillHeight) + 20,
             botPreviewText: { botPreviewText($0) },
             botTimestamp: { botTimestamp($0) },
             onOpenBot: { openBot($0) },
@@ -101,57 +87,38 @@ extension ContentView {
                 activeHomeFilter = nil
             }
         )
-        .modifier(PsycheTopScrollEdgeHostModifier(
-            extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight,
-            minimumTopBarHeight: HomeDockMetrics.topBarInsetHeight
-        ))
-        .modifier(PsycheBottomScrollEdgeHost(clearance: PsycheMetrics.Conversation.bottomFadeHeight))
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HomeBottomSearchDock(
-                searchText: $searchText,
-                externalFocused: $searchFocused,
-                concentricEdgeInset: concentricEdgeInset,
-                activeFilter: activeHomeFilter,
-                onSelectFilter: { filter in
-                    withAnimation(PsycheMotion.resolved(.spring(response: 0.3, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
-                        activeHomeFilter = filter
-                    }
-                },
-                onOpenInbox: { openInbox() },
-                onScheduleSearch: { scheduleSearch() },
-                onDismissSearch: { dismissSearch() }
-            )
-            .padding(.bottom, concentricEdgeInset)
-        }
         .overlay(alignment: .top) {
-            homeTopBar
-                .padding(.top, topSafeArea)
+            HomeTopFade(height: topHeight)
+        }
+        .overlay {
+            HomeDockHost(height: HomeDockMetrics.pillHeight, restingInset: restingInset,
+                         isHome: navigationPath.isEmpty, focused: searchFocused,
+                         clearance: $homeDockClearance) {
+                HomeBottomSearchDock(
+                    searchText: $searchText,
+                    externalFocused: $searchFocused,
+                    concentricEdgeInset: concentricEdgeInset,
+                    activeFilter: activeHomeFilter,
+                    onSelectFilter: { filter in
+                        withAnimation(PsycheMotion.resolved(.spring(response: 0.3, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
+                            activeHomeFilter = filter
+                        }
+                    },
+                    onOpenInbox: { openInbox() },
+                    onDismissSearch: { dismissSearch() }
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
-        .background(HomeNavigationBarPassthrough(isActive: navigationPath.isEmpty))
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        .ignoresSafeArea(.keyboard, edges: homeOwnsKeyboard ? Edge.Set() : .bottom)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .onChange(of: searchFocused) { focused in
-            homeKeyboardLatchRevision &+= 1
-            if focused {
-                homeKeyboardLatch = true
-            } else {
-                let revision = homeKeyboardLatchRevision
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled, revision == homeKeyboardLatchRevision else { return }
-                    homeKeyboardLatch = false
-                }
-            }
-        }
-        .onChange(of: navigationPath) { _ in
-            // Leaving home for a pushed chat drops any lingering keyboard
-            // ownership immediately: the chat's keyboard (or its dismissal)
-            // must never lift the home dock.
-            homeKeyboardLatchRevision &+= 1
-            homeKeyboardLatch = false
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) { homeProfileButton }
+            ToolbarItem(placement: .navigationBarTrailing) { homeNewBotButton }
         }
         .task(id: botRoomStore.revision) {
             await refreshRoomLastMessagePreviews()
@@ -160,29 +127,16 @@ extension ContentView {
 
     // MARK: - Top Bar
 
-    private var homeTopBar: some View {
-        PsycheLiquidGlassContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                homeProfileButton
-                Spacer(minLength: 0)
-                homeNewBotButton
-            }
-            .padding(.horizontal, PsycheSpacing.lg)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
-        }
-    }
-
     private var homeProfileButton: some View {
         Button(action: presentSettings) {
             PsycheIconView(systemName: "gearshape", size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                .contentShape(Circle())
         }
-        .buttonStyle(PsychePressableButtonStyle())
-        .contextMenu { homeProfileMenu }
+        .accessibilityIdentifier("home.settings")
+        .modifier(HomeProfileMenu(enabled: hasHomeProfileMenu) { homeProfileMenu })
         .accessibilityLabel(Text("Settings"))
     }
 
@@ -205,11 +159,10 @@ extension ContentView {
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                .contentShape(Circle())
         } primaryAction: {
             presentNewBot()
         }
-        .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("New Bot"))
     }
 
@@ -231,6 +184,15 @@ extension ContentView {
         searchFocused = false
         dismissNovaKeyboard()
         navigationPath.append(HomeNavRoute.inbox)
+    }
+
+    private var hasHomeProfileMenu: Bool {
+        #if DEBUG
+        return true
+        #else
+        if #available(iOS 17.0, *) { return SyncV2Bootstrap.isEnabled }
+        return false
+        #endif
     }
 
     @ViewBuilder
@@ -323,6 +285,7 @@ private struct HomeBotListScrollBody: View {
     let roomLastMessagePreviews: [String: String]
     let sessions: [ChatSession]
     let topInset: CGFloat
+    let bottomInset: CGFloat
     let botPreviewText: (BotProfile) -> String?
     let botTimestamp: (BotProfile) -> Date
 
@@ -395,6 +358,7 @@ private struct HomeBotListScrollBody: View {
                 }
             }
             .padding(.top, topInset)
+            .padding(.bottom, bottomInset)
         }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
@@ -671,19 +635,19 @@ private struct HomeBottomSearchDock: View {
     }
 
     @Binding var searchText: String
-    var externalFocused: FocusState<Bool>.Binding
+    @Binding var externalFocused: Bool
+    @FocusState private var fieldFocused: Bool
     let concentricEdgeInset: CGFloat
     let activeFilter: HomeFilterKind?
     let onSelectFilter: (HomeFilterKind?) -> Void
     let onOpenInbox: () -> Void
-    let onScheduleSearch: () -> Void
     let onDismissSearch: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isEditingSearch = false
 
     private var isSearchExpanded: Bool {
-        externalFocused.wrappedValue || isEditingSearch
+        fieldFocused || isEditingSearch
     }
 
     var body: some View {
@@ -692,15 +656,12 @@ private struct HomeBottomSearchDock: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .frame(height: HomeDockMetrics.pillHeight)
-        // The TextField binds the parent's FocusState directly (no mirror
-        // @FocusState here): mirroring a child FocusState into a FocusState
-        // binding never updates the parent value or fires its onChange, so the
-        // home root never learned the search field was focused and never let
-        // the keyboard safe area lift the dock.
-        .onChange(of: externalFocused.wrappedValue) { focused in
-            if focused {
-                isEditingSearch = true
-            }
+        .onChange(of: fieldFocused) { focused in
+            externalFocused = focused
+            isEditingSearch = focused || !searchText.isEmpty
+        }
+        .onChange(of: externalFocused) { focused in
+            if fieldFocused != focused { fieldFocused = focused }
         }
     }
 
@@ -799,27 +760,27 @@ private struct HomeBottomSearchDock: View {
                 .foregroundStyle(PsycheColors.iconSecondary)
                 .accessibilityHidden(true)
                 .onTapGesture {
-                    externalFocused.wrappedValue = true
+                    fieldFocused = true
                     isEditingSearch = true
                 }
 
             TextField("Search", text: $searchText, onEditingChanged: { editing in
                 if editing {
                     isEditingSearch = true
-                } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !externalFocused.wrappedValue {
+                } else if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !fieldFocused {
                     isEditingSearch = false
                 }
             })
             .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(PsycheColors.textPrimary)
             .tint(PsycheColors.textAccent)
-            .focused(externalFocused)
+            .focused($fieldFocused)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("home.search")
             .submitLabel(.search)
             .autocorrectionDisabled()
-            .onChange(of: searchText) { _ in onScheduleSearch() }
             .onSubmit {
-                externalFocused.wrappedValue = false
+                fieldFocused = false
                 if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     isEditingSearch = false
                 }
@@ -834,6 +795,7 @@ private struct HomeBottomSearchDock: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Clear search"))
+                .accessibilityIdentifier("home.clear")
                 .transition(.opacity)
             }
         }
@@ -845,7 +807,7 @@ private struct HomeBottomSearchDock: View {
 
     private func clearSearch() {
         onDismissSearch()
-        externalFocused.wrappedValue = false
+        fieldFocused = false
         isEditingSearch = false
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
@@ -854,128 +816,11 @@ private struct HomeBottomSearchDock: View {
     }
 }
 
-// MARK: - Home Navigation Bar Passthrough
-
-/// Keeps Home's transparent, item-less navigation bar from swallowing touches
-/// meant for the floating top bar that sits in the same vertical band.
-///
-/// The bar itself must stay present (not `.toolbar(.hidden)`): hiding it on the
-/// stack root while a pushed chat shows it makes iOS 26/27 animate the bar's
-/// contents leftward when the chat is swiped back. While Home is the top page
-/// this disables interaction on the empty bar only, restoring its prior value
-/// as soon as a chat is pushed, the view leaves the window, or the bar belongs
-/// to another controller. Its ancestors and the page host stay interactive so
-/// they can continue routing taps to Home's floating controls.
-private struct HomeNavigationBarPassthrough: UIViewRepresentable {
-    let isActive: Bool
-
-    func makeUIView(context: Context) -> HomeNavigationBarPassthroughView {
-        let view = HomeNavigationBarPassthroughView()
-        view.setHomeActive(isActive)
-        return view
-    }
-
-    func updateUIView(_ uiView: HomeNavigationBarPassthroughView, context: Context) {
-        uiView.setHomeActive(isActive)
-    }
-}
-
-final class HomeNavigationBarPassthroughView: UIView {
-    private weak var bar: UINavigationBar?
-    private var savedInteractions: [(view: UIView, enabled: Bool)] = []
-    private var isHomeActive = false
-
-    func setHomeActive(_ active: Bool) {
-        guard isHomeActive != active else {
-            applyToBar()
-            return
-        }
-        isHomeActive = active
-        applyToBar()
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        applyToBar()
-    }
-
-    override func willMove(toWindow newWindow: UIWindow?) {
-        super.willMove(toWindow: newWindow)
-        if newWindow == nil {
-            restoreBar()
-        }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        applyToBar()
-    }
-
-    private func applyToBar() {
-        guard window != nil, let navigation = findNavigationController() else {
-            restoreBar()
-            return
-        }
-        let navigationBar = navigation.navigationBar
-        if bar !== navigationBar {
-            restoreBar()
-            bar = navigationBar
-        }
-        guard isHomeActive, !navigation.isNavigationBarHidden else {
-            restoreBar()
-            return
-        }
-        // The navigation bar is an empty, transparent placeholder used to keep
-        // the bar stable across chat push/pop transitions. Disabling it lets
-        // hit testing continue into the page underneath without disabling any
-        // ancestor container that also owns Home's buttons.
-        if !savedInteractions.contains(where: { $0.view === navigationBar }) {
-            savedInteractions.append((view: navigationBar, enabled: navigationBar.isUserInteractionEnabled))
-        }
-        if navigationBar.isUserInteractionEnabled {
-            navigationBar.isUserInteractionEnabled = false
-        }
-    }
-
-    private func restoreBar() {
-        for entry in savedInteractions where entry.view.isUserInteractionEnabled != entry.enabled {
-            entry.view.isUserInteractionEnabled = entry.enabled
-        }
-        savedInteractions.removeAll()
-    }
-
-    private func findNavigationController() -> UINavigationController? {
-        var responder: UIResponder? = next
-        while let current = responder {
-            if let navigation = current as? UINavigationController {
-                return navigation
-            }
-            if let controller = current as? UIViewController,
-               let navigation = controller.navigationController {
-                return navigation
-            }
-            responder = current.next
-        }
-        if let root = window?.rootViewController {
-            return findNavigation(containing: self, in: root)
-        }
-        return nil
-    }
-
-    private func findNavigation(containing view: UIView, in controller: UIViewController) -> UINavigationController? {
-        if let navigation = controller as? UINavigationController,
-           view.isDescendant(of: navigation.view) {
-            return navigation
-        }
-        for child in controller.children {
-            if let found = findNavigation(containing: view, in: child) {
-                return found
-            }
-        }
-        if let presented = controller.presentedViewController,
-           let found = findNavigation(containing: view, in: presented) {
-            return found
-        }
-        return nil
+private struct HomeProfileMenu<Items: View>: ViewModifier {
+    let enabled: Bool
+    @ViewBuilder let items: () -> Items
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled { content.contextMenu(menuItems: items) }
+        else { content }
     }
 }

@@ -6,7 +6,6 @@ import SwiftUI
 struct MessageContextMenuPreview: View {
     let text: String
     var isUserMessage = false
-    var isQueued = false
 
     /// [T-ios-usermsg-preview-adaptive-width] Width is now a CAP, not a fixed
     /// size. A short user bubble ("ok") previously lifted into a full 360pt
@@ -61,7 +60,8 @@ struct MessageContextMenuPreview: View {
                 .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
                 .foregroundStyle(isUserMessage ? Color.white : PsycheColors.textPrimary)
                 .multilineTextAlignment(.leading)
-                .padding(PsycheSpacing.lg)
+                .padding(.horizontal, isUserMessage ? UserMessageBubbleMetrics.horizontalPadding : BotBubbleMetrics.horizontal)
+                .padding(.vertical, BotBubbleMetrics.vertical)
                 .background(
                     // Measure the laid-out text size so the platter can hug
                     // content (short) or cap + wrap/scroll (long).
@@ -80,7 +80,7 @@ struct MessageContextMenuPreview: View {
             width: contentSize.width > 0 ? min(max(contentSize.width, 60), maxCardWidth) : maxCardWidth,
             height: contentSize.height > 0 ? min(contentSize.height, maxCardHeight) : maxCardHeight
         )
-        .modifier(ContextMenuPreviewSurface(isUserMessage: isUserMessage, isQueued: isQueued))
+        .modifier(ContextMenuPreviewSurface(isUserMessage: isUserMessage))
     }
 }
 
@@ -89,19 +89,18 @@ private var chatBubbleShape: RoundedRectangle {
 }
 
 enum UserMessageBubbleMetrics {
-    static let horizontalPadding = PsycheSpacing.lg
-    static let verticalPadding = PsycheSpacing.smPlus
+    static let horizontalPadding = PsycheSpacing.xl
+    static let verticalPadding = PsycheSpacing.mdPlus
 }
 
 /// The preview is composited over an opaque floor, including queued bubbles.
 private struct ContextMenuPreviewSurface: ViewModifier {
     let isUserMessage: Bool
-    let isQueued: Bool
 
     func body(content: Content) -> some View {
         if isUserMessage {
             content
-                .modifier(UserBubbleSurface(isQueued: isQueued))
+                .modifier(UserBubbleSurface())
                 .background(chatBubbleShape.fill(PsycheColors.bgCanvas))
                 .clipShape(chatBubbleShape)
         } else {
@@ -386,7 +385,7 @@ struct ChatMessageRow: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                             .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
-                            .modifier(UserBubbleSurface(isQueued: message.isQueued, neighbors: bubbleNeighbors))
+                            .modifier(UserBubbleSurface(neighbors: bubbleNeighbors))
 
                         if message.isQueued {
                             if let onWithdraw {
@@ -465,7 +464,7 @@ struct ChatMessageRow: View {
             } preview: {
                 // [T-ios-longpress-menu-preview-background] Opaque card so the
                 // long-press preview isn't transparent (see MessageContextMenuPreview).
-                MessageContextMenuPreview(text: message.content, isUserMessage: true, isQueued: message.isQueued)
+                MessageContextMenuPreview(text: message.content, isUserMessage: true)
             }
         }
         .padding(.horizontal, 16)
@@ -491,7 +490,7 @@ struct ChatMessageRow: View {
             HStack(spacing: PsycheSpacing.xsPlus) {
                 BloubAvatar(
                     name: SoulStore.cachedMetadata.name.isEmpty ? "Psyche" : SoulStore.cachedMetadata.name,
-                    size: 18
+                    size: 28
                 )
                 .accessibilityHidden(true)
                 AssistantSoulName()

@@ -65,6 +65,7 @@ struct SettingsSheet: View {
                         toolbarIcon("xmark")
                     }
                     .accessibilityLabel(Text("Close"))
+                    .accessibilityIdentifier("settings.close")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { navPath.append(SettingsDestination.about) } label: {

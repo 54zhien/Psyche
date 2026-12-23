@@ -3,7 +3,7 @@
 //  Psyche - chat page (AIChatView)
 //
 //  AIChatView, sending: whether the composer can send or enqueue, waiting for
-//  voice recognition to finish before sending, and performEnqueue /
+//  voice recognition to finish before sending, and
 //  performSend.
 //
 //  Map of the AIChatView files: AIChatView/AIChatView.swift.
@@ -26,7 +26,7 @@ private let psycheLogger = AppLogger(category: "PsycheURL")
 extension AIChatView {
     var canSend: Bool {
         let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let ready = vm.isReady
+        let ready = vm.isReady || vm.isProcessing
         // [T-ios-photo-pick-placeholder] Block sending while any picked photo is
         // still loading. Only count `.ready` attachments as sendable content, so
         // a composer holding ONLY failed/loading chips (and no text) can't send.
@@ -34,13 +34,6 @@ extension AIChatView {
         return ready && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment || voiceOwesText)
     }
 
-    var canEnqueue: Bool {
-        vm.isProcessing && (!vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || voiceOwesText)
-    }
-
-    /// [T-voice-send-waits-for-asr] Voice mode has captured speech that is not
-    /// text yet. Send must be tappable then — tapping it is how the user says
-    /// "I'm done" — even though the composer may still be empty.
     private var voiceOwesText: Bool {
         voiceInputActive && (voiceVM.hasUntranscribedAudio || voiceVM.isFinishingForSend)
     }
@@ -94,9 +87,7 @@ extension AIChatView {
         }
         let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasReadyAttachment = vm.attachments.contains { $0.loadState == .ready }
-        if vm.isProcessing && hasText {
-            performEnqueue(afterVoice: true)
-        } else if vm.isReady && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment) {
+        if (vm.isReady || vm.isProcessing) && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment) {
             performSend(afterVoice: true)
         } else {
             psycheLogger.info("[voice-send] nothing to send after recognition finished (text=\(hasText) attachment=\(hasReadyAttachment) ready=\(vm.isReady))")
@@ -114,36 +105,10 @@ extension AIChatView {
 
     /// `afterVoice`: the call that follows a finished voice wait (see
     /// `submitAfterVoice`) - it must not start another one.
-    func performEnqueue(afterVoice: Bool = false) {
-        if !afterVoice, deferSendUntilVoiceFinished() { return }
-        // Dismiss the software keyboard on enqueue. With a hardware keyboard,
-        // keep focus so the user can continue typing the next candidate.
-        if GCKeyboard.coalesced == nil {
-            inputFocused = false
-            UIApplication.shared.sendAction(
-                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
-        vm.forceScrollToBottom.send()
-        if speechManager.state == .recording {
-            speechManager.stopRecording()
-        }
-        speechManager.recognizedText = ""
-        lastRecognizedLength = 0
-        vm.enqueuePrompt()
-        // [inline-voice] Enqueue consumed the text — clear the voice transcript
-        // too, otherwise it lingers in the panel (the "residual after swipe-send"
-        // bug). performSend already does this; the enqueue path (taken while the
-        // agent is processing) was missing it.
-        if voiceInputActive {
-            voiceVM.clearAndRearm()
-        }
-    }
-
-    /// Dismiss keyboard (commit dictation/marked text) before sending.
     func performSend(afterVoice: Bool = false) {
         if !afterVoice, deferSendUntilVoiceFinished() { return }
         // Intercept slash commands — execute instead of sending to LLM
-        if vm.tryExecuteInputAsSlashCommand() { return }
+        if !vm.isProcessing, vm.tryExecuteInputAsSlashCommand() { return }
 
         psycheLogger.info("🔑DRAFT performSend vm=\(vm.vmInstanceId) vm.sessionId=\(vm.sessionId ?? "nil") draftId=\(draftId ?? "nil") inputText='\(String(vm.inputText.prefix(50)))' isProcessing=\(vm.isProcessing)")
         // Keep SwiftUI focus when a hardware keyboard is connected — dropping

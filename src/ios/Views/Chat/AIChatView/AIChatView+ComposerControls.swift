@@ -369,10 +369,8 @@ extension AIChatView {
     private var sendButton: some View {
         ChatSendButton(vm: vm,
                        canSend: canSend,
-                       canEnqueue: canEnqueue,
                        isWaitingToSendVoice: isWaitingToSendVoice,
                        onSend: { performSend() },
-                       onEnqueue: { performEnqueue() },
                        onBusyChange: { composerExternalSendBusy = $0 })
     }
 

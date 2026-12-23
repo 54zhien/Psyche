@@ -511,7 +511,9 @@ for name in ["locateUserBubble", "cutPoints"] {
 let cutFn = between(vm, "func cutAtUserBubble(", "\n    }\n")
 check("the view model's cut = locateUserBubble + cutPoints + the same removals as the model",
       cutFn.contains("Self.locateUserBubble(") && cutFn.contains("Self.cutPoints(for: span, at: idx, keepBubble: keepBubble,")
-      && cutFn.contains("for msg in messages[uiFrom...] where msg.role == .user && msg.awaitingHistoryEntry {\n                abandonedPendingSendIds.insert(msg.id)")
+      && cutFn.contains("for msg in messages[uiFrom...] where msg.role == .user && msg.awaitingHistoryEntry {\n                if let staging = conversationInputs.remove(msg.id)")
+      && cutFn.contains("discardConversationInput(id: input.raw.id)")
+      && cutFn.contains("abandonedPendingSendIds.insert(msg.id)")
       && cutFn.contains("messages.removeSubrange(uiFrom...)")
       && cutFn.contains("if let historyFrom, historyFrom < agentHistory.count {\n            agentHistory.removeSubrange(historyFrom...)"))
 check("…feeding it user-only anchors and bubble entries",
@@ -529,7 +531,7 @@ check("link 1/5 send(): bubble born pending, linked when its entry lands",
       vm.contains("userMsg.awaitingHistoryEntry = true")
       && vm.contains("self.agentHistory.append(userMessage)\n            userMsg.historyAnchorId = userMessage.anchorId\n            userMsg.awaitingHistoryEntry = false"))
 check("link 2/5 drainQueuedPromptsInner: every drained bubble → the merged entry",
-      vm.contains("self.agentHistory.append(queueAgentMsg)\n            // [T-edit-anchor-link] Every drained bubble links to the one entry.\n            for msg in self.messages where msg.queuedPromptId.map(queuedIds.contains) == true {\n                msg.historyAnchorId = queueAgentMsg.anchorId"))
+      vm.contains("self.agentHistory.append(queueAgentMsg)\n                // [T-edit-anchor-link] Every drained bubble links to the one entry.\n                for msg in self.messages where msg.queuedPromptId.map(queuedIds.contains) == true {\n                    msg.historyAnchorId = queueAgentMsg.anchorId"))
 check("link 3/5 injectQueuedPromptsAsNewTurn: same",
       vm.contains("agentHistory.append(queueMsg)\n        // [T-edit-anchor-link] Every injected bubble links to the one entry.\n        for msg in messages where msg.queuedPromptId.map(queuedIds.contains) == true {\n            msg.historyAnchorId = queueMsg.anchorId"))
 check("link 4/5 steer", vm.contains("let uiMsg = ChatMessage(role: .user, content: note)\n                uiMsg.historyAnchorId = steerMsg.anchorId"))
@@ -555,10 +557,16 @@ if let walker = FileManager.default.enumerator(at: iosRoot, includingPropertiesF
 let allowed: [String: Int] = [
     "Agent/Chat/AIChatViewModel+Send.swift": 1,        // send() (link 1)
     "Agent/Chat/AIChatViewModel+AgentLoop.swift": 1,   // steer (link 4)
+    "Agent/Bots/AIChatViewModel+ConversationInputs.swift": 1,
     "Agent/Chat/AIChatViewModel+Misc.swift": 1,        // enqueuePrompt → linked at drain / inject (2, 3)
     "Agent/Chat/AIChatViewModel+Compaction.swift": 1,  // compact-and-send queue → drain (2)
     "Debug/SessionDataSimulator.swift": 1,             // debug playback, UI only, no agentHistory
 ]
+let conversation = source("Agent/Bots/AIChatViewModel+ConversationInputs.swift")
+check("a follow-up has its own persisted identity and edit anchor",
+      conversation.contains("message.anchorId = bubble.id")
+      && conversation.contains("bubble.historyAnchorId = prepared.message.anchorId")
+      && conversation.contains("messageID: bubble.id.uuidString"))
 check("every user-bubble creation site is on the allowlist (new site? link it, then list it) — found \(creations)",
       creations == allowed)
 check("toChatMessage is only called by loadSession (link 5) — found \(loadCalls)",

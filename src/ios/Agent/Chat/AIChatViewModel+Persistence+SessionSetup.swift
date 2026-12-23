@@ -16,6 +16,14 @@ extension AIChatViewModel {
             logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] ensureSession already has sessionId=\(sid)")
             return sid
         }
+        if let creation = draftSessionCreation { return await creation.value }
+        let creation = Task { @MainActor in await self.createDraftSession() }
+        draftSessionCreation = creation
+        defer { draftSessionCreation = nil }
+        return await creation.value
+    }
+
+    private func createDraftSession() async -> String {
         let model = selectedModel
         let resolvedBotId = activeBotId ?? BotStore.shared.mainBot?.id ?? BotProfile.defaultMainId
         let resolvedSource = sessionSource ?? "external"

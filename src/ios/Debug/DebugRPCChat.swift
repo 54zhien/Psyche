@@ -329,7 +329,7 @@ enum DebugRPCChat {
         // drop the prompt. Routing to enqueuePrompt makes chat.prompt faithful
         // to the UI and lets automation exercise the queued-drain path.
         if vm.isProcessing {
-            vm.enqueuePrompt()
+            vm.send()
         } else {
             vm.send()
         }

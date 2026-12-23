@@ -120,7 +120,7 @@ private struct HomeStarMainAvatar: View {
     var body: some View {
         BloubAvatar(
             name: bot.name,
-            size: size,
+            size: size, botID: bot.id,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: size),
             activity: status.portraitActivity
@@ -156,8 +156,8 @@ private struct HomeStarBadge: View {
 /// Composite avatar for a multi-Bot room: up to three member avatars stacked
 /// left-to-right with an app-background ring so each overlaps the previous
 /// one (later members on top), plus a `+N` overflow badge, falling back to the
-/// room icon when no member profile can be resolved. Scales from 72pt list
-/// rows to 84pt stars.
+/// room icon when no member profile can be resolved. Scales from 80pt list
+/// rows to 96pt stars.
 struct HomeRoomAvatarView: View {
     let room: BotRoom
     let members: [BotProfile]
@@ -220,7 +220,7 @@ struct HomeRoomAvatarView: View {
     private func memberAvatar(_ bot: BotProfile, avatarSize: CGFloat) -> some View {
         BloubAvatar(
             name: bot.name,
-            size: avatarSize,
+            size: avatarSize, botID: bot.id,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: avatarSize),
             activity: bot.isPaused ? .sleep : .idle

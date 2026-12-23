@@ -2,52 +2,15 @@
 //  ContentView+Search.swift
 //  Psyche - home screen (session list, navigation, settings entry)
 //
-//  ContentView, search: debounced session search (titles, then message
-//  content), dismissing it, and focusing the field (Cmd-F).
-//
-//  Map of the ContentView files: ContentView/ContentView.swift.
-//
+//  The roster filters Bot and Room metadata synchronously.
 
 import SwiftUI
 
 extension ContentView {
     // MARK: - Search Bar
 
-    func scheduleSearch() {
-        searchTask?.cancel()
-        let query = searchText.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else {
-            searchMatchedIds = nil
-            searchMatchSnippets = [:]
-            return
-        }
-        searchTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000) // 300ms debounce
-            guard !Task.isCancelled else { return }
-            let results = await ChatStore.shared.searchSessions(query: query)
-            if !Task.isCancelled {
-                searchMatchedIds = Set(results.map(\.session.id))
-                // [T-search-hit-line] sessionId → the line that holds the
-                // query, for every session with a message hit — including
-                // those whose title matched too, so the row shows where in the
-                // conversation the keyword is. Title-only matches keep the
-                // normal preview under the highlighted title.
-                var snippets: [String: String] = [:]
-                for r in results {
-                    if let snip = r.matchSnippet, !snip.isEmpty {
-                        snippets[r.session.id] = snip
-                    }
-                }
-                searchMatchSnippets = snippets
-            }
-        }
-    }
-
     func dismissSearch() {
         searchText = ""
-        searchMatchedIds = nil
-        searchMatchSnippets = [:]
-        searchTask?.cancel()
         searchFocused = false
     }
 

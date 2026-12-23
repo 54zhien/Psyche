@@ -36,7 +36,7 @@
 //                           `inputBar` view with its height bookkeeping
 //        InputPopups        slash-command and @-mention popups, their rows and
 //                           chrome, attachment grid
-//        Send               canSend / canEnqueue, voice-then-send, enqueue, send
+//        Send               canSend, voice-then-send, send
 //    AIChatView/Composer/   types the composer is built from: surfaces / glow,
 //        send button, mic button, action channels, voice correction context
 //    AIChatView/Toolbar/    navigation bar modifiers, the equatable-gated

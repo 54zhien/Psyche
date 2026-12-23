@@ -486,6 +486,26 @@ extension AIChatViewModel {
         let turnCap = helperConfig?.maxTurns ?? Self.maxAgentTurns
         loopLabel: while turnCount < turnCap {
             defer { turnCount += 1 }
+
+            // At this point the previous tool batch and its results have
+            // landed together. Read a fixed snapshot before context trimming.
+            // Keep the provider, tool state, budget and turn identity intact.
+            try Task.checkCancellation()
+            var steered = false
+            if conversationInputs.hasNewInput,
+               let lastInput = await admitConversationInputs(conversationInputs.entries) {
+                try Task.checkCancellation()
+                guard let next = continueConversation(after: lastInput, assistantID: runMsgId, usage: turnUsage)
+                else { throw CancellationError() }
+                msgIdx = next
+                runMsgId = messages[next].id
+                committedBlockCount = 0
+                self.committedBlockCount = 0
+                self.prevCommittedBlockCount = 0
+                scheduledResumeNudgeOwed = false
+                steered = turnCount > 0
+                canResume = false
+            }
             // [T-ios-switch-model-next-request] The user picked another model
             // while this turn was running. Apply it HERE, before the next
             // request — the stream / tool call that was in flight when they
@@ -974,6 +994,12 @@ extension AIChatViewModel {
             // it is never persisted or shown. The jobs are marked reminded
             // once the stream opens (below), so a request that fails before
             // that lists them again, with the same text, on its retry.
+            if steered, let updated = Self.historyAppendingRequestReminder(
+                "<system-reminder>The user added messages while you were working. Address them now and continue the current task unless the user changed direction.</system-reminder>",
+                to: contextHistory
+            ) {
+                contextHistory = updated
+            }
             var queuedCallbackReminderIds: [UUID] = []
             do {
                 let pendingCallbacks = QueuedCallbackReminder.pending(queuedCallbackReminderCandidates())
@@ -1877,15 +1903,12 @@ extension AIChatViewModel {
                 }
                 hitTurnLimit = false
 
-                // [T-ios-queued-message-continues-prev-turn] The current turn's
-                // tool loop has fully converged (no tool calls this iteration) and
-                // its final assistant reply is now persisted. If the user queued a
-                // message mid-run, NOW inject it as a clean standalone user turn and
-                // keep looping so the model produces a dedicated response — instead
-                // of the old mid-loop drain that folded it into a tool_result and
-                // made it read as in-loop context for this turn. Errors above
-                // (canResume true) still inject: the user's new message takes
-                // precedence over a stale interrupted-banner from this finished turn.
+                // A final response has no further tool boundary. The normal
+                // epilogue delivers any new human input in one fresh request.
+                if conversationInputs.hasNewInput {
+                    canResume = false
+                    break
+                }
                 let endInjection = await injectQueuedPromptsAsNewTurn(
                     msgIdx: &msgIdx,
                     committedBlockCount: &committedBlockCount,
@@ -2288,7 +2311,7 @@ extension AIChatViewModel {
             // only while the model is continuing (stop reason tool_use): one
             // job per gap, its own turn behind a bridge, with a reminder to
             // finish the task in progress (QueueDeliveryPlanner).
-            let gapTake = planQueueTake(at: .toolGap)
+            let gapTake = conversationInputs.hasNewInput ? nil : planQueueTake(at: .toolGap)
             if let gapTake, gapTake.scheduledJobId == nil || stopReason == .toolUse {
                 logger.info("📨[QueueInterrupt] \(self.promptQueue.count) queued prompt(s) — interrupting after current tool call to start a standalone turn (scheduled=\(gapTake.scheduledJobId?.prefix(8) ?? "-"))")
                 self.prevCommittedBlockCount = self.committedBlockCount

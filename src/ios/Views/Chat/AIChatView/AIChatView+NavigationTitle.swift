@@ -222,7 +222,7 @@ extension AIChatView {
     private func titleLabel(key: NavTitleKey, displayTitle: String) -> some View {
         if let botName = key.botName, !botName.isEmpty {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                BloubAvatar(name: botName, size: 24, activity: key.botActivity, live: true)
+                BloubAvatar(name: botName, size: 32, botID: vm.activeBotProfile?.id, ringWidth: 0, activity: key.botActivity, live: true)
                     .accessibilityHidden(true)
 
                 Text(verbatim: botName)

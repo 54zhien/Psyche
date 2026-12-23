@@ -962,7 +962,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 // in promptQueue until the user's next turn. Start one now.
                 // cancel() owns its own resume (resumeQueueAfterCancel) and
                 // sets userDidCancel first, so it is excluded here.
-                if !promptQueue.isEmpty && !userDidCancel {
+                if (conversationInputs.hasNewInput || !promptQueue.isEmpty) && !userDidCancel {
                     startDrainIfIdle(reason: "loop-ended-with-queued-prompts")
                 }
                 // [T-ios-ui-frozen-on-tool-while-loop-runs] Force one snapshot
@@ -1484,6 +1484,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     // MARK: - Prompt Queue
     /// Prompts queued by the user while the agent loop is running.
     @Published var promptQueue: [QueuedPrompt] = []
+    var draftSessionCreation: Task<String, Never>?
+    var conversationInputs = ConversationInputs<Task<PreparedConversationInput?, Never>>()
 
     // MARK: - Speech
 

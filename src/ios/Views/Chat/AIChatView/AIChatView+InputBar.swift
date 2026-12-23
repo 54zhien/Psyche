@@ -46,8 +46,7 @@ extension AIChatView {
     private func handleReturnKey() {
         if vm.showMentionMenu && vm.executeSelectedMention() { return }
         if vm.showSlashMenu && vm.executeSelectedSlashCommand() { return }
-        if canEnqueue { performEnqueue() }
-        else if canSend { performSend() }
+        if canSend { performSend() }
     }
 
     private func handleArrowUp() -> Bool {
@@ -384,12 +383,7 @@ extension AIChatView {
                 // blew the stack on `inputBottomRow.getter` during a swipe.
                 SwipeToSendHint(progress: sendSwipeProgress,
                                 armFraction: Self.kSendSwipeArmFraction,
-                                location: sendSwipeLocation,
-                                // While the agent is mid-stream the gesture
-                                // queues the prompt instead of sending it,
-                                // so the capsule advertises that — matches
-                                // the send-button's send/enqueue toggle.
-                                isEnqueue: vm.isProcessing && !canSend)
+                                location: sendSwipeLocation)
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 20, coordinateSpace: .local)
@@ -490,28 +484,8 @@ extension AIChatView {
                         let anchoredHeight = value.translation.height - anchor
                         let swipedUp = isVertical && anchoredHeight < 0
                         if swipedUp && hasText {
-                            // Swipe-up release with text: send if past
-                            // arming fraction (0.8). When the agent is
-                            // mid-stream the request is queued instead —
-                            // mirrors the send-button which falls back to
-                            // performEnqueue while `vm.isProcessing` makes
-                            // `canSend` false. Without this branch a long
-                            // run blocked the swipe gesture entirely.
-                            if sendSwipeProgress >= Self.kSendSwipeArmFraction {
-                                // Match the tap/return-key precedence:
-                                // when the agent is busy AND a queue slot
-                                // is available, ENQUEUE first. Previously
-                                // this branch checked `canSend` first —
-                                // and `canSend = vm.isReady && hasText`
-                                // doesn't consult `isProcessing`, so a
-                                // busy run with text in the composer
-                                // bypassed enqueue and started a fresh
-                                // send that got dropped (T-drag-send-queue).
-                                if canEnqueue {
-                                    performEnqueue()
-                                } else if canSend {
-                                    performSend()
-                                }
+                            if sendSwipeProgress >= Self.kSendSwipeArmFraction && canSend {
+                                performSend()
                             }
                             withAnimation(.easeOut(duration: 0.18)) {
                                 sendSwipeProgress = 0

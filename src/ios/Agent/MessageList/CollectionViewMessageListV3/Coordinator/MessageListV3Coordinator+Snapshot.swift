@@ -690,7 +690,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                let nextIndex = messageIndex[nextId],
                                messages[nextIndex].role == .user,
                                messages[nextIndex].agentCallback == nil,
-                               !messages[nextIndex].isQueued {
+                               !messages[nextIndex].isQueued && !messages[nextIndex].awaitingHistoryEntry {
                                 layout.insertTurnSpacingAfter(i)
                             }
                         }
@@ -725,17 +725,6 @@ extension CollectionViewMessageListV3.Coordinator {
 
                     switch item {
                     case .assistantHeader:
-                        // Header is always a fixed "icon + name" label row.
-                        // Was 28 when the icon was 18pt and the .body text
-                        // (20.3pt line) set the height; at 22pt the icon is
-                        // now the taller element, adding 1.67pt. Seeding 30
-                        // keeps the estimate on the same side of the real
-                        // height as before rather than under-seeding every
-                        // assistant turn.
-                        // [T-scroll-estimate-fidelity] Measured on device it is
-                        // 26 pt (icon 22 + top padding 4), so the fixed 30
-                        // shrank every header by 4 pt as it scrolled into view.
-                        // Now: the learned real height, else the layout formula.
                         layout.setEstimatedHeight(layout.headerEstimate(width: cvWidth), at: i)
 
                     case .assistantFooter:
@@ -789,7 +778,7 @@ extension CollectionViewMessageListV3.Coordinator {
                             // session reload — hits instead of re-measuring
                             // through the near-O(n^2) sizeThatFits path.
                             if !isGrowing, let attrStr = block.cachedAttributedString {
-                                let textWidth = max(cvWidth - 32, 100)
+                                let textWidth = BotBubbleMetrics.textWidth(cvWidth, limit: maxContentWidth)
                                 let key = HeightCacheKey(
                                     content: block.content,
                                     width: textWidth,
@@ -832,7 +821,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                 // that the historical "+8" never accounted for
                                 // (the constant +5 first-measure growth in the
                                 // debug.scrollMetrics traces = this 4pt + ceil).
-                                layout.setPrecalcHeight(height + 4, at: i)
+                                layout.setPrecalcHeight(height + 2 * BotBubbleMetrics.outerVertical, at: i)
                                 #if DEBUG
                                 // [T-ios-scroll-metrics-ring] Record content
                                 // features at the seed site (the only place the
@@ -843,7 +832,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                     let c = block.content
                                     let feats = "code=\(c.contains("```") ? 1 : 0)|tbl=\(c.contains("|") ? 1 : 0)|list=\(c.range(of: #"(?m)^\s*[-*+] "#, options: .regularExpression) != nil ? 1 : 0)|head=\(c.range(of: #"(?m)^#{1,6} "#, options: .regularExpression) != nil ? 1 : 0)|icode=\(c.contains("`") ? 1 : 0)|bold=\(c.contains("**") ? 1 : 0)|nl=\(c.filter { $0 == "\n" }.count)|n=\(c.count)"
                                     ScrollMetricsRecorder.shared.record(
-                                        kind: "seed", idx: i, a: height + 4,
+                                        kind: "seed", idx: i, a: height + 2 * BotBubbleMetrics.outerVertical,
                                         key: contentKey, src: "tv", note: feats,
                                         tag: Self.stableCellTag(for: item, messages: messages, messageIndex: messageIndex))
                                 }

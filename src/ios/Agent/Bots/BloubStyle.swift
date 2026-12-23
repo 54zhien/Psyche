@@ -83,11 +83,13 @@ struct BloubStyle: Equatable {
             context.translateBy(x: width, y: width)
             context.scaleBy(x: unit, y: unit)
             let shapes = BloubPortrait(id).shapes.map { ($0.path, Self.color($0.color)) }
-            context.setLineJoin(.round)
-            context.setLineWidth(2 * width / unit)
-            context.setStrokeColor(border.cgColor)
-            for (path, _) in shapes { context.addPath(path) }
-            context.strokePath()
+            if width > 0 {
+                context.setLineJoin(.round)
+                context.setLineWidth(2 * width / unit)
+                context.setStrokeColor(border.cgColor)
+                for (path, _) in shapes { context.addPath(path) }
+                context.strokePath()
+            }
             for (path, color) in shapes {
                 context.setFillColor(color)
                 context.addPath(path)

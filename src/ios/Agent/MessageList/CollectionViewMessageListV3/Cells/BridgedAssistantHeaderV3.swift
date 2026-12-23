@@ -26,6 +26,7 @@ struct BridgedAssistantHeaderV3: View {
     @ObservedObject var message: ChatMessage
     var maxWidth: CGFloat = 0
     var botName: String?
+    var botID: String? = nil
     @State private var soulMeta: SoulMetadata = SoulStore.cachedMetadata
     /// [T-ios-assistant-header-open-soul] Injected, NOT read from the
     /// environment.
@@ -45,7 +46,7 @@ struct BridgedAssistantHeaderV3: View {
 
     var body: some View {
         HStack(spacing: PsycheSpacing.xsPlus) {
-            BloubAvatar(name: displayName, size: 22)
+            BloubAvatar(name: displayName, size: 28, botID: botID)
                 .accessibilityHidden(true)
             Text(displayName)
                 .font(PsycheTypography.titleMedium)

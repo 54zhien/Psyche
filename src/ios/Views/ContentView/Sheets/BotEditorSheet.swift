@@ -231,7 +231,7 @@ struct BotEditorSheet: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheBotSetupCard("Identity") {
                 HStack(spacing: PsycheSpacing.md) {
-                    BloubAvatarPreview(name: name, size: 56)
+                    BloubAvatarPreview(name: name, size: 56, botID: existingBot?.id)
 
                     VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
                         TextField("Name", text: $name)

@@ -591,6 +591,7 @@ extension ChatStore {
     }
 
     func deleteMessages(sessionId: String) {
+        discardConversationInputs(sessionId: sessionId)
         // PER-SESSION: empties one session's messages, changing its preview.
         // The session row itself stays in the list.
         invalidateSessionListCache(sessionId: sessionId)
@@ -786,5 +787,70 @@ extension ChatStore {
             let idSample = toDelete.prefix(10).map { String($0.prefix(8)) }.joined(separator: ",")
             logger.warning("[EditSync] [DeleteAfter] deleted msg ids (first 10): \(idSample) — these tombstones should appear in next SyncCore outbound batch.deletes")
         }
+    }
+}
+
+extension ChatStore {
+    func stageConversationInput(_ message: RawMessage) -> Bool {
+        guard sessionExists(id: message.sessionId),
+              let payload = try? JSONEncoder().encode(message) else { return false }
+        var stmt: OpaquePointer?
+        let sql = "INSERT INTO conversation_inputs(id, session_id, payload) VALUES(?,?,?)"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, index: 1, value: message.id)
+        bindText(stmt, index: 2, value: message.sessionId)
+        bindText(stmt, index: 3, value: String(decoding: payload, as: UTF8.self))
+        return sqlite3_step(stmt) == SQLITE_DONE
+    }
+
+    private func discardConversationInputs(sessionId: String) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM conversation_inputs WHERE session_id=?", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, index: 1, value: sessionId)
+        sqlite3_step(stmt)
+    }
+
+    func discardConversationInput(id: String) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM conversation_inputs WHERE id=?", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, index: 1, value: id)
+        sqlite3_step(stmt)
+    }
+
+    /// The actor serializes writers. Reuse the staged UUID so a crash between
+    /// appending to history and removing the staging row cannot duplicate it.
+    func commitConversationInput(_ message: RawMessage) -> Bool {
+        if sessionIdForMessage(message.id) == nil {
+            var stmt: OpaquePointer?
+            let sql = "SELECT 1 FROM conversation_inputs WHERE id=? AND session_id=?"
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+            bindText(stmt, index: 1, value: message.id)
+            bindText(stmt, index: 2, value: message.sessionId)
+            let staged = sqlite3_step(stmt) == SQLITE_ROW
+            sqlite3_finalize(stmt)
+            guard staged, sessionExists(id: message.sessionId) else { return false }
+            appendMessage(message)
+        }
+        guard sessionIdForMessage(message.id) == message.sessionId else { return false }
+        discardConversationInput(id: message.id)
+        return true
+    }
+
+    func recoverConversationInputs(sessionId: String) {
+        var stmt: OpaquePointer?
+        let sql = "SELECT payload FROM conversation_inputs WHERE session_id=? ORDER BY rowid"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        bindText(stmt, index: 1, value: sessionId)
+        var saved: [RawMessage] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let data = Data(Self.colText(stmt, 0).utf8)
+            if let message = try? JSONDecoder().decode(RawMessage.self, from: data),
+               message.sessionId == sessionId, message.role == .user { saved.append(message) }
+        }
+        sqlite3_finalize(stmt)
+        for message in saved { _ = commitConversationInput(message) }
     }
 }

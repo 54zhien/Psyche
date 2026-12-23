@@ -84,7 +84,7 @@ extension AIChatViewModel {
             logger.info("📨[DRAIN] startDrainIfIdle(\(reason)) skipped — isProcessing=\(self.isProcessing) draining=\(self.isDrainingQueue) compacting=\(self.isCompacting) postCompactPending=\(self.postCompactDrainPending)")
             return
         }
-        guard !promptQueue.isEmpty else { return }
+        guard conversationInputs.hasNewInput || !promptQueue.isEmpty else { return }
         logger.info("📨[DRAIN] startDrainIfIdle(\(reason)) — \(self.promptQueue.count) prompt(s), no loop running")
         currentTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -93,7 +93,7 @@ extension AIChatViewModel {
             self.canResume = false
             // Silent iff nothing a user typed is in this batch.
             let batch = self.promptQueue
-            self.programmaticSilentTurn = !batch.isEmpty && batch.allSatisfy { self.silentQueuedPromptIds.contains($0.id) }
+            self.programmaticSilentTurn = !self.conversationInputs.hasNewInput && !batch.isEmpty && batch.allSatisfy { self.silentQueuedPromptIds.contains($0.id) }
             self.silentQueuedPromptIds.subtract(batch.map(\.id))
             self.isProcessing = true
             self.beginBackgroundProcessing()
@@ -144,7 +144,7 @@ extension AIChatViewModel {
             // runs (that loop's own epilogue / isProcessing rescue drains).
             if self.drainRequestedWhileBusy {
                 self.drainRequestedWhileBusy = false
-                if !self.promptQueue.isEmpty {
+                if self.conversationInputs.hasNewInput || !self.promptQueue.isEmpty {
                     self.startDrainIfIdle(reason: "drain-handover")
                 }
             }
@@ -156,7 +156,7 @@ extension AIChatViewModel {
     /// arrivals (below) doesn't trip the reentrancy guard — that guard only
     /// gates cross-Task duplicate entry, which all goes through the wrapper.
     private func drainQueuedPromptsInner() async {
-        while !self.userDidCancel && !self.promptQueue.isEmpty {
+        while !self.userDidCancel && (self.conversationInputs.hasNewInput || !self.promptQueue.isEmpty) {
             // If the Task itself is cancelled (e.g. user tapped stop), don't
             // consume queue items — resumeQueueAfterCancel() handles them
             // in a fresh Task.
@@ -167,105 +167,113 @@ extension AIChatViewModel {
             // [T-scheduled-preempt] One take per turn: each scheduled job's fire
             // is its own turn (older piled-up fires of that job coalesced into
             // it); everything else still drains together as before.
-            guard let take = self.planQueueTake(at: .turnEnd) else { break }
-            let queued = self.removeQueueTake(take)
-            guard !queued.isEmpty else { continue }
-            let drainReminder = self.scheduledReminder(for: take, delivered: queued, at: .turnEnd)
-            // [T-loop-reminder-scheduled-exempt] A scheduled fire's poll is an
-            // expected repeat: don't let it count toward a loop warning.
-            if take.scheduledJobId != nil { self.toolLoopDetector.exemptNextCallForScheduledFire() }
-            logger.info("📨[DRAIN] Draining \(queued.count) queued prompt(s) (scheduled=\(take.scheduledJobId?.prefix(8) ?? "-") coalesced=\(take.coalesced.count))")
-            // [T-mute-reset-on-drain] A queued prompt is a new turn. Stopping a
-            // sub agent mutes the PARENT'S current turn (results delivered from
-            // now on must not restart it); that mute used to be reset only by
-            // send/retry/resume, so a prompt drained after the muted turn ended
-            // broke out after its first tool round and was never answered.
-            self.delegationResultsMuted = false
+            if self.conversationInputs.hasNewInput {
+                guard await self.admitConversationInputs(self.conversationInputs.entries) != nil else { continue }
+                guard !Task.isCancelled && !self.userDidCancel else { break }
+                self.programmaticSilentTurn = false
+                self.delegationResultsMuted = false
+                self.canResume = false
+            } else {
+                guard let take = self.planQueueTake(at: .turnEnd) else { break }
+                let queued = self.removeQueueTake(take)
+                guard !queued.isEmpty else { continue }
+                let drainReminder = self.scheduledReminder(for: take, delivered: queued, at: .turnEnd)
+                // [T-loop-reminder-scheduled-exempt] A scheduled fire's poll is an
+                // expected repeat: don't let it count toward a loop warning.
+                if take.scheduledJobId != nil { self.toolLoopDetector.exemptNextCallForScheduledFire() }
+                logger.info("📨[DRAIN] Draining \(queued.count) queued prompt(s) (scheduled=\(take.scheduledJobId?.prefix(8) ?? "-") coalesced=\(take.coalesced.count))")
+                // [T-mute-reset-on-drain] A queued prompt is a new turn. Stopping a
+                // sub agent mutes the PARENT'S current turn (results delivered from
+                // now on must not restart it); that mute used to be reset only by
+                // send/retry/resume, so a prompt drained after the muted turn ended
+                // broke out after its first tool round and was never answered.
+                self.delegationResultsMuted = false
 
-            let queuedIds = Set(queued.map(\.id))
-            for msg in self.messages where msg.isQueued {
-                if let pid = msg.queuedPromptId, queuedIds.contains(pid) {
-                    // Queue drain: isQueued true -> false. The withdraw button
-                    // disappears here, so the bubble's wrap width widens by
-                    // ~28pt and any measurement taken while queued is
-                    // superseded from this point on.
-                    msg.isQueued = false
-                    // [T-queued-bubble-height-after-drain] …and the row must be
-                    // told: the flip re-renders it in place, so nothing else
-                    // re-measures it and the queued (taller) frame is kept.
-                    // Same targeted invalidate + reconfigure as an attachment
-                    // mount; harmless when the row is not in the list.
-                    NotificationCenter.default.post(name: .psycheUserAttachmentsMounted, object: msg.id)
-                }
-            }
-            self.scrollToBottomSignal.send()
-
-            let sid = self.sessionId ?? "unknown"
-            let uploadsDir = Self.psycheUploadsDir(for: sid)
-            let isoFmt = ISO8601DateFormatter()
-            isoFmt.formatOptions = [.withInternetDateTime]
-            let nowStr = isoFmt.string(from: Date())
-            try? FileManager.default.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
-
-            var combinedParts: [AgentContentPart] = []
-            var drainPastedParts: [String: [ContentPart]] = [:]
-            for prompt in queued {
-                if !prompt.attachments.isEmpty {
-                    let (attParts, attMetas) = self.processAttachments(prompt.attachments, uploadsDir: uploadsDir, nowStr: nowStr)
-                    combinedParts.append(contentsOf: attParts)
-                    Self.cleanupAttachmentFiles(prompt.attachments)
-                    if let chatMsg = self.messages.first(where: { $0.queuedPromptId == prompt.id }) {
-                        chatMsg.attachments = attMetas
-                        chatMsg.inputAttachments = []
-                        // [T-ios-user-attach-mount-invalidate #182-followup] The
-                        // mount above is an in-place +70pt/row content change on
-                        // a cell whose item identity does not move; without this
-                        // the tile-less height measured moments earlier stays
-                        // cached and the bubble truncates (see the Name's doc).
-                        NotificationCenter.default.post(name: .psycheUserAttachmentsMounted, object: chatMsg.id)
+                let queuedIds = Set(queued.map(\.id))
+                for msg in self.messages where msg.isQueued {
+                    if let pid = msg.queuedPromptId, queuedIds.contains(pid) {
+                        // Queue drain: isQueued true -> false. The withdraw button
+                        // disappears here, so the bubble's wrap width widens by
+                        // ~28pt and any measurement taken while queued is
+                        // superseded from this point on.
+                        msg.isQueued = false
+                        // [T-queued-bubble-height-after-drain] …and the row must be
+                        // told: the flip re-renders it in place, so nothing else
+                        // re-measures it and the queued (taller) frame is kept.
+                        // Same targeted invalidate + reconfigure as an attachment
+                        // mount; harmless when the row is not in the list.
+                        NotificationCenter.default.post(name: .psycheUserAttachmentsMounted, object: msg.id)
                     }
                 }
-                if !prompt.text.isEmpty {
-                    // [T-paste-single-split] Queued drafts consume their pasted
-                    // literals at the same boundary send() does; files land on
-                    // the ids planned at enqueue so the born-with cards stay
-                    // valid ([T-paste-live-bubble-card]).
-                    if !prompt.pastePlan.isEmpty, let consumed = await self.consumePastedDraft(prompt.text, sessionId: sid,
-                                                                   plannedFileIds: prompt.pastePlan) {
-                        combinedParts.append(.text(consumed.modelText))
-                        drainPastedParts[consumed.modelText] = consumed.storedParts
+                self.scrollToBottomSignal.send()
+
+                let sid = self.sessionId ?? "unknown"
+                let uploadsDir = Self.psycheUploadsDir(for: sid)
+                let isoFmt = ISO8601DateFormatter()
+                isoFmt.formatOptions = [.withInternetDateTime]
+                let nowStr = isoFmt.string(from: Date())
+                try? FileManager.default.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
+
+                var combinedParts: [AgentContentPart] = []
+                var drainPastedParts: [String: [ContentPart]] = [:]
+                for prompt in queued {
+                    if !prompt.attachments.isEmpty {
+                        let (attParts, attMetas) = self.processAttachments(prompt.attachments, uploadsDir: uploadsDir, nowStr: nowStr)
+                        combinedParts.append(contentsOf: attParts)
+                        Self.cleanupAttachmentFiles(prompt.attachments)
                         if let chatMsg = self.messages.first(where: { $0.queuedPromptId == prompt.id }) {
-                            let extra = consumed.liveCardMetas.filter { meta in
-                                !chatMsg.attachments.contains(where: { $0.path == meta.path })
-                            }
-                            if !extra.isEmpty {
-                                chatMsg.attachments.append(contentsOf: extra)
-                                NotificationCenter.default.post(name: .psycheUserAttachmentsMounted,
-                                                                object: chatMsg.id)
-                            }
+                            chatMsg.attachments = attMetas
+                            chatMsg.inputAttachments = []
+                            // [T-ios-user-attach-mount-invalidate #182-followup] The
+                            // mount above is an in-place +70pt/row content change on
+                            // a cell whose item identity does not move; without this
+                            // the tile-less height measured moments earlier stays
+                            // cached and the bubble truncates (see the Name's doc).
+                            NotificationCenter.default.post(name: .psycheUserAttachmentsMounted, object: chatMsg.id)
                         }
-                    } else {
-                        combinedParts.append(.text(prompt.text))
+                    }
+                    if !prompt.text.isEmpty {
+                        // [T-paste-single-split] Queued drafts consume their pasted
+                        // literals at the same boundary send() does; files land on
+                        // the ids planned at enqueue so the born-with cards stay
+                        // valid ([T-paste-live-bubble-card]).
+                        if !prompt.pastePlan.isEmpty, let consumed = await self.consumePastedDraft(prompt.text, sessionId: sid,
+                                                                       plannedFileIds: prompt.pastePlan) {
+                            combinedParts.append(.text(consumed.modelText))
+                            drainPastedParts[consumed.modelText] = consumed.storedParts
+                            if let chatMsg = self.messages.first(where: { $0.queuedPromptId == prompt.id }) {
+                                let extra = consumed.liveCardMetas.filter { meta in
+                                    !chatMsg.attachments.contains(where: { $0.path == meta.path })
+                                }
+                                if !extra.isEmpty {
+                                    chatMsg.attachments.append(contentsOf: extra)
+                                    NotificationCenter.default.post(name: .psycheUserAttachmentsMounted,
+                                                                    object: chatMsg.id)
+                                }
+                            }
+                        } else {
+                            combinedParts.append(.text(prompt.text))
+                        }
                     }
                 }
-            }
 
-            // Guard: if every queued prompt produced no content (no text, no
-            // attachments), skip appending an empty user turn (HTTP 400).
-            guard !combinedParts.isEmpty else {
-                logger.warning("drainQueuedPrompts: \(queued.count) queued prompt(s) produced no content, skipping")
-                continue
-            }
-            if let drainReminder { combinedParts.append(.text(drainReminder)) }
-            let queueAgentMsg = AgentMessage(role: .user, parts: combinedParts)
-            let qIdx = self.agentHistory.count
-            self.agentHistory.append(queueAgentMsg)
-            // [T-edit-anchor-link] Every drained bubble links to the one entry.
-            for msg in self.messages where msg.queuedPromptId.map(queuedIds.contains) == true {
-                msg.historyAnchorId = queueAgentMsg.anchorId
-            }
-            if let pid = await self.persistAgentMessage(queueAgentMsg, pastedParts: drainPastedParts), qIdx < self.agentHistory.count {
-                self.agentHistory[qIdx].dbMessageId = pid
+                // Guard: if every queued prompt produced no content (no text, no
+                // attachments), skip appending an empty user turn (HTTP 400).
+                guard !combinedParts.isEmpty else {
+                    logger.warning("drainQueuedPrompts: \(queued.count) queued prompt(s) produced no content, skipping")
+                    continue
+                }
+                if let drainReminder { combinedParts.append(.text(drainReminder)) }
+                let queueAgentMsg = AgentMessage(role: .user, parts: combinedParts)
+                let qIdx = self.agentHistory.count
+                self.agentHistory.append(queueAgentMsg)
+                // [T-edit-anchor-link] Every drained bubble links to the one entry.
+                for msg in self.messages where msg.queuedPromptId.map(queuedIds.contains) == true {
+                    msg.historyAnchorId = queueAgentMsg.anchorId
+                }
+                if let pid = await self.persistAgentMessage(queueAgentMsg, pastedParts: drainPastedParts), qIdx < self.agentHistory.count {
+                    self.agentHistory[qIdx].dbMessageId = pid
+                }
             }
 
             do {

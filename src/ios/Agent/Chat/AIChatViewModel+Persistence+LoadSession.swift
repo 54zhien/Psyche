@@ -112,6 +112,9 @@ extension AIChatViewModel {
         if let remoteDeviceId {
             rawMessages = await ChatStore.shared.loadRemoteMessages(sessionId: sessionId, deviceId: remoteDeviceId)
         } else {
+            if !isProcessing && conversationInputs.entries.isEmpty {
+                await ChatStore.shared.recoverConversationInputs(sessionId: sessionId)
+            }
             rawMessages = await ChatStore.shared.loadMessages(sessionId: sessionId)
         }
         let dbElapsed = (CFAbsoluteTimeGetCurrent() - dbStart) * 1000

@@ -85,8 +85,10 @@ enum PureBotModeChecks {
         expect(homeBotList.contains("PsycheIconView(systemName: \"gearshape\", size: PsycheIconMetrics.action)"), "HomeBotListView uses the shared gearshape glyph for top-left settings button")
         expect(!homeBotList.contains("SoulIconView"), "HomeBotListView does not use SoulIconView in top-left settings button")
         expect(homeBotList.contains("PsycheDisplayGeometry.concentricEdgeInset"), "HomeBotListView uses PsycheDisplayGeometry.concentricEdgeInset")
-        expect(homeBotList.contains("PsycheTopScrollEdgeHostModifier"), "HomeBotListView uses PsycheTopScrollEdgeHostModifier")
-        expect(homeBotList.contains("PsycheBottomScrollEdgeHost(clearance: PsycheMetrics.Conversation.bottomFadeHeight)"), "Home shares the conversation bottom fade")
+        expect(!homeBotList.contains("navigationBar.isUserInteractionEnabled = false"),
+               "Home must not disable the system navigation bar")
+        expect(!homeBotList.contains("HomeNavigationBarPassthrough"),
+               "No navigation hierarchy traversal for home taps")
 
         expect(edgeFade.contains("superview.insertSubview(topHost, aboveSubview: scrollView)"), "PsycheEdgeFade inserts topHost into scrollView.superview")
         expect(edgeFade.contains("struct PsycheBottomScrollEdgeHost: ViewModifier") &&

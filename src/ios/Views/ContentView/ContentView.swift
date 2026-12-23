@@ -180,32 +180,8 @@ struct ContentView: View {
     // Search
     var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     @State var searchText = ""
-    /// Session IDs that matched the current search query (nil = no active filter).
-    @State var searchMatchedIds: Set<String>?
-    /// Per-session matched-content snippet for sessions whose match was on
-    /// message body rather than title — surfaced in the row's subtitle slot
-    /// in place of the generic `lastMessage` preview. Empty when no active
-    /// search or for title-only matches. Mirrors Android
-    /// `SessionListViewModel.searchSnippets` (commit 545d585).
-    /// T-search-highlight 8edb74f2.
-    @State var searchMatchSnippets: [String: String] = [:]
-    @State var searchTask: Task<Void, Never>?
-    /// The query as the search ran it — the rows highlight this, so a
-    /// trailing space in the field does not stop the highlight.
-    var searchQuery: String { searchText.trimmingCharacters(in: .whitespaces) }
-
-    /// [T-home-pop-glass-stability] Keyboard reading for home's dock, updated
-    /// only while home itself owns the keyboard by `HomeKeyboardBridge`.
-    @State var homeKeyboardReading = HomeKeyboardReading.inactive
-    /// [T-home-dock-keyboard-ownership] True only while the home screen itself
-    /// owns the keyboard: the inline search field is focused (or just lost
-    /// focus, kept for one keyboard-hide beat so the system avoidance animates
-    /// the dock back down in sync). While a chat is pushed on top — even with
-    /// its keyboard raised — home ignores the keyboard safe area, so its dock
-    /// neither floats up under the chat nor follows the finger during an
-    /// interactive swipe-back.
-    @State var homeKeyboardLatch = false
-    @State var homeKeyboardLatchRevision = 0
+    var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    @State var homeDockClearance: CGFloat = 0
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
     /// The visible compact conversation, either the Nova root or a pushed chat.
@@ -784,5 +760,5 @@ struct ContentView: View {
     let syncLog = AppLogger(category: "RemoteSync")
 
     // Search field focus (shared with HomeBotListView).
-    @FocusState var searchFocused: Bool
+    @State var searchFocused = false
 }

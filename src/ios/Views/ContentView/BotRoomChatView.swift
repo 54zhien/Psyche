@@ -520,7 +520,7 @@ struct BotRoomChatView: View {
                 ForEach(Array(displayed.enumerated()), id: \.element.id) { index, bot in
                     BloubAvatar(
                         name: bot.name,
-                        size: 44,
+                        size: 44, botID: bot.id,
                         ringColor: PsycheColors.bgCanvas,
                         ringWidth: 2
                     )
@@ -569,7 +569,7 @@ struct BotRoomChatView: View {
     private var liveSpeakerBanner: some View {
         HStack(spacing: PsycheSpacing.sm) {
             if let speakerBot = activeSpeakerBot {
-                BloubAvatar(name: speakerBot.name, size: 24, activity: .play)
+                BloubAvatar(name: speakerBot.name, size: 24, botID: speakerBot.id, activity: .play)
                     .frame(width: 24, height: 24)
             }
             ProgressView()
@@ -626,7 +626,7 @@ struct BotRoomChatView: View {
                         applyMentionCompletion(bot.name)
                     } label: {
                         HStack(spacing: PsycheSpacing.xsPlus) {
-                            BloubAvatar(name: bot.name, size: 18)
+                            BloubAvatar(name: bot.name, size: 18, botID: bot.id)
                             Text(verbatim: "@\(bot.name)")
                                 .font(PsycheTypography.labelMedium)
                                 .foregroundStyle(PsycheColors.textPrimary)
@@ -1007,8 +1007,8 @@ private struct BotRoomMessageRow: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(.white)
                         .textSelection(.enabled)
-                        .padding(.horizontal, PsycheSpacing.mdPlus)
-                        .padding(.vertical, PsycheSpacing.smPlus)
+                        .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
+                        .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
                         .modifier(UserBubbleSurface(neighbors: neighbors))
                 }
                 if !neighbors.below {
@@ -1026,7 +1026,7 @@ private struct BotRoomMessageRow: View {
             if neighbors.below {
                 Color.clear.frame(width: 30, height: 1)
             } else {
-                BloubAvatar(name: bot?.name ?? message.senderName, size: 30)
+                BloubAvatar(name: bot?.name ?? message.senderName, size: 30, botID: bot?.id)
             }
             VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
                 if !neighbors.above {
@@ -1044,8 +1044,8 @@ private struct BotRoomMessageRow: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                         .textSelection(.enabled)
-                        .padding(.horizontal, PsycheSpacing.mdPlus)
-                        .padding(.vertical, PsycheSpacing.smPlus)
+                        .padding(.horizontal, BotBubbleMetrics.horizontal)
+                        .padding(.vertical, BotBubbleMetrics.vertical)
                         .background(PsycheColors.bgSecondary, in: neighbors.shape(outgoing: false))
                 }
                 if !message.attachments.isEmpty {
@@ -1198,7 +1198,7 @@ struct BotRoomSettingsSheet: View {
                                 toggleMembership(botId: bot.id)
                             } label: {
                                 HStack(spacing: PsycheSpacing.smPlus) {
-                                    BloubAvatar(name: bot.name, size: 24)
+                                    BloubAvatar(name: bot.name, size: 24, botID: bot.id)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(verbatim: bot.name)
                                             .foregroundStyle(PsycheColors.textPrimary)

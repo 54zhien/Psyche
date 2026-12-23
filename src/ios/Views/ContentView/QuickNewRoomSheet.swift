@@ -130,7 +130,7 @@ struct QuickNewRoomSheet: View {
             }
         } label: {
             HStack(spacing: PsycheSpacing.smPlus) {
-                BloubAvatar(name: bot.name, size: 32)
+                BloubAvatar(name: bot.name, size: 32, botID: bot.id)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                     Text(verbatim: bot.name)

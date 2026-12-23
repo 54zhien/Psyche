@@ -57,20 +57,11 @@ extension AIChatViewModel {
 
     // MARK: - Prompt Queue
 
-    /// Queue the current input text as a prompt to be injected into the running agent loop.
-    /// The message immediately appears in the chat with a dashed border (isQueued=true).
-    /// - Parameter silent: [T-p0-programmatic-prompt] skip the tap haptic; set
-    ///   by `submitProgrammaticPrompt` for CLI / Shortcut / job origins.
-    /// - Parameter overrideText: [T-programmatic-prompt-no-composer] the prompt
-    ///   to queue, for callers that are not the composer. nil (the user's own
-    ///   tap) means "take the draft", which is also the only case that clears
-    ///   it. A programmatic caller passes its text here so the user's in-flight
-    ///   draft is never read, written, or cleared.
+    /// Programmatic prompts never touch the user's draft.
     func enqueuePrompt(silent: Bool = false, deferUntilIdle: Bool = false,
-                       overrideText: String? = nil, submittedAttachments: [InputAttachment] = []) {
-        let usingComposer = overrideText == nil
-        let text = (overrideText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
-        let pendingAttachments = usingComposer ? attachments : submittedAttachments
+                       overrideText: String, submittedAttachments: [InputAttachment] = []) {
+        let text = overrideText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pendingAttachments = submittedAttachments
         guard !text.isEmpty || !pendingAttachments.isEmpty, isProcessing else { return }
         if !silent {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -86,25 +77,15 @@ extension AIChatViewModel {
         // queued bubble keeps the [Pasted#N] literal in its text and is born
         // with the chip-style cards; the drain writes the files to the
         // planned ids.
-        let pastePlanned = planPastedCards(for: text, fromComposer: usingComposer)
-        var prompt = QueuedPrompt(text: text, attachments: pendingAttachments,
-                                  pastePlan: pastePlanned.plan)
+        var prompt = QueuedPrompt(text: text, attachments: pendingAttachments)
         prompt.deferUntilIdle = deferUntilIdle
         promptQueue.append(prompt)
         // Show in chat immediately with queued styling
         let chatMsg = ChatMessage(role: .user, content: text, isQueued: true)
         chatMsg.queuedPromptId = prompt.id
         chatMsg.inputAttachments = pendingAttachments
-        chatMsg.attachments = pastePlanned.metas
         messages.append(chatMsg)
         scrollToBottomSignal.send()
-        // Only the composer's own send empties the composer. A programmatic
-        // prompt carried its text in `overrideText` and must leave the user's
-        // draft exactly as they left it.
-        if usingComposer {
-            inputText = ""
-            attachments = []
-        }
         logger.info("Enqueued prompt (\(text.count)ch, \(pendingAttachments.count) attachments), queue size=\(self.promptQueue.count)")
         dumpQueueSnapshot("after-enqueue")
     }

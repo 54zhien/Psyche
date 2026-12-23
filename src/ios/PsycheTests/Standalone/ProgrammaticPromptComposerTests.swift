@@ -198,10 +198,13 @@ if vmSrc.isEmpty || progSrc.isEmpty { print("  ⏭  sources not readable from th
           vmSrc.contains("let usingComposer = overrideText == nil"))
     check("…and reads the draft only as the fallback",
           vmSrc.contains("let text = (overrideText ?? inputText).trimmingCharacters"))
-    check("enqueuePrompt() takes one too",
-          miscSrc.contains("overrideText: String? = nil"))
-    check("…and reads the draft only as the fallback",
-          miscSrc.contains("let text = (overrideText ?? inputText).trimmingCharacters"))
+    check("automation requires its own text and accepts only submitted attachments",
+          miscSrc.contains("overrideText: String, submittedAttachments: [InputAttachment] = []")
+          && miscSrc.contains("let text = overrideText.trimmingCharacters")
+          && miscSrc.contains("let pendingAttachments = submittedAttachments"))
+    let jobBody = miscSrc.components(separatedBy: "func enqueuePrompt(").last?.components(separatedBy: "func removeQueuedPrompt(").first ?? ""
+    check("the scheduler has no composer path", !jobBody.isEmpty && !jobBody.contains("inputText")
+          && !jobBody.contains("planPastedCards(") && !jobBody.contains("attachments = []"))
 
     // The whole point: no unguarded clear survives on the send path. Scoped to
     // send() itself — `cancelEdit()` also clears the composer, and should: it
@@ -214,7 +217,7 @@ if vmSrc.isEmpty || progSrc.isEmpty { print("  ⏭  sources not readable from th
         return String(vmSrc[start.upperBound..<end.lowerBound])
     }()
     check("send()'s body was located", !sendBody.isEmpty)
-    for (label, body) in [("send", sendBody), ("enqueue", miscSrc)] {
+    for (label, body) in [("send", sendBody)] {
         check("\(label) selects only the submitted files",
               body.contains("usingComposer ? attachments : submittedAttachments"))
         check("\(label) only plans composer paste cards",
