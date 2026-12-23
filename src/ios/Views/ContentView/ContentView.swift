@@ -125,7 +125,7 @@ struct ContentView: View {
     // free. Toggled from the DEBUG-only menu item in the Home settings menu.
     @State var keepScreenAwake = false
     #endif
-    @StateObject private var browserPool = BrowserTabPool()
+    @StateObject var browserPool = BrowserTabPool()
     @State var selectedSessionId: String?
     /// [T-ios-session-coldload-listsessions-block] Coalesces the delayed
     /// outgoing-session preview refresh so rapid session switching schedules

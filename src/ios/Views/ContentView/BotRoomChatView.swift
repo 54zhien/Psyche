@@ -182,7 +182,7 @@ struct BotRoomChatView: View {
                         emptyRoomState(room: room)
                     } else {
                         LazyVStack(spacing: 0) {
-                            ForEach(messages.enumerated(), id: \.element.id) { index, message in
+                            ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                                 let neighbors = roomNeighbors(at: index)
                                 BotRoomMessageRow(
                                     message: message,
@@ -1244,38 +1244,52 @@ struct BotRoomSettingsSheet: View {
 
     private var memberStrip: some View {
         VStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: -14) {
-                    ForEach(Array(selectedMemberBots.enumerated()), id: \.element.id) { index, bot in
-                        BloubAvatar(name: bot.name, size: 64, botID: bot.id, ringColor: PsycheColors.bgCanvas, ringWidth: 3)
-                            .zIndex(Double(index))
+            if #available(iOS 17.0, *) {
+                memberAvatars.defaultScrollAnchor(.center)
+            } else {
+                memberAvatars
+            }
+            if #available(iOS 16.4, *) {
+                memberPicker.menuActionDismissBehavior(.disabled)
+            } else {
+                memberPicker
+            }
+        }
+    }
+
+    private var memberAvatars: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: -14) {
+                ForEach(Array(selectedMemberBots.enumerated()), id: \.element.id) { index, bot in
+                    BloubAvatar(name: bot.name, size: 64, botID: bot.id, ringColor: PsycheColors.bgCanvas, ringWidth: 3)
+                        .zIndex(Double(index))
+                }
+            }
+        }
+    }
+
+    private var memberPicker: some View {
+        Menu {
+            ForEach(eligibleBots) { bot in
+                Button { toggleMembership(botId: bot.id) } label: {
+                    if selectedBotIds.contains(bot.id) {
+                        Label(bot.name, systemImage: "checkmark")
+                    } else {
+                        Text(verbatim: bot.name)
                     }
                 }
             }
-            .defaultScrollAnchor(.center)
-            Menu {
-                ForEach(eligibleBots) { bot in
-                    Button { toggleMembership(botId: bot.id) } label: {
-                        if selectedBotIds.contains(bot.id) {
-                            Label(bot.name, systemImage: "checkmark")
-                        } else {
-                            Text(verbatim: bot.name)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text("Members")
-                    Text(selectedMemberBots.count, format: .number)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption)
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(PsycheColors.textPrimary)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .psycheSettingsCapsulePill()
+        } label: {
+            HStack(spacing: 6) {
+                Text("Members")
+                Text(selectedMemberBots.count, format: .number)
+                Image(systemName: "chevron.up.chevron.down").font(.caption)
             }
-            .menuActionDismissBehavior(.disabled)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(PsycheColors.textPrimary)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .psycheSettingsCapsulePill()
         }
     }
 
