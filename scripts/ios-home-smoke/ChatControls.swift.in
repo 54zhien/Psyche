@@ -3,18 +3,24 @@ import SwiftUI
 // No app state or credentials in the simulator host.
 final class BotStore: ObservableObject {
     static let shared = BotStore()
+    let lastPersistenceError: String? = nil
     let bots = [
-        BotProfile(id: "a", name: "Alpha", flatColor: "#8B5CF6", flatShape: .pebble),
+        BotProfile(id: "a", name: "Alpha", flatColor: "#8B5CF6", flatShape: .pebble, activeSessionId: "active"),
         BotProfile(id: "b", name: "Beta", flatColor: "#18987D", flatShape: .ghost),
-        BotProfile(id: "p", name: "Private", isPrivate: true)
+        BotProfile(id: "p", name: "Private", isPrivate: true, pinnedAt: Date())
     ]
     func bot(id: String) -> BotProfile? { bots.first { $0.id == id } }
 }
 
-enum BotRoomValidator { static let maxRoomNameLength = 80 }
-struct BotRoom { let name: String }
-struct BotRoomStore {
+final class BotRoomStore: ObservableObject {
     static let shared = BotRoomStore()
+    @Published var rooms = [BotRoom(name: "Project", topic: "Design team", memberBotIds: ["a", "b"], defaultResponder: .member(botId: "a"))]
+    func room(id: String) -> BotRoom? { rooms.first { $0.id == id } }
+    func updateRoom(_ room: BotRoom) async -> Result<BotRoom, Error> {
+        await MainActor.run { rooms = [room] }
+        return .success(room)
+    }
+    func deleteRoom(id: String) async {}
     func createGroupRoom(name: String, topic: String, memberBotIds: [String]) async -> Result<BotRoom, Error> {
         guard memberBotIds == ["a", "b"] else { return .failure(CocoaError(.fileWriteUnknown)) }
         return .success(BotRoom(name: name))
@@ -36,9 +42,29 @@ struct BotPeerExchange {
         BotPeerMessage(id: "m2", senderBotId: "b", text: "已核对，两个版本都是明天上午十点。")
     ]
 }
-enum HomeMessageFormatting {
-    static func listTimestamp(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
+struct BotRoomOrchestrator {
+    static let shared = BotRoomOrchestrator()
+    func stopRound(roomId: String) {}
 }
+
+struct RoomSettingsFixture: View {
+    @ObservedObject private var store = BotRoomStore.shared
+    @State private var editing = true
+    var body: some View {
+        let room = store.rooms[0]
+        VStack {
+            Text(verbatim: room.memberBotIds.joined(separator: ","))
+                .accessibilityIdentifier("room.savedMembers")
+            if case .auto = room.defaultResponder {
+                Text("Auto").accessibilityIdentifier("room.automatic")
+            }
+        }
+        .sheet(isPresented: $editing) {
+            BotRoomSettingsSheet(room: room) {}
+        }
+    }
+}
+
 struct GroupControlsFixture: View {
     @State private var created: BotRoom?
     var body: some View {
@@ -60,7 +86,34 @@ extension EnvironmentValues {
 }
 func AppLocalized(_ key: String) -> String { key }
 
+// No requests, clipboard access or audio. The action bar still owns
+// the same gesture, layout and animation code used by a real reply.
+struct ChatMessage { let id = UUID() }
+final class ReplyPlayback: ObservableObject {
+    enum Phase { case preparing, playing, paused }
+    @Published var messageID: UUID?
+    var phase = Phase.playing
+}
+final class AIChatViewModel: ObservableObject {
+    let messages = [ChatMessage()]
+    let playback = ReplyPlayback()
+    let sessionId: String? = "sample"
+    let isProcessing = false
+    let isCompacting = false
+    func toggleReplyPlayback(_ message: ChatMessage) {
+        playback.messageID = playback.messageID == nil ? message.id : nil
+    }
+}
+final class CellStateBridgeV2: ObservableObject {
+    var replyRetryGate = ReplyRetryGate()
+    @Published var regenerations = 0
+    var onRetry: (() -> Void)? { { self.regenerations += 1 } }
+    let onReadAloud: (() -> Void)? = {}
+}
+
 struct ChatControlsFixture: View {
+    @StateObject private var vm = AIChatViewModel()
+    @StateObject private var bridge = CellStateBridgeV2()
     @State private var expanded = false
     @State private var level: ThinkingLevel? = .low
 
@@ -69,6 +122,12 @@ struct ChatControlsFixture: View {
             VStack(spacing: BotBubbleMetrics.joinedSpacing) {
                 incoming("我和同事核对过这两段长消息。第一条预留头像位置，换行后左边缘依然保持对齐。", first: true)
                 incoming("第二条也沿用完全相同的文字列宽。头像仅出现在连续消息的最后一条旁边。", first: false)
+                ReplyActionBar(message: vm.messages[0], vm: vm, playback: vm.playback, copy: {}, bridge: bridge)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, -BotBubbleMetrics.rowMargin)
+                if bridge.regenerations > 0 {
+                    Text(verbatim: String(bridge.regenerations)).accessibilityIdentifier("reply.requests")
+                }
                 outgoing("这两条都收到了。", first: true).padding(.top, 12)
                 outgoing("明天继续吧。", first: false)
                 Divider().padding(.vertical, 20)

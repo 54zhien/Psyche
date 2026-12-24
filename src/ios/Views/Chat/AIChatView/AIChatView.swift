@@ -194,7 +194,7 @@ struct AIChatView: View {
         // CachedViewModel(...)` ran eagerly before the autoclosure, so every
         // such re-init did a ViewModelCache lookup + Combine sink + an
         // objectWillChange.send (which itself re-triggered updateUIViewController
-        // / applySubViewportCompensation). The MLTRACE idle-window capture showed
+        // and content inset updates). The MLTRACE idle-window capture showed
         // AIChatView.init firing 8× with no user navigation, each tracking a
         // recentFetchTimer / scenePhase event. Deferring construction makes the
         // re-init a no-op when the StateObject already exists. CachedViewModel.init
@@ -857,6 +857,10 @@ struct AIChatView: View {
                 chatNavigationBar { dismiss() }
                 if !titleIsVisuallyLocked { topBanners }
             }
+            // The system navigation bar is hidden. Attach the fade to the
+            // actual header so it survives interactive back gestures, search
+            // and changes in status-bar or banner height.
+            .background { ChatHeaderFade() }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
             }

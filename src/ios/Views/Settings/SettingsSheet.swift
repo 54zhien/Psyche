@@ -416,19 +416,29 @@ extension View {
     }
 
     func settingsNovaField(_ title: LocalizedStringKey) -> some View {
-        VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-            Text(title)
-                .font(.footnote)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .accessibilityHidden(true)
+        PsycheSettingsCardGroup(title: Text(title)) {
             self
                 .accessibilityLabel(Text(title))
                 .foregroundStyle(PsycheColors.textPrimary)
-                .padding(.vertical, PsycheSpacing.sm)
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .contentShape(Rectangle())
+                .settingsNovaCardRow()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func settingsNovaHeading() -> some View {
+        self
+            .font(PsycheTypography.bodyLarge)
+            .foregroundStyle(PsycheColors.textSecondary)
+            .textCase(nil)
+            .padding(.horizontal, PsycheSpacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// A standalone outlined control inside a settings scroll page.
+    func settingsNovaCardRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
+        settingsNovaControlRow(minHeight: minHeight)
+            .padding(.horizontal, PsycheSpacing.lg)
+            .psycheSettingsCapsulePill()
     }
 
     /// Outlined rounded row for pages that still need SwiftUI's native List gestures.
@@ -484,26 +494,22 @@ extension View {
         psycheSettingsFlatListCanvas()
     }
 
-    /// Native list section text starts one inset from the edge. The second
-    /// inset lines it up with the text inside an outlined row.
-    func settingsSectionHeading(iconInset: CGFloat = 0) -> some View {
-        self
-            .font(PsycheTypography.bodyLarge)
-            .foregroundStyle(PsycheColors.textSecondary)
-            .textCase(nil)
-            .padding(.horizontal, PsycheSpacing.lg)
-            .padding(.leading, iconInset)
-            .accessibilityAddTraits(.isHeader)
+    /// Plain List chooses a different system inset on different devices.
+    /// Specify the outer inset explicitly and share the inner guide with ScrollView.
+    func settingsSectionHeading() -> some View {
+        settingsNovaHeading()
+            .listRowInsets(EdgeInsets(top: PsycheSpacing.md, leading: PsycheSpacing.lg,
+                                      bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
+            .listRowSeparator(.hidden)
     }
 
-    func settingsSectionFooter(iconInset: CGFloat = 0) -> some View {
-        self
-            .font(PsycheTypography.bodySmall)
-            .foregroundStyle(PsycheColors.textSecondary)
-            .padding(.horizontal, PsycheSpacing.lg)
-            .padding(.leading, iconInset)
+    func settingsSectionFooter() -> some View {
+        settingsNovaFooter()
+            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
+                                      bottom: PsycheSpacing.sm, trailing: PsycheSpacing.lg))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
-
 }
 
 struct SettingsNovaEditorActions: View {

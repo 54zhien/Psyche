@@ -29,7 +29,8 @@ var failures = 0
 func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
-let root = FileManager.default.currentDirectoryPath + "/../../"
+let root = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path + "/"
 func read(_ p: String) -> String {
     if p == "Agent/MessageList/MessageListLayout.swift" {
         return ["Agent/MessageList/MessageListLayout.swift", "Agent/MessageList/MessageListLayoutSupport.swift"].compactMap { try? String(contentsOfFile: root + $0, encoding: .utf8) }.joined(separator: "\n")
@@ -76,7 +77,7 @@ print("▶️  card estimates [T-user-ask-estimate]")
 check("the snapshot seed loop estimates user_ask and sub agent cards through estimateItemHeight",
       v3.contains("case .userAskTool, .delegateTool:\n")
       && ordered(v3, ["case .userAskTool, .delegateTool:", "layout.setEstimatedHeight(",
-                      "Self.estimateItemHeight(item, messages: messages, width: cvWidth), at: i)"]))
+                      "Self.estimateItemHeight(item, messages: messages, width: effWidth), at: i)"]))
 check("an answered (collapsed) user_ask card is estimated at its measured 64pt, a pending one at 260",
       v3.contains("return block.content.isEmpty ? 260 : 64"))
 check("the sub agent card estimate is unchanged (58, control call 36)",
@@ -87,7 +88,7 @@ guard let s = card.range(of: "enum UserAskPendingLayoutCache {"),
       let e = card.range(of: "// END UserAskPendingLayoutCache", range: s.upperBound..<card.endIndex) else {
     print("❌ UserAskPendingLayoutCache not found"); exit(1)
 }
-let harness = "import Foundation\nimport CoreGraphics\n" + String(card[s.lowerBound..<e.lowerBound]) + #"""
+let harness = "import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n" + String(card[s.lowerBound..<e.lowerBound]) + #"""
 let k = UserAskPendingLayoutCache.key("req-1", 2)
 print("key=\(k)")
 print("fresh=\(UserAskPendingLayoutCache.bodyHeight(k))|\(UserAskPendingLayoutCache.isExpanded(k))")
@@ -110,7 +111,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
 }
 let bin = tmp.appendingPathComponent("t").path
-let (cs, cout) = run("/usr/bin/xcrun", ["swiftc", "-o", bin, main.path])
+let (cs, cout) = run("/usr/bin/env", ["swiftc", "-o", bin, main.path])
 check("UserAskPendingLayoutCache compiles standalone", cs == 0)
 if cs != 0 { print(cout); exit(1) }
 let (_, o) = run(bin, [])

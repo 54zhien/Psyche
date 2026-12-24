@@ -125,6 +125,7 @@ struct HomeBotListRow: View {
             },
             action: onOpen
         )
+        .accessibilityIdentifier("home.bot." + bot.id)
     }
 
     private var avatar: some View {
@@ -356,6 +357,12 @@ struct HomeHistoryResults: View {
                     .foregroundStyle(PsycheColors.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 44)
+                    .accessibilityIdentifier("home.search.empty")
+            } else if completed != key {
+                // Keep a real row mounted in the lazy stack while the history
+                // request runs, even when no bot name matches.
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 56)
             }
         }
         .task(id: key) {

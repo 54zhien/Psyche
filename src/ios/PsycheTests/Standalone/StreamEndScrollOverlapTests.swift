@@ -88,7 +88,9 @@ guard let fn = between(sizing, "    static func viewportPlacement(", "    /// Bo
 }
 let driver = #"""
 import Foundation
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 class UICollectionViewCell { var frame: CGRect; init(_ f: CGRect) { frame = f } }
 class UICollectionView {
     var bounds: CGRect; var isDecelerating = false; var isTracking = false
@@ -122,7 +124,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     let d = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
     return (p.terminationStatus, String(decoding: d, as: UTF8.self))
 }
-let (cc, cout) = run("/usr/bin/xcrun", ["swiftc", src.path, "-o", exe.path])
+let (cc, cout) = run("/usr/bin/env", ["swiftc", src.path, "-o", exe.path])
 check("compiles standalone", cc == 0)
 if cc != 0 { print(cout); exit(1) }
 let out = run(exe.path, []).1

@@ -42,6 +42,7 @@ func index(_ hay: String, _ needle: String) -> Int {
 
 let V3 = "Agent/MessageList/CollectionViewMessageListV3/"
 let absorption = source(V3 + "Support/ComposerShrinkAbsorption.swift")
+    .replacingOccurrences(of: "import CoreGraphics", with: "import Foundation")
 
 // MARK: - 1. The shipping bookkeeping against a model of the pinned list
 
@@ -223,14 +224,15 @@ let representable = source(V3 + "CollectionViewMessageListV3.swift")
 let inputBar = source("Views/Chat/AIChatView/AIChatView+InputBar.swift")
 let messagesArea = source("Views/Chat/AIChatView/AIChatView+MessagesArea.swift")
 
-check("the three pins that follow content growth absorb first: scrollToBottomNow …",
-      index(scroll, "absorbPendingComposerShrink(caller: \"scrollToBottom\")") > index(scroll, "func scrollToBottomNow(animated: Bool = false) {")
-      && index(scroll, "absorbPendingComposerShrink(caller: \"scrollToBottom\")") < index(scroll, "if applySubViewportCompensation(caller: \"scrollToBottom\") {"))
-check("… the content-size observer, before it computes its target …",
-      index(setup, "self.absorbPendingComposerShrink(caller: \"contentSizeKVO\")") > index(setup, "if delta > 0 && self.scrollMode == .autoScrolling {")
-      && index(setup, "self.absorbPendingComposerShrink(caller: \"contentSizeKVO\")") < index(setup, "let maxOff = newH - cv.bounds.height + cv.adjustedContentInset.bottom"))
-check("… and the snapshot flush, before its target, only when rows were not removed",
-      snapshot.contains("if scrollMode == .autoScrolling && newItems.count >= oldCount {\n                    absorbPendingComposerShrink(caller: \"snapshot\")\n                }\n                let rawMaxOff = cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom"))
+let target = index(scroll, "let targetY = geometry(cv).bottom")
+let absorb = index(scroll, "absorbPendingComposerShrink(caller: \"scrollToBottom\")")
+check("the bottom pin absorbs before measuring its target",
+      absorb > index(scroll, "func scrollToBottomNow(animated: Bool = false) {") && absorb < target)
+check("content-size and snapshot changes share the same guarded pin",
+      setup.contains("self.reconcileContentChange(in: cv, shrinking: delta < 0)")
+      && snapshot.contains("reconcileContentChange(in: cv, shrinking: newItems.count < oldCount)")
+      && scroll.contains("if scrollMode == .autoScrolling {\n                scrollToBottomNow()")
+      && scroll.contains("guard !isInteracting(cv), !isAnimatingScrollToBottom else { return }"))
 let absorbFn = scroll.components(separatedBy: "func absorbPendingComposerShrink(caller: String) {").dropFirst().first?
     .components(separatedBy: "\n        func ").first ?? ""
 check("absorption is limited to the window after a send, to a pinned list, and to the plain (uninflated) inset",
@@ -249,7 +251,8 @@ check("a composer that grows back is given its space at once",
       representable.contains("composerLiveHeight?.onChange = { [weak coord] in coord?.composerLiveHeightDidChange() }")
       && scroll.contains("let give = composerShrink.release(live: live)"))
 check("a pinned shrink is glided, a growth is not",
-      representable.contains("if !wasSmaller {\n                    coord.glideContentDown(fromOffsetY: offsetBeforeBaseChange)\n                }")
+      representable.contains("let shrinking = coord.baseBottomInset > insetWithFade")
+      && representable.contains("if shrinking { coord.glideContentDown(fromOffsetY: offsetBeforeBaseChange) }")
       && representable.contains("let offsetBeforeBaseChange = cv.contentOffset.y"))
 let glideFn = scroll.components(separatedBy: "func glideContentDown(fromOffsetY oldY: CGFloat) {").dropFirst().first?
     .components(separatedBy: "\n        func ").first ?? ""

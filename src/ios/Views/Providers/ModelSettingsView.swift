@@ -12,10 +12,12 @@ struct ModelSettingsView: View {
                 selection("Default Sub", entryId: $store.defaultSubEntryId)
                 selection("Vision Input", entryId: $store.visionEntryId, vision: true)
             }
+            .listSectionSeparator(.hidden)
             Section {
                 voiceRow("Voice Input", id: voice.inputEntryId, config: .voiceInput())
                 voiceRow("Voice Output", id: voice.outputEntryId, config: .voiceOutput())
             }
+            .listSectionSeparator(.hidden)
             AgentLoopModelsSection(showAddModels: $showAddModels)
         }
         .psycheSettingsFlatListCanvas()

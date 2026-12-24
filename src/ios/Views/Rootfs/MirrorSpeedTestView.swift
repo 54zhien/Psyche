@@ -459,7 +459,7 @@ struct MirrorsSectionView: View {
     @ObservedObject private var vm = MirrorSpeedTestViewModel.shared
 
     var body: some View {
-        Section {
+        PsycheSettingsCardGroup(title: Text(AppLocalized("Mirrors"))) {
             Button {
                 vm.runAllTests()
             } label: {
@@ -470,10 +470,10 @@ struct MirrorsSectionView: View {
                 } icon: {
                     SettingsLeadingIcon(systemImage: "bolt.fill")
                 }
+                .settingsNovaCardRow()
             }
             .buttonStyle(PsychePressableButtonStyle())
             .disabled(vm.isTesting)
-            .settingsNovaListCardRow()
 
             if vm.isTesting {
                 VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
@@ -490,7 +490,7 @@ struct MirrorsSectionView: View {
                     PsycheProgressBar(progress: vm.testProgress)
                 }
                 .padding(.vertical, PsycheSpacing.xs)
-                .settingsNovaListCardRow()
+                .settingsNovaFooter()
             }
 
             ForEach(MirrorCategory.allCases) { category in
@@ -506,19 +506,18 @@ struct MirrorsSectionView: View {
                         if vm.isActive(for: category),
                            let selected = vm.selectedMirror(for: category) {
                             Text(selected.name)
-                                .font(PsycheTypography.bodySmall)
+                                .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
                         if let fastest = vm.fastestResult(for: category) {
                             latencyBadge(fastest.latencyMs)
                         }
+                        SettingsNovaDisclosure()
                     }
+                    .settingsNovaCardRow()
                 }
-                .settingsNovaListCardRow()
+                .buttonStyle(PsychePressableButtonStyle())
             }
-        } header: {
-            Text(AppLocalized("Mirrors"))
-                .settingsSectionHeading()
         }
     }
 
@@ -543,8 +542,8 @@ struct MirrorCategoryDetailView: View {
     }
 
     var body: some View {
-        List {
-            Section {
+        PsycheSettingsScrollPage {
+            PsycheSettingsCardGroup(title: Text(AppLocalized("Current"))) {
                 Toggle(AppLocalized("Use Mirror"), isOn: Binding(
                     get: { vm.useCustomMirror[category] == true },
                     set: { vm.setUseCustom($0, for: category) }
@@ -552,31 +551,28 @@ struct MirrorCategoryDetailView: View {
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.textPrimary)
                 .disabled(vm.selectedMirrorId[category] == nil)
-                .settingsNovaListCardRow()
+                .settingsNovaCardRow()
 
                 if vm.isActive(for: category), let mirror = vm.selectedMirror(for: category) {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                         Text(mirror.name)
-                            .font(PsycheTypography.titleSmall)
+                            .font(PsycheTypography.bodyLarge.weight(.medium))
                             .foregroundStyle(PsycheColors.textPrimary)
                         Text(mirror.baseURL)
                             .font(PsycheTypography.code)
                             .foregroundStyle(PsycheColors.textSecondary)
                             .lineLimit(1)
                     }
-                    .settingsNovaListCardRow()
+                    .settingsNovaCardRow()
                 } else {
                     Text(AppLocalized("Official (default)"))
-                        .font(PsycheTypography.bodyMedium)
+                        .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textSecondary)
-                        .settingsNovaListCardRow()
+                        .settingsNovaCardRow()
                 }
-            } header: {
-                Text(AppLocalized("Current"))
-                    .settingsSectionHeading()
             }
 
-            Section {
+            PsycheSettingsCardGroup(title: Text(sortedResults.isEmpty ? AppLocalized("Mirrors") : AppLocalized("Speed Test Results"))) {
                 if sortedResults.isEmpty {
                     // Show all mirrors for this category (no test results yet)
                     ForEach(MirrorEntry.mirrors(for: category), id: \.id) { mirror in
@@ -584,10 +580,10 @@ struct MirrorCategoryDetailView: View {
                             vm.selectMirror(mirror)
                         } label: {
                             mirrorRowStatic(mirror)
+                            .settingsNovaCardRow()
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .accessibilityAddTraits(vm.selectedMirrorId[category] == mirror.id ? .isSelected : [])
-                        .settingsNovaListCardRow()
                     }
                 } else {
                     ForEach(sortedResults) { result in
@@ -595,18 +591,15 @@ struct MirrorCategoryDetailView: View {
                             vm.selectMirror(result.mirror)
                         } label: {
                             mirrorRow(result)
+                            .settingsNovaCardRow()
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .accessibilityAddTraits(vm.selectedMirrorId[category] == result.mirror.id ? .isSelected : [])
-                        .settingsNovaListCardRow()
                     }
                 }
-            } header: {
-                Text(sortedResults.isEmpty ? AppLocalized("Mirrors") : AppLocalized("Speed Test Results"))
-                    .settingsSectionHeading()
             }
 
-            Section {
+            VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
                 Button {
                     vm.runTest(for: category)
                 } label: {
@@ -617,10 +610,10 @@ struct MirrorCategoryDetailView: View {
                     } icon: {
                         SettingsLeadingIcon(systemImage: "bolt.fill")
                     }
+                    .settingsNovaCardRow()
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .disabled(vm.isTesting)
-                .settingsNovaListCardRow()
 
                 if vm.isTesting {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
@@ -637,11 +630,10 @@ struct MirrorCategoryDetailView: View {
                         PsycheProgressBar(progress: vm.testProgress)
                     }
                     .padding(.vertical, PsycheSpacing.xs)
-                    .settingsNovaListCardRow()
+                    .settingsNovaFooter()
                 }
             }
         }
-        .psycheSettingsFlatListCanvas()
         .navigationTitle(category.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -237,7 +237,7 @@ check("invalidateHeight drops the cache and memo under the lock",
 check("the async layout accessors copy/publish under the lock",
       (between(layout, "override var collectionViewContentSize: CGSize {", "override func prepare()") ?? "")
         .contains("withLayoutCacheLock { totalHeight }")
-      && (between(layout, "override func layoutAttributesForElements(", "private static var lafeCallCount") ?? "")
+      && (between(layout, "override func layoutAttributesForElements(", "override func layoutAttributesForItem(") ?? "")
         .contains("let attributes = withLayoutCacheLock { itemAttributes }")
       && (between(layout, "override func layoutAttributesForItem(", "// MARK: - Self-Sizing Support") ?? "")
         .contains("withLayoutCacheLock {"))

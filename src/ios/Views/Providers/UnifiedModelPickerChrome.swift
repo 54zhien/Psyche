@@ -23,7 +23,7 @@ struct ModelPickerCanvasChrome: ViewModifier {
     func body(content: Content) -> some View {
         if settings {
             content
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .background(Color.clear)
         } else {
@@ -43,7 +43,10 @@ private struct ModelPickerRowChrome: ViewModifier {
     func body(content: Content) -> some View {
         if settings {
             content
-                .listRowBackground(SettingsCardRowBackground(position: position))
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.sm, leading: 2 * PsycheSpacing.lg,
+                                         bottom: PsycheSpacing.sm, trailing: 2 * PsycheSpacing.lg))
+                .listRowBackground(SettingsCardRowBackground(position: position)
+                    .padding(.horizontal, PsycheSpacing.lg))
                 .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
         } else {
             content.psycheGroupedRow()
@@ -136,12 +139,12 @@ private struct ModelPickerSectionHeaderChrome: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if settings {
+            content.settingsSectionHeading()
+        } else {
             content
                 .font(PsycheTypography.bodyLarge)
                 .textCase(nil)
                 .foregroundStyle(PsycheColors.textSecondary)
-        } else {
-            content.psycheSectionHeaderText()
         }
     }
 }
@@ -150,6 +153,15 @@ extension View {
     func modelPickerRow(settings: Bool,
                         position: SettingsCardPosition = .only) -> some View {
         modifier(ModelPickerRowChrome(settings: settings, position: position))
+    }
+
+    @ViewBuilder
+    func modelPickerNote(settings: Bool) -> some View {
+        if settings {
+            settingsSectionFooter()
+        } else {
+            psycheGroupedRow()
+        }
     }
 
     func modelPickerSectionHeader(settings: Bool) -> some View {

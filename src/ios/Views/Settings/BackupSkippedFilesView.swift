@@ -54,10 +54,13 @@ struct BackupSkippedFilesView: View {
                 // numbers quietly disagree with the rows below.
                 if shownCount < record.skippedFiles {
                     Text("Showing the \(shownCount) largest of \(record.skippedFiles) excluded files. Their contents are not in the backup — the backup records that they existed.")
+                        .settingsSectionFooter()
                 } else {
                     Text("These files' contents are not in the backup — it records that they existed, at these sizes.")
+                        .settingsSectionFooter()
                 }
             }
+            .listSectionSeparator(.hidden)
             .settingsOutlinedListRows()
 
             ForEach(groups) { group in
@@ -79,6 +82,7 @@ struct BackupSkippedFilesView: View {
                     Text(group.title)
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
                 .settingsOutlinedListRows()
             }
         }

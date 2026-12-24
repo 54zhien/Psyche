@@ -386,51 +386,23 @@ final class MessageListLayout: UICollectionViewLayout {
     private static var prepareCallCount: Int = 0
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-        // Return cells in the visible rect plus half-a-screen above and below.
-        // A full screen caused too many UIHostingConfiguration cells to be created
-        // simultaneously during fast scrolling, each triggering self-sizing that
-        // invalidates layout — halving the margin significantly reduces hitch rate.
-        let t0 = CACurrentMediaTime()
-        // [T-msglist-layout-cache-race] O(1) value copy of the array; prepare()
-        // publishes a new array instead of mutating this one in place.
+        // Frames are ordered by prepare(). Keep its atomic snapshot and
+        // search for the first intersection, even at the end of long chats.
         let attributes = withLayoutCacheLock { itemAttributes }
         guard !attributes.isEmpty else { return nil }
-
-        let prefetchMargin = rect.height * 0.5
-        let expandedRect = CGRect(
-            x: rect.minX,
-            y: rect.minY - prefetchMargin,
-            width: rect.width,
-            height: rect.height + prefetchMargin * 2
-        )
-
+        let margin = min(rect.height * 0.5, 320)
+        let first = ChatScrollGeometry.firstVisible(count: attributes.count, minY: rect.minY - margin) {
+            attributes[$0].frame.maxY
+        }
+        let endY = rect.maxY + margin
         var result: [UICollectionViewLayoutAttributes] = []
-        for attrs in attributes {
-            if attrs.frame.maxY < expandedRect.minY { continue }
-            if attrs.frame.minY > expandedRect.maxY { break }
-            result.append(attrs)
+        for index in first..<attributes.count {
+            let item = attributes[index]
+            if item.frame.minY > endY { break }
+            result.append(item)
         }
-
-        // [ScrollStall] Sampled rate-limited log. Every 1s we emit one summary
-        // line giving fire count + slowest one. Helps see whether this fn's
-        // O(itemCount) walk is the hitch source on 100+ item sessions.
-        Self.lafeCallCount &+= 1
-        let elapsed = (CACurrentMediaTime() - t0) * 1000
-        if elapsed > Self.lafeSlowest { Self.lafeSlowest = elapsed }
-        let now = CACurrentMediaTime()
-        if now - Self.lafeLastFlush > 1.0 {
-            AppLogger(category: "ScrollStall").debug("[LAFE] last1s fires=\(Self.lafeCallCount - Self.lafeBaseCount) slowest=\(String(format: "%.2f", Self.lafeSlowest))ms items=\(attributes.count) returned=\(result.count)")
-            Self.lafeBaseCount = Self.lafeCallCount
-            Self.lafeSlowest = 0
-            Self.lafeLastFlush = now
-        }
-
         return result
     }
-    private static var lafeCallCount = 0
-    private static var lafeBaseCount = 0
-    private static var lafeSlowest: Double = 0
-    private static var lafeLastFlush: CFTimeInterval = 0
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
         withLayoutCacheLock {
@@ -1254,3 +1226,45 @@ final class MessageListLayout: UICollectionViewLayout {
     var debugCachedHeightCount: Int { withLayoutCacheLock { heightCache.count } }
     var debugPrecalcHeightCount: Int { withLayoutCacheLock { precalcHeights.count } }
 }
+
+// BEGIN ChatScrollGeometry
+/// UIKit's valid vertical range starts at -adjustedContentInset.top.
+/// A short conversation can end at a negative offset, including one whose
+/// last few points are revealed by dismissing the keyboard.
+struct ChatScrollGeometry {
+    let top: CGFloat
+    let bottom: CGFloat
+
+    init(content: CGFloat, viewport: CGFloat, insetTop: CGFloat, insetBottom: CGFloat) {
+        top = -insetTop
+        bottom = max(-insetTop, content - viewport + insetBottom)
+    }
+
+    func distance(from offset: CGFloat) -> CGFloat {
+        bottom > top + 0.5 ? max(0, bottom - offset) : 0
+    }
+
+    func nearBottom(offset: CGFloat, wasNear: Bool) -> Bool {
+        // Hysteresis prevents tiny self-sizing corrections from flickering
+        // the button on and off. Rubber-banding below the end is always near.
+        distance(from: offset) <= (wasNear ? 32 : 16)
+    }
+
+    func restoring(offset: CGFloat, before: CGFloat?, after: CGFloat?) -> CGFloat {
+        let correction: CGFloat
+        if let before, let after { correction = after - before } else { correction = 0 }
+        return min(bottom, max(top, offset + correction))
+    }
+
+    static func firstVisible(count: Int, minY: CGFloat, maxY: (Int) -> CGFloat) -> Int {
+        var lower = 0
+        var upper = count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if maxY(middle) < minY { lower = middle + 1 }
+            else { upper = middle }
+        }
+        return lower
+    }
+}
+// END ChatScrollGeometry

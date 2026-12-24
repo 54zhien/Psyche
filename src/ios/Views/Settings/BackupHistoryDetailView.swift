@@ -118,6 +118,7 @@ struct BackupHistoryDetailView: View {
             Text("Stopping keeps what has been backed up so far, and this run can be resumed later. Deleting the record discards it.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 
@@ -204,16 +205,20 @@ struct BackupHistoryDetailView: View {
                     }
                 }
             }
-            if let e = record.errorMessage {
-                Text(e).font(.footnote).foregroundStyle(.red)
-            }
         } header: {
             Text("Summary")
                 .settingsSectionHeading()
         } footer: {
-            Text("Included: \(record.categories.map(displayName).joined(separator: ", "))")
-                .settingsSectionFooter()
+            VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
+                if let error = record.errorMessage {
+                    Text(error)
+                        .foregroundStyle(PsycheColors.statusErrorText)
+                }
+                Text("Included: \(record.categories.map(displayName).joined(separator: ", "))")
+            }
+            .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 
@@ -315,6 +320,7 @@ struct BackupHistoryDetailView: View {
             Text("Destinations")
                 .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 
@@ -376,6 +382,7 @@ struct BackupHistoryDetailView: View {
             Text("Log")
                 .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 

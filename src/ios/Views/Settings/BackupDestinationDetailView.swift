@@ -296,13 +296,13 @@ struct BackupDestinationDetailView: View {
             Text("Configuration")
                 .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
 
         if let errorText {
-            Section {
-                Text(errorText).font(.footnote).foregroundStyle(.red)
-            }
-            .settingsOutlinedListRows()
+            Text(errorText)
+                .foregroundStyle(PsycheColors.statusErrorText)
+                .settingsSectionFooter()
         }
 
         Section {
@@ -368,6 +368,7 @@ struct BackupDestinationDetailView: View {
             Text("Removing forgets this server and its password on this iPhone. Backups already stored on the server are left untouched.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
 
         Section {
@@ -409,8 +410,10 @@ struct BackupDestinationDetailView: View {
             // discovered by someone swiping to see what happens.
             if !packages.isEmpty {
                 Text("Swipe a backup left to delete it. Deleted backup files cannot be recovered.")
+                    .settingsSectionFooter()
             }
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
 
         .task { await loadPackages(r) }
@@ -457,6 +460,7 @@ struct BackupDestinationDetailView: View {
             Text("Folders come from the Files app — on this iPhone, iCloud Drive, or a connected server.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
 
         Section {
@@ -496,8 +500,10 @@ struct BackupDestinationDetailView: View {
             // discovered by someone swiping to see what happens.
             if !folderPackages.isEmpty {
                 Text("Swipe a backup left to delete it. Deleted backup files cannot be recovered.")
+                    .settingsSectionFooter()
             }
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
         .task(id: f.id) { await loadFolderPackages(f) }
     }
@@ -638,7 +644,7 @@ struct RcloneFolderBrowser: View {
                     HStack(spacing: 8) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             Text(currentDir.isEmpty ? "/" : "/\(currentDir)")
-                                .font(.footnote.weight(.medium))
+                                .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .padding(.horizontal, 10)
@@ -656,8 +662,9 @@ struct RcloneFolderBrowser: View {
                         .buttonStyle(.borderless)
                         .disabled(isListing)
                     }
-                    .textCase(nil)
+                    .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
                 .settingsOutlinedListRows()
 
             }
@@ -787,7 +794,7 @@ struct RcloneConnectionEditor: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Text(f.label)
-                                        .font(.footnote.weight(.medium))
+                                        .font(PsycheTypography.bodyLarge)
                                         .foregroundStyle(.secondary)
                                     if f.isOptional {
                                         Text("Optional")
@@ -812,6 +819,7 @@ struct RcloneConnectionEditor: View {
                         Text("Connection")
                             .settingsSectionHeading()
                     }
+                    .listSectionSeparator(.hidden)
                     .settingsOutlinedListRows()
 
                     if b.fields.contains(where: \.isSecret) {
@@ -827,16 +835,17 @@ struct RcloneConnectionEditor: View {
                             Text(clearSecret
                                  ? "The stored password will be removed."
                                  : "Leave blank to keep the current password.")
+                                .settingsSectionFooter()
                         }
+                        .listSectionSeparator(.hidden)
                         .settingsOutlinedListRows()
                     }
                 }
 
                 if let errorText {
-                    Section {
-                        Text(errorText).font(.footnote).foregroundStyle(.red)
-                    }
-                    .settingsOutlinedListRows()
+                    Text(errorText)
+                        .foregroundStyle(PsycheColors.statusErrorText)
+                        .settingsSectionFooter()
                 }
             }
             .psycheSettingsFlatListCanvas()

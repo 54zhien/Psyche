@@ -51,7 +51,6 @@ extension CollectionViewMessageListV3.Coordinator {
         // MARK: - UIScrollViewDelegate
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-            AppLogger(category: "ScrollDiag").info("[ScrollDiag][willBeginDragging] offset=\(String(format: "%.0f", scrollView.contentOffset.y)) contentSize=\(String(format: "%.0f", scrollView.contentSize.height)) visibleCells=\(viewController?.collectionView?.visibleCells.count ?? -1)")
             #if DEBUG
             // [DecelDisplayLink] Safety: if the user grabs again mid-decel, stop
             // the previous link so it doesn't keep ticking under the new gesture.
@@ -60,10 +59,7 @@ extension CollectionViewMessageListV3.Coordinator {
             scrollMode = .userBrowsing
             // Cancel session-load clamp immediately — user has started interacting.
             clampAfterSessionLoad = false
-            // A manual drag breaks the up-button's turn-walk chain: the next tap
-            // should re-anchor to wherever the user landed, not continue the old
-            // sequence.
-            lastJumpedUserId = nil
+            cancelBottomJump()
             viewController?.messageListLayout?.deferSelfSizing = true
             vm?.setStreamingUIUpdatesSuspended(true)
         }
@@ -152,56 +148,24 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
-            if #available(iOS 26.0, *) {
+            if #available(iOS 26.0, *), !replyOnly {
                 viewController?.updateTopScrollEdgeVisibilityIfNeeded()
             }
             // [T-scroll-sync-defer] Hold back sync refreshes while the user flings.
             if scrollView.isTracking || scrollView.isDecelerating {
                 ChatScrollActivity.noteMoving()
             }
-            // [T-ios-wheel-scroll-pin-fight] Leave auto-follow when the user
-            // scrolls up with an INDIRECT pointer (mouse wheel, trackpad,
-            // iPhone Mirroring).
-            //
-            // `scrollViewWillBeginDragging` is the only ordinary way out of
-            // `.autoScrolling` (the other two are scroll-to-top and the
-            // screenshot pass), and indirect scrolling never fires it -- it is
-            // not a touch drag. So the mode stayed `.autoScrolling` no matter
-            // how far the user scrolled, and the contentSize KVO re-pinned the
-            // viewport on every self-sizing tick: at the bottom, where cells
-            // are still measuring, that reads as the view repeatedly yanking
-            // itself back down. (The `[KVO] PIN-WHILE-SCROLLING ... MODE SHOULD
-            // BE userBrowsing` line exists for exactly this case.)
-            //
-            // Scoped to INDIRECT scrolling only, so a touch-only device cannot
-            // reach this at all and its behaviour is bit-for-bit unchanged --
-            // see `isIndirectScroll`. Within that scope the trigger is the
-            // offset moving up, and every other condition is a veto. Each guard
-            // below protects one behaviour that must survive:
-            //
-            //   - moved up by more than noise -> streaming (offset grows) and
-            //     cell self-sizing jitter (a few pt) can never trigger it;
-            //   - not animating to bottom -> the scroll-to-bottom button's
-            //     animation travels upward and must not cancel itself;
-            //   - not in the session-load clamp -> the first-load settle window
-            //     adjusts the offset on its own and is not user intent.
-            //
-            // The way back in is untouched: `settleAfterInteraction` re-acquires
-            // auto-scroll only within `reacquireAutoScrollThreshold` (4pt) of the
-            // bottom, the tight rule [T-ios-trackpad-scroll-jitter] already
-            // settled on. Touch dragging is unaffected -- it still goes through
-            // `scrollViewWillBeginDragging` and gets there first.
+            // A wheel/trackpad may omit willBeginDragging. Only leave
+            // follow mode for a real upward move beyond the bounce region.
             let offsetY = scrollView.contentOffset.y
             if scrollMode == .autoScrolling,
+               !isAnimatingScrollToBottom, !isFlushing,
+               offsetY < lastDidScrollOffsetY - indirectScrollExitThreshold,
                Self.isIndirectScroll(scrollView),
-               !isAnimatingScrollToBottom,
-               !clampAfterSessionLoad,
-               offsetY < lastDidScrollOffsetY - indirectScrollExitThreshold {
-                AppLogger(category: "ScrollDiag").info("[ScrollDiag][indirectScrollExit] offset \(String(format: "%.0f", lastDidScrollOffsetY))→\(String(format: "%.0f", offsetY)) panState=\(scrollView.panGestureRecognizer.state.rawValue) touches=\(scrollView.panGestureRecognizer.numberOfTouches) tracking=\(scrollView.isTracking) decel=\(scrollView.isDecelerating) — auto→browse")
+               !isWithinBottom(reacquireAutoScrollThreshold) {
                 scrollMode = .userBrowsing
-                // Same follow-ups willBeginDragging performs for a touch drag.
-                lastJumpedUserId = nil
-                viewController?.messageListLayout?.deferSelfSizing = true
+                clampAfterSessionLoad = false
+                cancelBottomJump()
             }
             lastDidScrollOffsetY = offsetY
 
@@ -218,69 +182,22 @@ extension CollectionViewMessageListV3.Coordinator {
                 pos: scrollView.isDecelerating ? "decel" : (scrollView.isTracking ? "drag" : "idle"),
                 offset: scrollView.contentOffset.y)
             #endif
-            if let vm {
-                // IMPORTANT: only write when the value actually changes.
-                // `isNearBottom` is `@Published`, and every write broadcasts
-                // `objectWillChange` to every SwiftUI view observing the VM —
-                // triggering a full AttributeGraph invalidation+re-evaluation
-                // pass on the SwiftUI update thread. On iPhone 8 this was
-                // burning 100% of one CPU core every scroll frame.
-                let nb = isNearBottom()
-                if vm.isNearBottom != nb {
-                    #if DEBUG
-                    // Diagnostics: record every isNearBottom TRANSITION with the
-                    // scroll position and the user-turn the viewport is in, plus
-                    // the resulting up/down-button visibility (!messages.empty &&
-                    // !isNearBottom). Only fires on change, so it stays off the
-                    // per-frame hot path. ScrollMetricsRecorder is DEBUG-only.
-                    let turn = currentViewportUserTurn()
-                    ScrollMetricsRecorder.shared.record(kind: "nbChange",
-                        idx: turn.index, a: nb ? 1 : 0, b: Double(turn.total),
-                        pos: "buttonsVisible=\(!vm.messages.isEmpty && !nb)",
-                        offset: Double(scrollView.contentOffset.y),
-                        note: Self.nbDump(viewController?.collectionView))
-                    #endif
-                    vm.isNearBottom = nb
-                }
-                let atTop = isAtContentTop()
-                if vm.isAtFirstTurn != atTop { vm.isAtFirstTurn = atTop }
-                vm.contentOffsetYSignal.send(scrollView.contentOffset.y)
-            }
-            // Detect offset jumps right after settle
-            if settleJustFinished {
-                let delta = scrollView.contentOffset.y - lastLoggedOffset
-                if abs(delta) > 2 {
-                    AppLogger(category: "Settle").debug("[Settle] POST-SETTLE JUMP offset \(String(format: "%.1f→%.1f", lastLoggedOffset, scrollView.contentOffset.y)) delta=\(String(format: "%.1f", delta)) tracking=\(scrollView.isTracking) decel=\(scrollView.isDecelerating) contentSize=\(String(format: "%.1f", scrollView.contentSize.height))")
-                    settleJustFinished = false
-                }
-            }
-            // [ScrollStall] Per-second scroll trajectory: offset, distance moved
-            // since last flush, mode, tracking/decel state. Helps correlate
-            // hitches with offset bursts.
-            scrollSamples += 1
-            let now = CACurrentMediaTime()
-            if now - lastScrollFlush > 1.0 {
-                let off = scrollView.contentOffset.y
-                let dist = abs(off - lastScrollFlushOffset)
-                AppLogger(category: "ScrollStall").debug("[SCR] last1s samples=\(scrollSamples) offset=\(String(format: "%.0f", off)) Δdist=\(String(format: "%.0f", dist)) cs=\(String(format: "%.0f", scrollView.contentSize.height)) mode=\(self.scrollMode == .autoScrolling ? "auto" : "browse") tracking=\(scrollView.isTracking ? 1 : 0) decel=\(scrollView.isDecelerating ? 1 : 0) deferred=\((self.viewController?.messageListLayout?.deferSelfSizing ?? false) ? 1 : 0)")
-                scrollSamples = 0
-                lastScrollFlushOffset = off
-                lastScrollFlush = now
-            }
+            #if DEBUG
+            vm?.contentOffsetYSignal.send(offsetY)
+            #endif
+            if !isFlushing && !isAnimatingScrollToBottom { syncScrollFlags() }
         }
+
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-            isAnimatingScrollToBottom = false
-            // Final clamp: ensure offset doesn't exceed actual content bounds
-            // after the animation completes (contentSize may have changed mid-flight).
-            guard let cv = viewController?.collectionView else { return }
-            let maxOff = max(0, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom)
-            if cv.contentOffset.y > maxOff {
-                cv.contentOffset.y = maxOff
-            }
+            finishBottomAnimation()
+            syncScrollFlags()
         }
 
         func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+            // The standard iOS status-bar gesture is user navigation.
+            cancelBottomJump()
             scrollMode = .userBrowsing
+            syncScrollFlags()
         }
 
         /// [T-ios-defer-retry-never-consumed] Recursively walks a cell's subview
@@ -295,23 +212,24 @@ extension CollectionViewMessageListV3.Coordinator {
             for sub in view.subviews { forEachMarkdownTextView(in: sub, body) }
         }
 
-        private func settleAfterInteraction(_ scrollView: UIScrollView) {
-            // Re-acquire auto-scroll only when the user settled essentially at
-            // the bottom (tight threshold), not merely "near" it. This stops
-            // small trackpad scrolls on iPad from snapping back to the bottom
-            // and jittering. [T-ios-trackpad-scroll-jitter]
-            let atBottom = isWithinBottom(reacquireAutoScrollThreshold)
-            let nearBottom = isNearBottom()
-            if atBottom {
+        func settleAfterInteraction(_ scrollView: UIScrollView) {
+            guard let layout = viewController?.messageListLayout,
+                  let cv = viewController?.collectionView, cv === scrollView else { return }
+            // A stale deceleration callback can arrive after another drag or
+            // jump started. Never invalidate a layout under the new gesture.
+            guard !cv.isDecelerating, !cv.isDragging, !isAnimatingScrollToBottom else { return }
+            if cv.isTracking {
+                let generation = jumpGeneration
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak cv] in
+                    guard let self, self.jumpGeneration == generation, let cv else { return }
+                    self.settleAfterInteraction(cv)
+                }
+                return
+            }
+            if isWithinBottom(reacquireAutoScrollThreshold) {
                 scrollMode = .autoScrolling
             }
-            guard let layout = viewController?.messageListLayout,
-                  let cv = viewController?.collectionView else { return }
-
-            let deferredCount = layout.deferredHeightCount
-            AppLogger(category: "Settle").debug("[Settle] BEGIN mode=\(scrollMode == .autoScrolling ? "auto" : "browse") nearBottom=\(nearBottom) offset=\(String(format: "%.1f", cv.contentOffset.y)) contentSize=\(String(format: "%.1f", cv.contentSize.height)) deferredHeights=\(deferredCount) hasPendingSnapshot=\(hasPendingSnapshot)")
-
-            // Re-enable self-sizing so future layout passes use real heights.
+            let wasDeferred = layout.deferSelfSizing
             layout.deferSelfSizing = false
 
             // [T-ios-defer-retry-never-consumed] Now that the defer window is
@@ -332,50 +250,32 @@ extension CollectionViewMessageListV3.Coordinator {
             // Only views that actually owe a correction do any work — the call
             // is an early `guard` on a Bool for everyone else, so this adds no
             // measurement to the normal settle path.
-            for cell in cv.visibleCells {
-                Self.forEachMarkdownTextView(in: cell) { $0.consumeDeferredCorrectionIfNeeded() }
-            }
-
-            // [SettleJitter] Evidence capture (H1): the flush below re-flows
-            // frames from corrected heights but restores only the numeric
-            // offset — if cells ABOVE the viewport changed height, the same
-            // offset now shows different content. Anchor on the top visible
-            // cell's screen-relative y before/after to quantify the jump the
-            // user actually sees at decel end.
-            let anchorIP = cv.indexPathsForVisibleItems.min()
-            let anchorPreY = anchorIP.flatMap { layout.layoutAttributesForItem(at: $0)?.frame.minY }
-
-            let savedOffset = cv.contentOffset.y
-            isFlushing = true
-            layout.applyDeferredHeights()
-
-            layout.suppressContentOffsetAdjustment = true
-            layout.invalidateLayout()
-            layout.suppressContentOffsetAdjustment = false
-            isFlushing = false
-
-            // Restore offset
-            if scrollMode == .userBrowsing {
-                cv.contentOffset.y = savedOffset
-            }
-
-            // [SettleJitter] Post-flush: same anchor item, new frame. screenΔ
-            // is the on-screen displacement of the content the user is looking
-            // at (0 = no visible jitter from the settle flush).
-            if let ip = anchorIP, let preY = anchorPreY {
-                cv.layoutIfNeeded()
-                let postY = layout.layoutAttributesForItem(at: ip)?.frame.minY ?? preY
-                let screenDelta = (postY - cv.contentOffset.y) - (preY - savedOffset)
-                #if DEBUG
-                // [T-ios-scroll-metrics-ring]
-                ScrollMetricsRecorder.shared.record(
-                    kind: "settle", idx: ip.item, a: screenDelta, b: postY - preY,
-                    offset: Double(cv.contentOffset.y),
-                    note: String(format: "savedOff=%.0f", savedOffset))
-                #endif
-                if abs(screenDelta) > 0.5 {
-                    AppLogger(category: "SettleJitter").info("[SettleJitter][settle-shift] anchor=idx\(ip.item) screenΔ=\(String(format: "%+.1f", screenDelta)) frameY \(String(format: "%.0f", preY))→\(String(format: "%.0f", postY)) offset \(String(format: "%.0f", savedOffset))→\(String(format: "%.0f", cv.contentOffset.y))")
+            if wasDeferred {
+                for cell in cv.visibleCells {
+                    Self.forEachMarkdownTextView(in: cell) { $0.consumeDeferredCorrectionIfNeeded() }
                 }
+            }
+
+            // Only a parked correction warrants a full relayout. Anchor the
+            // top visible item on screen if rows above it changed height.
+            if layout.deferredHeightCount > 0 {
+                let savedOffset = cv.contentOffset.y
+                let anchor = cv.indexPathsForVisibleItems.min()
+                let before = anchor.flatMap { layout.layoutAttributesForItem(at: $0)?.frame.minY }
+                isFlushing = true
+                layout.suppressContentOffsetAdjustment = true
+                UIView.performWithoutAnimation {
+                    layout.applyDeferredHeights()
+                    layout.invalidateLayout()
+                    cv.layoutIfNeeded()
+                    if scrollMode == .userBrowsing, !pendingJumpToBottom {
+                        let after = anchor.flatMap { layout.layoutAttributesForItem(at: $0)?.frame.minY }
+                        let target = geometry(cv).restoring(offset: savedOffset, before: before, after: after)
+                        if abs(cv.contentOffset.y - target) > 0.5 { cv.contentOffset.y = target }
+                    }
+                }
+                layout.suppressContentOffsetAdjustment = false
+                isFlushing = false
             }
 
             vm?.setStreamingUIUpdatesSuspended(false)
@@ -386,12 +286,12 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
             }
 
-            lastLoggedOffset = cv.contentOffset.y
-            settleJustFinished = true
-            // Auto-clear after 500ms
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.settleJustFinished = false
+            if pendingJumpToBottom {
+                jumpToLatest()
+            } else if scrollMode == .autoScrolling {
+                scrollToBottomNow()
+            } else {
+                syncScrollFlags()
             }
-            AppLogger(category: "Settle").debug("[Settle] END offset=\(String(format: "%.1f", cv.contentOffset.y)) contentSize=\(String(format: "%.1f", cv.contentSize.height))")
         }
 }

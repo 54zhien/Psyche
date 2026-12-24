@@ -329,56 +329,31 @@ struct BackupSettingsView: View {
     }
 
     private var actionSection: some View {
-        PsycheSettingsNovaSection {
-            backupActionRow
-                .settingsNovaControlRow()
-
-            // A disabled button with no explanation is a dead end — say
-            // which requirement is unmet rather than leaving the user to
-            // guess why nothing happens when they tap.
+        VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
+            PsycheSettingsNovaSection {
+                backupActionRow
+                    .settingsNovaControlRow()
+                transferRows
+            }
             if !isExporting {
                 if !hasDestination {
-                    // First, because it is the requirement a new user is
-                    // most likely to be missing — the categories arrive
-                    // already selected.
                     Text("Add a storage destination to continue.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                        .settingsNovaControlRow()
+                        .settingsNovaFooter()
                 } else if selected.isEmpty {
                     Text("Choose at least one thing to include.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                        .settingsNovaControlRow()
+                        .settingsNovaFooter()
                 } else if encryptBackup && passphrase.isEmpty {
                     Text("Set a passphrase to encrypt this backup.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                        .settingsNovaControlRow()
+                        .settingsNovaFooter()
                 } else if encryptBackup && passphrase != confirmPassphrase {
                     Text("Confirm the passphrase to continue.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                        .settingsNovaControlRow()
+                        .settingsNovaFooter()
                 }
             }
-
-            transferRows
-
             if let errorText {
-                PsycheSettingsNovaDivider()
                 Text(errorText)
-                    .font(PsycheTypography.sectionHeader)
                     .foregroundStyle(PsycheColors.statusErrorText)
-                    .settingsNovaControlRow()
+                    .settingsNovaFooter()
             }
         }
     }
@@ -725,33 +700,30 @@ struct BackupSettingsView: View {
 
     private var destinationSection: some View {
         let eligible = BackupDestinations.eligibleFolders
-        return PsycheSettingsNovaSection(
-            "Backup Destinations",
-            footer: "Backups are also copied to these folders. Offline folders are skipped."
-        ) {
-            ForEach(remotes) { remote in
-                remoteDestinationRow(remote)
-                PsycheSettingsNovaDivider()
-            }
-            ForEach(eligible) { folder in
-                folderDestinationRow(folder)
-                PsycheSettingsNovaDivider()
-            }
-            if eligible.isEmpty && remotes.isEmpty {
-                Text("No destinations yet — add one to back up.")
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .settingsNovaControlRow()
-                PsycheSettingsNovaDivider()
-            }
-            PsycheSettingsNovaActionRow("Add Backup Destination…", systemImage: nil) {
-                showAddDestination = true
+        return VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
+            PsycheSettingsNovaSection("Backup Destinations") {
+                ForEach(remotes) { remote in
+                    remoteDestinationRow(remote)
+                    PsycheSettingsNovaDivider()
+                }
+                ForEach(eligible) { folder in
+                    folderDestinationRow(folder)
+                    PsycheSettingsNovaDivider()
+                }
+                PsycheSettingsNovaActionRow("Add Backup Destination…", systemImage: nil) {
+                    showAddDestination = true
+                }
             }
             if let destinationWarning {
-                PsycheSettingsNovaDivider()
                 Text(destinationWarning)
-                    .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.statusWarningText)
-                    .settingsNovaControlRow()
+                    .settingsNovaFooter()
+            } else if eligible.isEmpty && remotes.isEmpty {
+                Text("No destinations yet — add one to back up.")
+                    .settingsNovaFooter()
+            } else {
+                Text("Backups are also copied to these folders. Offline folders are skipped.")
+                    .settingsNovaFooter()
             }
         }
     }

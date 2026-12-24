@@ -168,14 +168,15 @@ check("the old half-em line model is gone", !listSrc.contains("let cpl = tw / (s
 check("line heights come from the real fonts (system, PingFang), cached per size",
       listSrc.contains("let latin = UIFont.systemFont(ofSize: size).lineHeight")
       && listSrc.contains("UIFont(name: \"PingFangSC-Regular\", size: size)?.lineHeight"))
+let compactSource = listSrc.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
 check("one avatar column per bubble replaces the standalone heading",
-      listSrc.contains(".modifier(BotBubbleColumn(neighbors: neighbors)")
-      && listSrc.contains("BridgedAssistantAvatarV3(name: botName"))
+      compactSource.contains(".modifier(BotBubbleColumn(neighbors: neighbors)")
+      && compactSource.contains("BridgedAssistantAvatarV3( name: botName, botID: botID"))
 check("cross-load memo is written from real self-sizes, via the content-hash link",
       layoutSrc.contains("stableKey = stableHeightKeyByContentKey[Self.stripRenderQualifier(key)]")
       && layoutSrc.contains("CrossLoadHeightMemo.shared.record(stable, width: boundsWidth, height: height)"))
 check("…and read as PRECALC (an estimate), never as a seed that skips measuring",
-      listSrc.contains("if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) {\n                        layout.setPrecalcHeight(remembered, at: i)")
+      compactSource.contains("if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) { layout.setPrecalcHeight(remembered, at: i)")
       && !listSrc.contains("seedMeasuredHeight(remembered"))
 // [T-stream-precalc-freeze] A still-growing message's rows get no precalc at
 // all: a content-hash hit gave a brand-new EMPTY text block the ~32 pt of an

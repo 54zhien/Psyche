@@ -56,6 +56,7 @@ struct ShadowVoiceProviderDetailView: View {
                      comment: "Shadow voice provenance note")
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
 
             if let asr = shadow?.inputModels, !asr.isEmpty {
                 Section {
@@ -67,6 +68,7 @@ struct ShadowVoiceProviderDetailView: View {
                     Text(AppLocalized("Speech to Text", comment: "ASR section"))
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             if let tts = shadow?.outputModels, !tts.isEmpty {
@@ -79,6 +81,7 @@ struct ShadowVoiceProviderDetailView: View {
                     Text(AppLocalized("Text to Speech", comment: "TTS section"))
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             Section {
@@ -96,6 +99,7 @@ struct ShadowVoiceProviderDetailView: View {
                      comment: "Shadow voice toggle note")
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
         }
         .psycheSettingsFlatListCanvas()
         .navigationTitle(shadow?.displayName ?? instance?.label ?? AppLocalized("Voice Service"))

@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+/// Shared across the two SwiftUI view trees on either side of HomeDockController.
+@MainActor
+final class HomeListControls: ObservableObject {
+    @Published var searchText = ""
+    @Published var filter: HomeFilterKind?
+    var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
 /// Neither fade depends on scroll velocity or a particular UIKit scroll view hierarchy.
 struct HomeTopFade: View {
     let height: CGFloat
@@ -23,14 +31,14 @@ struct HomeDockHost<Dock: View>: UIViewControllerRepresentable {
     let isHome: Bool
     let focused: Bool
     @Binding var clearance: CGFloat
-    @ViewBuilder let dock: () -> Dock
+    let dock: Dock
 
     func makeUIViewController(context: Context) -> HomeDockController<Dock> {
-        HomeDockController(root: dock(), height: height)
+        HomeDockController(root: dock, height: height)
     }
 
     func updateUIViewController(_ controller: HomeDockController<Dock>, context: Context) {
-        controller.update(root: dock(), restingInset: restingInset, isHome: isHome,
+        controller.update(root: dock, restingInset: restingInset, isHome: isHome,
                           focused: focused, clearance: $clearance)
     }
 }

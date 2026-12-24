@@ -95,6 +95,7 @@ struct ThinkingRuleEditorView: View {
                     Text("Name")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     Toggle("All models", isOn: $scopeIsAllModels)
@@ -115,8 +116,10 @@ struct ThinkingRuleEditorView: View {
                         // and its failure is silent (the rule just never fires), so say
                         // plainly how matching works.
                         Text("“*” matches any characters. Matching ignores case and treats “.” and “-” as the same character.")
+                            .settingsSectionFooter()
                     }
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     SettingsMenuPicker("Format", value: Text(choice.title), selection: $choice) {
@@ -126,15 +129,14 @@ struct ThinkingRuleEditorView: View {
                     }
                     .settingsNovaListCardRow()
                     Text(choice.explanation)
-                        .font(PsycheTypography.bodySmall)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .settingsNovaListCardRow()
+                        .settingsSectionFooter()
                     formatFields
                         .settingsNovaListCardRow()
                 } header: {
                     Text("What to send")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     let previewShape = RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
@@ -154,6 +156,7 @@ struct ThinkingRuleEditorView: View {
                     Text("Request preview")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
             }
             .psycheSettingsFlatListCanvas()
             .navigationTitle(existing == nil ? Text("New Rule") : Text("Edit Rule"))

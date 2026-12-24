@@ -38,11 +38,8 @@ struct ConfigAuditView: View {
             }
 
             if entries.isEmpty {
-                PsycheSettingsNovaSection {
-                    Text("No config changes recorded yet.")
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .settingsNovaControlRow()
-                }
+                Text("No config changes recorded yet.")
+                    .settingsNovaFooter()
             } else {
                 ForEach(entries) { entry in
                     PsycheSettingsNovaSection {

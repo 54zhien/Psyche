@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// A plain Keyline glyph. Rows with leading icons combine its width with
-/// their horizontal gap when aligning headings and footnotes.
+/// The glyph occupies the same leading edge as a text-only setting.
 struct SettingsLeadingIcon: View {
-    static let textInset: CGFloat = 26 + PsycheSpacing.md
     let systemImage: String
     var tint: PsycheCategoryTint? = nil
 

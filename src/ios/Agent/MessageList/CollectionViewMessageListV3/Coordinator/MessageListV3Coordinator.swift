@@ -66,7 +66,7 @@ extension CollectionViewMessageListV3 {
                 // streaming cell's bottom to the viewport while pinned (smooth
                 // grow) and skip that adjustment while the user browses.
                 // [T-ios-stream-natural-transitions]
-                viewController?.messageListLayout?.isAutoScrollPinning = (scrollMode == .autoScrolling)
+                viewController?.messageListLayout?.isAutoScrollPinning = scrollMode == .autoScrolling && !isAnimatingScrollToBottom
                 // [T-ios-wheel-scroll-pin-fight] Re-seed the indirect-scroll
                 // baseline whenever the mode changes. Entering `.autoScrolling`
                 // is always followed by a jump to the bottom (button, first
@@ -92,7 +92,14 @@ extension CollectionViewMessageListV3 {
         /// True while an animated setContentOffset is in flight. KVO grow events must not
         /// directly mutate contentOffset during this window — UIKit animation interpolation
         /// can produce a corrupted final offset. Instead, defer via scheduleCoalescedScroll().
-        var isAnimatingScrollToBottom = false
+        var isAnimatingScrollToBottom = false {
+            didSet {
+                viewController?.messageListLayout?.isAutoScrollPinning =
+                    scrollMode == .autoScrolling && !isAnimatingScrollToBottom
+            }
+        }
+        var jumpGeneration = 0
+        var pendingJumpToBottom = false
 
         // === O(1) Lookup Indices ===
         var messageIndex: [UUID: Int] = [:]
@@ -322,20 +329,8 @@ extension CollectionViewMessageListV3 {
         // Declared here because extensions cannot hold stored properties. The
         // code these sat next to is in MessageListV3Coordinator+Scroll.swift.
 
-        let nearBottomThreshold: CGFloat = 20
-
-        /// Tighter threshold for *re-acquiring* `.autoScrolling` after a
-        /// deliberate user interaction settles. `nearBottomThreshold` (20pt)
-        /// is right for *maintaining* the bottom-pin during streaming, but
-        /// reusing it to re-arm auto-scroll caused trackpad jitter on iPad:
-        /// a tiny two-finger scroll up leaves the offset well within 20pt of
-        /// the bottom, so settle flipped straight back to `.autoScrolling`,
-        /// the contentSize KVO re-pinned to the bottom, and that fought the
-        /// next small scroll — the scrollbar darted up and down. Requiring the
-        /// content to be essentially flush with the bottom (≤4pt) means a
-        /// deliberate small scroll stays in `.userBrowsing`, while a scroll
-        /// that genuinely lands at the bottom still resumes follow-along.
-        /// [T-ios-trackpad-scroll-jitter]
+        /// Only re-arm follow mode at the real bottom. Small deliberate
+        /// trackpad scrolls must not be pulled back to the end.
         let reacquireAutoScrollThreshold: CGFloat = 4
 
         /// [T-ios-wheel-scroll-pin-fight] How far the offset must move UP in one
@@ -352,21 +347,10 @@ extension CollectionViewMessageListV3 {
         /// callback after one cannot read as a large upward move.
         var lastDidScrollOffsetY: CGFloat = 0
 
-        /// The user-message id the up-button last jumped to, so a repeated tap
-        /// walks one turn further back. Reset (nil) whenever the anchoring
-        /// context changes — manual drag, jump-to-bottom, snapshot change, or
-        /// session load — so the next tap re-anchors to the current viewport
-        /// instead of continuing from a stale turn.
-        var lastJumpedUserId: UUID?
-
         /// [T-scheduled-banner] See `CollectionViewMessageListV3.extraTopInset`.
         var extraTopInset: CGFloat = 0
 
-        /// Base contentInset.bottom = inputBarHeight + floatingBarHeight + 8.
-        /// Set by updateUIViewController; the actual cv.contentInset.bottom
-        /// equals this plus the current sub-viewport compensation (if any).
-        /// `applySubViewportCompensation` is the only place that writes
-        /// contentInset.bottom — it reads this base and adds overflow.
+        /// Measured composer height plus its clearance, before search overrides.
         var baseBottomInset: CGFloat = 0
 
         // MARK: Stored state of the composer-shrink absorption  [T-send-composer-shrink-absorb]
@@ -410,14 +394,6 @@ extension CollectionViewMessageListV3 {
         // MARK: Stored state of +ScrollViewDelegate  [split seam]
         // Declared here because extensions cannot hold stored properties. The
         // code these sat next to is in MessageListV3Coordinator+ScrollViewDelegate.swift.
-
-        /// Track last logged offset to detect jumps after settle.
-        var lastLoggedOffset: CGFloat = 0
-        var settleJustFinished = false
-
-        var scrollSamples = 0
-        var lastScrollFlushOffset: CGFloat = 0
-        var lastScrollFlush: CFTimeInterval = 0
 
         // [ScrollDecel] Deceleration-phase instrumentation. Lets us pin a
         // dropped frame to "Xms into the decel, at offset Y" so the

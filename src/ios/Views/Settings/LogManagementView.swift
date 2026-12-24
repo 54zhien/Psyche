@@ -171,13 +171,15 @@ struct LogManagementView: View {
         }
     }
 
+    @ViewBuilder
     private func fileSection(_ title: LocalizedStringKey, files: [LogManagementViewModel.LogFile]) -> some View {
-        PsycheSettingsNovaSection(title) {
-            if files.isEmpty {
+        if files.isEmpty {
+            PsycheSettingsCardGroup(title: Text(title)) {
                 Text("No log files")
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .settingsNovaControlRow()
-            } else {
+                    .settingsNovaFooter()
+            }
+        } else {
+            PsycheSettingsNovaSection(title) {
                 ForEach(files) { file in
                     if file.id != files.first?.id {
                         PsycheSettingsNovaDivider()

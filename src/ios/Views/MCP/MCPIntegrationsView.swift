@@ -45,6 +45,7 @@ struct MCPIntegrationsView: View {
                     }
                     .psycheSettingsFlatRow()
                 }
+                .listSectionSeparator(.hidden)
             } else {
                 Section {
                     ForEach(store.servers) { server in
@@ -78,6 +79,7 @@ struct MCPIntegrationsView: View {
                         for id in ids { store.delete(id: id) }
                     }
                 }
+                .listSectionSeparator(.hidden)
             }
         }
         .psycheSettingsFlatListCanvas()
@@ -209,11 +211,11 @@ struct MCPToolsSheet: View {
                         }
                         .psycheSettingsFlatRow()
                     }
+                    .listSectionSeparator(.hidden)
                 } else if tools.isEmpty {
                     Text("The server reported no tools.")
                         .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .psycheSettingsFlatRow()
+                        .settingsSectionFooter()
                 } else {
                     Section {
                         ForEach(tools) { tool in
@@ -235,6 +237,7 @@ struct MCPToolsSheet: View {
                         Text("Fetched live from the server just now.")
                             .settingsSectionFooter()
                     }
+                    .listSectionSeparator(.hidden)
                 }
             }
             .psycheSettingsFlatListCanvas()

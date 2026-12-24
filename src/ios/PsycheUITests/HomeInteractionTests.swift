@@ -3,6 +3,95 @@ import XCTest
 final class HomeInteractionTests: XCTestCase {
     #if HOME_FIXTURE
     @MainActor
+    func testFilterAndSearchChangeRosterAcrossDockHost() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let filter = app.buttons["home.filter"]
+        let alpha = app.buttons["home.bot.a"]
+        let beta = app.buttons["home.bot.b"]
+        let star = app.buttons["home.star.p"]
+        let history = app.buttons["home.history.message"]
+        let search = app.textFields["home.search"]
+        func menuChoice(_ name: String, _ title: String) -> XCUIElement {
+            filter.tap()
+            let choice = app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier == %@ OR label == %@", "home.filter." + name, title)
+            ).firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            return choice
+        }
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        XCTAssertTrue(alpha.exists && beta.exists && star.exists)
+        menuChoice("working", "In progress").tap()
+        XCTAssertTrue(alpha.exists && star.exists)
+        XCTAssertFalse(beta.exists)
+        XCTAssertEqual(filter.value as? String, "In progress")
+        let selected = menuChoice("working", "In progress")
+        capture("Reopened filter with selection")
+        selected.tap()
+        XCTAssertTrue(beta.waitForExistence(timeout: 4))
+        menuChoice("failed", "Needs attention").tap()
+        let empty = app.staticTexts["home.filter.empty"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 4))
+        XCTAssertTrue(star.exists)
+        XCTAssertFalse(alpha.exists || beta.exists)
+
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        search.typeText("Alpha")
+        XCTAssertTrue(history.waitForExistence(timeout: 6))
+        XCTAssertTrue(alpha.exists)
+        XCTAssertFalse(beta.exists || star.exists || empty.exists)
+        XCTAssertLessThan(alpha.frame.maxY, history.frame.minY)
+        capture("Matching bot followed by highlighted message")
+        search.typeText("x")
+        XCTAssertTrue(app.staticTexts["home.search.empty"].waitForExistence(timeout: 5))
+        XCTAssertFalse(history.exists || alpha.exists)
+        app.buttons["home.clear"].tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertTrue(star.exists)
+        menuChoice("failed", "Needs attention").tap()
+        XCTAssertTrue(alpha.waitForExistence(timeout: 5) && beta.exists)
+    }
+
+    @MainActor
+    func testMemberStripAndRemovalOfDefaultResponder() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkRoomSettings"]
+        app.launch()
+        let a = app.buttons["room.membership.a"]
+        let b = app.buttons["room.membership.b"]
+        let save = app.buttons["room.save"]
+        XCTAssertTrue(a.waitForExistence(timeout: 10))
+        XCTAssertTrue(a.isSelected && b.isSelected)
+        XCTAssertFalse(app.buttons["room.membership.p"].exists)
+        XCTAssertLessThan(a.frame.maxX, b.frame.minX)
+        XCTAssertEqual(a.frame.minY, b.frame.minY, accuracy: 1)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Group settings and member checks"
+        shot.lifetime = .keepAlways
+        add(shot)
+        a.tap()
+        XCTAssertFalse(a.isSelected)
+        b.tap()
+        XCTAssertFalse(save.isEnabled)
+        b.tap()
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        let saved = app.staticTexts["room.savedMembers"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertEqual(saved.label, "b")
+        XCTAssertTrue(app.staticTexts["room.automatic"].exists)
+    }
+
+    @MainActor
     func testNewRoomPickerAndPeerTranscript() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-checkGroupControls"]
@@ -33,6 +122,39 @@ final class HomeInteractionTests: XCTestCase {
         messages.name = "Read-only peer transcript"
         messages.lifetime = .keepAlways
         add(messages)
+    }
+
+    @MainActor
+    func testActionsStayBelowReplyAndRespondInPlace() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkChatControls"]
+        app.launch()
+        let bubble = app.descendants(matching: .any).matching(identifier: "incoming.last").firstMatch
+        let copy = app.buttons["reply.copy"]
+        let refresh = app.buttons["reply.refresh"]
+        let play = app.buttons["reply.play"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(copy.frame.minY, bubble.frame.maxY - 1)
+        XCTAssertEqual(copy.frame.midX - 8, bubble.frame.minX, accuracy: 1)
+        XCTAssertEqual(refresh.frame.midX - copy.frame.midX, 28, accuracy: 1)
+        XCTAssertEqual(play.frame.midX - refresh.frame.midX, 28, accuracy: 1)
+        copy.tap()
+        let confirmation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Copied'"), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [confirmation], timeout: 2), .completed)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Copy confirmation below reply"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let reset = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Copy reply'"), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [reset], timeout: 4), .completed)
+        play.tap()
+        XCTAssertEqual(play.label, "Stop")
+        play.tap()
+        XCTAssertEqual(play.label, "Read aloud")
+        refresh.tap()
+        let requests = app.staticTexts["reply.requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 3))
+        XCTAssertEqual(requests.label, "1")
     }
 
     @MainActor

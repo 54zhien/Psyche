@@ -552,6 +552,7 @@ struct AddProviderView: View {
             Text("Choose Provider")
                 .psycheSectionHeaderText()
         }
+        .listSectionSeparator(.hidden)
 
         voiceProviderSection
 
@@ -576,6 +577,7 @@ struct AddProviderView: View {
             }
             .settingsNovaListCardRow()
         }
+        .listSectionSeparator(.hidden)
     }
 
     /// Voice-specialised vendor templates. Tapping one preseeds the standard
@@ -625,6 +627,7 @@ struct AddProviderView: View {
             }
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     /// Preseed the flow from a voice template: pick the underlying protocol,
@@ -687,6 +690,7 @@ struct AddProviderView: View {
                 Text("Authentication")
                     .psycheSectionHeaderText()
             }
+            .listSectionSeparator(.hidden)
 
             // "Responses API" is now integrated as API Format picker in Step 3
         }
@@ -759,6 +763,7 @@ struct AddProviderView: View {
                 Text("Label")
                     .psycheSectionHeaderText()
             }
+            .listSectionSeparator(.hidden)
 
             if selectedCredential == .apiKey {
                 apiKeySection
@@ -772,8 +777,9 @@ struct AddProviderView: View {
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusErrorText)
                         .textSelection(.enabled)
-                        .listRowBackground(PsycheColors.statusErrorBg)
+                        .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
             }
         }
     }
@@ -837,6 +843,7 @@ struct AddProviderView: View {
             if selectedType != .antigravity {
                 customBaseURLSection
             }
+            .listSectionSeparator(.hidden)
 
             // API Format picker for OpenAI provider (hidden for voice-only templates)
             if !enteredViaVoiceTemplate, selectedType == .openAI || selectedType == .openAIResponses {
@@ -850,6 +857,7 @@ struct AddProviderView: View {
                     }
                     .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             Section {
@@ -874,6 +882,7 @@ struct AddProviderView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: 0, bottom: PsycheSpacing.xs, trailing: 0))
             }
+            .listSectionSeparator(.hidden)
         }
     }
 
@@ -950,6 +959,7 @@ struct AddProviderView: View {
             Text("OAuth")
                 .psycheSectionHeaderText()
         }
+        .listSectionSeparator(.hidden)
 
         // Manual OAuth entry — available for all providers (supports proxy services, Coding Plan tokens, etc.)
         //
@@ -998,6 +1008,7 @@ struct AddProviderView: View {
                 Text("Or Configure Manually")
                     .psycheSectionHeaderText()
             }
+            .listSectionSeparator(.hidden)
         }
 
         if pendingOAuthDone {
@@ -1016,6 +1027,7 @@ struct AddProviderView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: 0, bottom: PsycheSpacing.xs, trailing: 0))
             }
+            .listSectionSeparator(.hidden)
         }
     }
 
@@ -1051,6 +1063,7 @@ struct AddProviderView: View {
                 }
             }
         }
+        .listSectionSeparator(.hidden)
     }
 
     private var defaultBaseURL: String {

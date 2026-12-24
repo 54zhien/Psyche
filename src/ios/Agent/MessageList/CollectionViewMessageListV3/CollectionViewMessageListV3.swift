@@ -134,6 +134,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> MessageListViewController {
         let vc = MessageListViewController()
+        vc.usesConversationHeader = replyOnly
         vc.composerBlurHeight = composerBlurHeight
         context.coordinator.replyOnly = replyOnly
         context.coordinator.onRetryLast = onRetryLast
@@ -183,17 +184,6 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
 
         // The measured input bar already includes any bottom tab bar clearance.
         // Add the list's own breathing room here.
-        // applySubViewportCompensation is the only writer of cv.contentInset.bottom;
-        // it reads coord.baseBottomInset and adds overflow on top when needed.
-        //
-        // [T-bottom-occluded 0a6d3c92] introduced +16 to fix a perceived
-        // clip of the last bubble's bottom text. That report turned out
-        // to be the cell-height bug fixed in [ClipFix 2026-05-16]
-        // (boundingRect / mtv missing textContainerInset). With cell
-        // heights now accurate the +16 breathing room becomes pure
-        // dead space — observed as ~100pt gap between the last bubble
-        // and the composer top. Restored to the historical +8.
-        //
         // [T-send-composer-shrink-absorb] `inputBarHeight` is debounced. Any
         // part of a shrink the composer has already reported and appended rows
         // have already consumed is taken out here too, so a re-render between
@@ -210,53 +200,13 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         let baseChanged = abs(coord.baseBottomInset - insetWithFade) > 0.5
         if baseChanged {
             let cv = vc.collectionView!
-            let previousBase = coord.baseBottomInset
-            let wasSmaller = previousBase < insetWithFade
+            let shrinking = coord.baseBottomInset > insetWithFade
             let offsetBeforeBaseChange = cv.contentOffset.y
-            // Capture follow-intent BEFORE mutating the inset: enlarging the
-            // inset enlarges maxOffset, so a user pinned at the bottom would
-            // measure as >20pt away from it and fail the isNearBottom() guard.
-            let wasNearBottomBefore = coord.isNearBottom()
             coord.baseBottomInset = insetWithFade
-            // Apply the base immediately so contentInset.bottom reflects the
-            // new base before applySubViewportCompensation runs (which may
-            // further inflate it). Compensation will overwrite if needed.
-            cv.contentInset.bottom = insetWithFade
-            // [T-inputbar-shrink-content-bump] Re-pin on BOTH directions, not just
-            // growth.
-            //
-            // The old condition was `wasSmaller && …`, so only an ENLARGING inset
-            // re-pinned. A shrink was left to UIKit — and UIKit's response to
-            // `maxContentOffset` dropping below the current `contentOffset` is to
-            // clamp it, which reads on screen as the whole conversation jerking
-            // UPWARD by exactly the shrink amount, then settling back when the next
-            // scroll/settle re-pins it.
-            //
-            // Field trace (first message + tool card): inputBarHeight went
-            // 115.36 → 193.36 → 115.36 as the tool-execution card expanded and
-            // collapsed. baseBottomInset therefore moved 123.36 → 201.36 → 123.36,
-            // i.e. maxContentOffset fell by 78pt on the way back down. Pinned at the
-            // bottom, the offset was 78pt past the new maximum and got clamped —
-            // the reported "content bumps up a bit, then returns".
-            //
-            // Growth still needs the re-pin for the documented reason (a larger
-            // inset enlarges maxOffset, so a pinned user would otherwise be left
-            // 78pt short of the bottom). Shrink needs it to hide the clamp. The
-            // follow-intent gate is unchanged, so a user who has scrolled away is
-            // still never yanked to the bottom by a composer resize.
-            if coord.scrollMode == .autoScrolling || wasNearBottomBefore {
-                if !wasSmaller {
-                    AppLogger(category: "ScrollDiag").info("[ScrollDiag][baseInsetShrink] \(String(format: "%.2f", previousBase))→\(String(format: "%.2f", insetWithFade)) inputBar=\(String(format: "%.2f", inputBarHeight)) offset=\(String(format: "%.1f", cv.contentOffset.y)) — re-pinning to hide the UIKit clamp")
-                }
-                coord.scrollMode = .autoScrolling
-                coord.scrollToBottomNow(animated: false)
-                // [T-send-composer-shrink-absorb] A shrink no appended row
-                // absorbed (composer collapsed with nothing new below it):
-                // the content still has to come down to the composer, but as a
-                // glide, not as a one-frame drop 380 ms after the fact.
-                if !wasSmaller {
-                    coord.glideContentDown(fromOffsetY: offsetBeforeBaseChange)
-                }
+            coord.updateBottomInset()
+            if coord.scrollMode == .autoScrolling && !coord.isInteracting(cv) {
+                coord.scrollToBottomNow()
+                if shrinking { coord.glideContentDown(fromOffsetY: offsetBeforeBaseChange) }
             }
         }
 
@@ -275,9 +225,8 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         vc.topScrollEdgeExtensionHeight = extraTopInset
         if abs(cvTop.contentInset.top - coord.baseContentInsetTop) > 0.5 {
             cvTop.contentInset.top = coord.baseContentInsetTop
+            coord.scrollToBottomNow()
         }
-
-        coord.applySubViewportCompensation(caller: "updateUIVC")
 
         // [T-message-list-empty-on-foreground] Backstop: if a snapshot was
         // deferred during a load (bind1) but binding 3's true→false edge was
@@ -300,7 +249,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             coord.lastInputFocused = inputFocused
             if wasNearBottom {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak coord] in
-                    coord?.scrollToBottomNow(animated: true)
+                    coord?.scrollToBottomNow()
                 }
             }
         }

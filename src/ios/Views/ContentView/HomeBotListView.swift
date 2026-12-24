@@ -34,9 +34,7 @@ extension ContentView {
 
         return HomeBotListScrollBody(
             didInitialLoad: didInitialLoad,
-            isSearching: isSearching,
-            searchQuery: searchQuery,
-            activeHomeFilter: activeHomeFilter,
+            controls: homeControls,
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
             topInset: topHeight + 4,
@@ -84,23 +82,20 @@ extension ContentView {
             HomeTopFade(height: topHeight)
         }
         .overlay {
-            HomeDockHost(height: HomeDockMetrics.pillHeight, restingInset: restingInset,
-                         isHome: navigationPath.isEmpty, focused: searchFocused,
-                         clearance: $homeDockClearance) {
-                HomeBottomSearchDock(
-                    searchText: $searchText,
+            HomeDockHost(
+                height: HomeDockMetrics.pillHeight,
+                restingInset: restingInset,
+                isHome: navigationPath.isEmpty,
+                focused: searchFocused,
+                clearance: $homeDockClearance,
+                dock: HomeBottomSearchDock(
+                    controls: homeControls,
                     externalFocused: $searchFocused,
-                    concentricEdgeInset: concentricEdgeInset,
-                    activeFilter: activeHomeFilter,
-                    onSelectFilter: { filter in
-                        withAnimation(PsycheMotion.resolved(.spring(response: 0.3, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
-                            activeHomeFilter = filter
-                        }
-                    },
+                    concentricEdgeInset: restingInset,
                     onOpenInbox: { openInbox() },
                     onDismissSearch: { dismissSearch() }
                 )
-            }
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
@@ -175,7 +170,7 @@ extension ContentView {
     private func presentNewRoom() {
         searchFocused = false
         dismissNovaKeyboard()
-        searchText = ""
+        homeControls.searchText = ""
         navigationPath.append(HomeNavRoute.newRoom)
     }
 
@@ -274,9 +269,7 @@ private struct HomeBotListScrollBody: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let didInitialLoad: Bool
-    let isSearching: Bool
-    let searchQuery: String
-    let activeHomeFilter: HomeFilterKind?
+    @ObservedObject var controls: HomeListControls
     let roomLastMessagePreviews: [String: String]
     let sessions: [ChatSession]
     let topInset: CGFloat
@@ -318,6 +311,9 @@ private struct HomeBotListScrollBody: View {
     }
 
     var body: some View {
+        let searchQuery = controls.query
+        let isSearching = !searchQuery.isEmpty
+        let activeHomeFilter = controls.filter
         let snapshot = statusSnapshot
         let result = HomeRoster(
             bots: botStore.bots, rooms: botRoomStore.rooms,
@@ -500,18 +496,16 @@ private struct HomeBottomSearchDock: View {
         static let gap: CGFloat = 10
     }
 
-    @Binding var searchText: String
+    @ObservedObject var controls: HomeListControls
     @Binding var externalFocused: Bool
     @FocusState private var fieldFocused: Bool
     let concentricEdgeInset: CGFloat
-    let activeFilter: HomeFilterKind?
-    let onSelectFilter: (HomeFilterKind?) -> Void
     let onOpenInbox: () -> Void
     let onDismissSearch: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var isSearchExpanded: Bool {
-        fieldFocused || !searchText.isEmpty
+        fieldFocused || !controls.searchText.isEmpty
     }
 
     var body: some View {
@@ -570,29 +564,27 @@ private struct HomeBottomSearchDock: View {
     private var filterMenu: some View {
         Menu {
             ForEach(HomeFilterKind.allCases) { kind in
-                Button {
-                    onSelectFilter(activeFilter == kind ? nil : kind)
-                } label: {
-                    if activeFilter == kind {
-                        PsycheLabel(kind.title, systemName: "checkmark")
-                    } else {
-                        Text(kind.title)
-                    }
-                }
+                Toggle(kind.title, isOn: Binding(
+                    get: { controls.filter == kind },
+                    set: { enabled in controls.filter = enabled ? kind : nil }
+                ))
+                .accessibilityIdentifier("home.filter." + kind.rawValue)
             }
         } label: {
             PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
-                .foregroundStyle(activeFilter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
+                .foregroundStyle(controls.filter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
                 .clipShape(Circle())
                 .modifier(PsycheFloatingGlassSurface(
                     shape: Circle(),
-                    tint: activeFilter != nil ? PsycheColors.interactivePrimaryBg : nil,
+                    tint: controls.filter != nil ? PsycheColors.interactivePrimaryBg : nil,
                     interactive: true
                 ))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("Filter"))
+        .accessibilityValue(controls.filter.map { Text($0.title) } ?? Text(verbatim: ""))
+        .accessibilityIdentifier("home.filter")
     }
 
     private var searchCapsule: some View {
@@ -604,7 +596,7 @@ private struct HomeBottomSearchDock: View {
                     fieldFocused = true
                 }
 
-            TextField("Search", text: $searchText)
+            TextField("Search", text: $controls.searchText)
             .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(PsycheColors.textPrimary)
             .tint(PsycheColors.textAccent)

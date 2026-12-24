@@ -78,9 +78,10 @@ check("…and gets neither the in-session memo nor the cross-load memo as precal
       && snapshot.contains("if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) {"))
 check("…nor an attributed-string precalc (falls through to the estimate)",
       snapshot.contains("if !isGrowing, let attrStr = block.cachedAttributedString {"))
-check("every unguarded precalc write left is for rows that cannot be growing (user bubbles)",
-      snapshot.components(separatedBy: "layout.setPrecalcHeight(").count - 1 == 4
-      && snapshot.contains("layout.setPrecalcHeight(h, at: i)") && snapshot.contains("messages[msgIndex].role == .user"))
+check("unguarded precalc writes are for user bubbles and fixed-height peer summaries only",
+      snapshot.components(separatedBy: "layout.setPrecalcHeight(").count - 1 == 5
+      && snapshot.contains("layout.setPrecalcHeight(h, at: i)") && snapshot.contains("messages[msgIndex].role == .user")
+      && snapshot.contains("if peerRowsByID[msgId] != nil {\n                            layout.setPrecalcHeight(ConversationPeerCell.height, at: i)"))
 
 print("\n3. Why it collided, and that both sides agree on \"growing\"")
 check("configureCell's seed exclusion uses the same live-message rule",

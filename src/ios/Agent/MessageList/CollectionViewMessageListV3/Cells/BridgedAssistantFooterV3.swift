@@ -51,8 +51,6 @@ struct BridgedAssistantFooterV3: View {
         return showTyping || showError || showResume || showUsageRow || bridge.showsReplyActions
     }
 
-    nonisolated static let replyActionsHeight: CGFloat = 34
-
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             // Typing indicator — "request out, nothing back yet", evaluated per
@@ -87,8 +85,7 @@ struct BridgedAssistantFooterV3: View {
 
             if bridge.showsReplyActions {
                 ReplyActionBar(message: message, vm: vm, playback: vm.replyPlayback,
-                               copy: copyReply, regenerate: bridge.onRetry,
-                               canRead: bridge.onReadAloud != nil)
+                               copy: copyReply, bridge: bridge)
                     .id(message.id)
             }
 
@@ -317,15 +314,15 @@ private struct ReplyActionBar: View {
     let vm: AIChatViewModel
     @ObservedObject var playback: ReplyPlayback
     let copy: () -> Void
-    let regenerate: (() -> Void)?
-    let canRead: Bool
+    @ObservedObject var bridge: CellStateBridgeV2
     @State private var copyRevision = 0
-    @State private var rotating = false
+    @State private var copied = false
+    @State private var contracted = false
+    @State private var degrees = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isReading: Bool { playback.messageID == message.id }
-    private let side: CGFloat = 16
-    private let slot: CGFloat = 34
+    private let side = ReplyFooterLayout.iconSide
 
     var body: some View {
         HStack(spacing: 0) {
@@ -334,43 +331,38 @@ private struct ReplyActionBar: View {
                 copyRevision &+= 1
             } label: {
                 glyph {
-                    PsycheIconView(copyRevision == 0 ? .copy : .check, size: side)
-                        .foregroundStyle(copyRevision == 0 ? PsycheColors.iconSecondary : PsycheColors.statusSuccessText)
+                    PsycheIconView(copied ? .check : .copy, size: side)
+                        .scaleEffect(contracted ? 0.4 : 1)
                 }
             }
-            .accessibilityLabel(Text("Copy reply"))
+            .accessibilityLabel(copied ? Text("Copied") : Text("Copy reply"))
+            .accessibilityIdentifier("reply.copy")
             .task(id: copyRevision) {
                 guard copyRevision != 0 else { return }
-                do { try await Task.sleep(nanoseconds: 1_350_000_000) } catch { return }
-                copyRevision = 0
+                do {
+                    try await swapCopyIcon(success: true)
+                    try await Task.sleep(nanoseconds: 1_950_000_000)
+                    try await swapCopyIcon(success: false)
+                    copyRevision = 0
+                } catch {
+                    // A second tap starts a fresh confirmation interval.
+                }
             }
 
-            if let regenerate {
+            if let regenerate = bridge.onRetry {
                 Button {
-                    guard !rotating else { return }
-                    rotating = true
-                    // Retry removes this cell synchronously. Give the glyph a
-                    // moment to turn, then recheck the target before retrying.
-                    let target = message.id
-                    let animate = !reduceMotion
-                    Task { @MainActor [weak vm] in
-                        if animate { try? await Task.sleep(nanoseconds: 240_000_000) }
-                        defer { rotating = false }
-                        guard let vm, !vm.isProcessing, !vm.isCompacting,
-                              vm.messages.last?.id == target else { return }
-                        regenerate()
-                    }
+                    spinThenRegenerate(regenerate)
                 } label: {
                     glyph {
                         PsycheIconView(.refresh, size: side)
-                            .rotationEffect(.degrees(rotating ? 360 : 0))
-                            .animation(reduceMotion || !rotating ? nil : .easeInOut(duration: 0.24), value: rotating)
+                            .rotationEffect(.degrees(degrees))
                     }
                 }
                 .accessibilityLabel(Text("Regenerate reply"))
+                .accessibilityIdentifier("reply.refresh")
             }
 
-            if canRead {
+            if bridge.onReadAloud != nil {
                 Button { vm.toggleReplyPlayback(message) } label: {
                     glyph {
                         if isReading {
@@ -387,17 +379,64 @@ private struct ReplyActionBar: View {
                         }
                     }
                 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isReading)
                 .accessibilityLabel(isReading ? Text("Stop") : Text("Read aloud"))
+                .accessibilityIdentifier("reply.play")
             }
         }
         .buttonStyle(PsychePressableButtonStyle())
         .foregroundStyle(PsycheColors.iconSecondary)
-        .padding(.leading, BotBubbleMetrics.rowMargin + BotBubbleMetrics.avatarColumn - (slot - side) / 2)
+        .padding(.leading, ReplyFooterLayout.leadingInset(
+            bubbleLeading: BotBubbleMetrics.rowMargin + BotBubbleMetrics.avatarColumn
+        ))
+        .frame(height: ReplyFooterLayout.barHeight)
+    }
+
+    @MainActor
+    private func swapCopyIcon(success: Bool) async throws {
+        if !reduceMotion {
+            withAnimation(.easeIn(duration: 0.075)) { contracted = true }
+            try await Task.sleep(nanoseconds: 75_000_000)
+        }
+        copied = success
+        withAnimation(reduceMotion ? nil : .spring(response: 0.23, dampingFraction: 0.7)) {
+            contracted = false
+        }
+    }
+
+    /// Regenerating replaces this cell. Let the icon finish a full turn
+    /// first, then verify the user has not started a different turn.
+    @MainActor
+    private func spinThenRegenerate(_ regenerate: @escaping () -> Void) {
+        guard let ticket = bridge.replyRetryGate.start(session: vm.sessionId, message: message.id) else { return }
+        let finish = { [weak vm, bridge] in
+            guard bridge.replyRetryGate.finish(ticket, session: vm?.sessionId, tail: vm?.messages.last?.id),
+                  let vm, !vm.isProcessing, !vm.isCompacting else { return }
+            regenerate()
+        }
+        guard !reduceMotion else { return finish() }
+        let spin = Animation.easeInOut(duration: 0.24)
+        if #available(iOS 17, *) {
+            withAnimation(spin, completionCriteria: .logicallyComplete) {
+                degrees += 360
+            } completion: {
+                finish()
+            }
+        } else {
+            withAnimation(spin) { degrees += 360 }
+        }
+        // Independent of the cell lifetime. On iOS 16, or if reuse removes
+        // the animated glyph, the same ticket still executes exactly once.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 290_000_000)
+            finish()
+        }
     }
 
     private func glyph<V: View>(@ViewBuilder content: () -> V) -> some View {
         content()
-            .frame(width: slot, height: BridgedAssistantFooterV3.replyActionsHeight)
+            .frame(width: side, height: side)
+            .frame(width: ReplyFooterLayout.buttonWidth, height: ReplyFooterLayout.barHeight)
             .contentShape(Rectangle())
     }
 

@@ -67,8 +67,9 @@ struct BrowserManagementView: View {
             customUserAgentRow
         } header: {
             Text("User Agent")
-                .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
+                .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
         // psyche-config writes these settings straight to UserDefaults; show
         // what is stored now, not what this pool read when it was created.
         .onAppear { pool.syncGlobalDefaultsFromStore() }
@@ -177,15 +178,20 @@ struct BrowserManagementView: View {
             customViewportRow
             if showCustomViewportEditor {
                 customViewportEditor
+                if let warning = viewportUAMismatchWarning {
+                    uaMismatchBanner(warning)
+                        .settingsSectionFooter()
+                }
             }
         } header: {
             Text("Web Viewport")
-                .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
+                .settingsSectionHeading()
         } footer: {
             let vp = pool.resolvedViewportSize()
             Text("Viewport: \(vp.width)×\(vp.height)")
-                .settingsSectionFooter(iconInset: SettingsLeadingIcon.textInset)
+                .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .onAppear {
             pool.syncGlobalDefaultsFromStore()
             if pool.customViewportWidth > 0 {
@@ -279,9 +285,6 @@ struct BrowserManagementView: View {
                 viewportField(placeholder: "Height", text: $viewportHeightText)
                 Spacer()
             }
-            if let warning = viewportUAMismatchWarning {
-                uaMismatchBanner(warning)
-            }
             quickSetPresets
         }
         .padding(.vertical, PsycheSpacing.xs)
@@ -292,7 +295,7 @@ struct BrowserManagementView: View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
         return TextField(placeholder, text: text)
             .keyboardType(.numberPad)
-            .font(PsycheTypography.code)
+            .font(PsycheTypography.bodyLarge)
             .monospacedDigit()
             .foregroundStyle(PsycheColors.textPrimary)
             .multilineTextAlignment(.center)
@@ -335,24 +338,13 @@ struct BrowserManagementView: View {
     }
 
     private func uaMismatchBanner(_ message: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-        return HStack(alignment: .top, spacing: PsycheSpacing.sm) {
+        HStack(alignment: .top, spacing: PsycheSpacing.sm) {
             PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(PsycheColors.statusWarningText)
                 .accessibilityHidden(true)
             Text(message)
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, PsycheSpacing.md)
-        .padding(.vertical, PsycheSpacing.sm)
-        .background(shape.fill(PsycheColors.statusWarningBg))
-        .overlay {
-            shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                .allowsHitTesting(false)
-        }
+        .foregroundStyle(PsycheColors.statusWarningText)
     }
 
     private var quickSetPresets: some View {
@@ -416,7 +408,7 @@ struct BrowserManagementView: View {
                     .foregroundStyle(PsycheColors.textPrimary)
                 Spacer()
                 Text("\(cookieCount)")
-                    .font(PsycheTypography.bodyMedium)
+                    .font(PsycheTypography.bodyLarge)
                     .monospacedDigit()
                     .foregroundStyle(PsycheColors.textSecondary)
             }
@@ -439,6 +431,7 @@ struct BrowserManagementView: View {
             Text("Clearing cookies will sign you out of all websites in the Psyche browser.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Domain List Section
@@ -451,7 +444,7 @@ struct BrowserManagementView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                             Text(group.domain)
-                                .font(PsycheTypography.bodyMedium)
+                                .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
                             Text("\(group.cookies.count) cookie\(group.cookies.count == 1 ? "" : "s")")
                                 .font(PsycheTypography.bodySmall)
@@ -479,6 +472,7 @@ struct BrowserManagementView: View {
                 }
                 .settingsSectionHeading()
             }
+            .listSectionSeparator(.hidden)
         }
     }
 

@@ -48,9 +48,10 @@ struct AddCustomModelSheet: View {
                     if let duplicateError {
                         Text(duplicateError)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                            .padding(.horizontal, PsycheSpacing.lg)
+                            .settingsSectionFooter()
                     }
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     HStack {
@@ -69,6 +70,7 @@ struct AddCustomModelSheet: View {
                     Text(AppLocalized("Capabilities"))
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     Toggle("Image input", isOn: $imageInput)
@@ -83,6 +85,7 @@ struct AddCustomModelSheet: View {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     Toggle("Image output", isOn: $imageOutput)
@@ -93,6 +96,7 @@ struct AddCustomModelSheet: View {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
             }
             .psycheSettingsFlatListCanvas()
             .navigationTitle("Add Custom Model")
@@ -282,6 +286,7 @@ struct ModelEntryDetailSheet: View {
                     Text("Identity")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
 
                 if entry.isCustom {
                     Section {
@@ -303,6 +308,7 @@ struct ModelEntryDetailSheet: View {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
                     }
+                    .listSectionSeparator(.hidden)
                 } else {
                     Section {
                         HStack {
@@ -347,12 +353,14 @@ struct ModelEntryDetailSheet: View {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
                     }
+                    .listSectionSeparator(.hidden)
                 }
 
                 Section {
                     Toggle("Hidden", isOn: $isHidden)
                         .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     Toggle("Image input", isOn: $imageInput)
@@ -367,6 +375,7 @@ struct ModelEntryDetailSheet: View {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     Toggle("Image output", isOn: $imageOutput)
@@ -377,6 +386,7 @@ struct ModelEntryDetailSheet: View {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
 
                 if !entry.isCustom && !entry.overrides.isEmpty {
                     Section {
@@ -391,6 +401,7 @@ struct ModelEntryDetailSheet: View {
                         }
                         .settingsNovaListCardRow()
                     }
+                    .listSectionSeparator(.hidden)
                 }
 
                 // [T-ios-model-quick-test] Quick Test button at the bottom —
@@ -416,6 +427,7 @@ struct ModelEntryDetailSheet: View {
                     .buttonStyle(.borderless)
                     .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
             }
             .psycheSettingsFlatListCanvas()
             .navigationTitle("Model Details")

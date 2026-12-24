@@ -192,6 +192,20 @@ extension CollectionViewMessageListV3.Coordinator {
                     .environment(\.chatSearchHighlights, vm.chatSearch.highlights)
                 }.minSize(width: 0, height: 0).margins(.all, 0)
                 cell.applyContentConfiguration(config)
+                // Stop here. The generic row fallback would replace the
+                // snapshot's action strip with a 4pt empty-footer estimate.
+                cell.contentKey = nil
+                let footer = ReplyFooterLayout(
+                    showsActions: bridge.showsReplyActions,
+                    prominent: message.error != nil || bridge.canResume
+                        || (bridge.isActiveMessage && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)),
+                    showsUsage: bridge.showUsage
+                )
+                viewController?.messageListLayout.setEstimatedHeight(footer.estimate, at: indexPath.item)
+                if let fixed = footer.fixedHeight, let cv = viewController?.collectionView {
+                    cell.seedMeasuredHeight(fixed, width: cv.bounds.width)
+                }
+                return
             }
 
             // [T-ios-scroll-decel-height-drift] Seed this cell with the real

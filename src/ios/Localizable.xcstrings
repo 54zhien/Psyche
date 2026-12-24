@@ -120679,23 +120679,6 @@
         }
       }
     },
-    "Jump to previous turn" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jump to previous turn"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳到上一轮"
-          }
-        }
-      }
-    },
     "Just now" : {
       "extractionState" : "stale",
       "localizations" : {

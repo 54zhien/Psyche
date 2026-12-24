@@ -71,6 +71,7 @@ struct ProviderInstancesView: View {
                         Text(type.displayName)
                             .psycheSectionHeaderText()
                     }
+                    .listSectionSeparator(.hidden)
                 }
             }
             // [T-mimo-shadow-voice] Voice Services = a read-only SHADOW view of any
@@ -106,6 +107,7 @@ struct ProviderInstancesView: View {
                     Text("Voice Services")
                         .psycheSectionHeaderText()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             if store.instances.isEmpty {
@@ -125,6 +127,7 @@ struct ProviderInstancesView: View {
                     }
                     .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
             }
         }
         .psycheSettingsFlatListCanvas()

@@ -208,8 +208,8 @@ struct MountDetailView: View {
                 .settingsNovaFooter()
             if nameChanged && !nameIsValid {
                 Text("Mount name must not be empty, contain '/', or be '.' or '..'.")
-                    .settingsNovaFooter()
                     .foregroundStyle(PsycheColors.statusErrorText)
+                    .settingsNovaFooter()
             }
         }
     }
@@ -232,7 +232,10 @@ struct MountDetailView: View {
     }
 
     private var visibilitySection: some View {
-        PsycheSettingsNovaSection("Files app") {
+        PsycheSettingsNovaSection(
+            "Files app",
+            footer: context.isReadOnlyFromFiles ? "Read-only from the Files app. The app itself can always read and write." : nil
+        ) {
             Toggle(isOn: $visibleInFiles) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Show in Files app")
@@ -245,13 +248,6 @@ struct MountDetailView: View {
             }
             .tint(.green)
             .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
-            if context.isReadOnlyFromFiles {
-                PsycheSettingsNovaDivider()
-                Text("Read-only from the Files app. The app itself can always read and write.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .settingsNovaControlRow()
-            }
         }
     }
 

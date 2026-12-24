@@ -32,6 +32,7 @@ struct ICloudBackupView: View {
                     .settingsNovaListCardRow()
                 }
             }
+            .listSectionSeparator(.hidden)
 
             if manager.isICloudAvailable {
                 Section {
@@ -73,6 +74,7 @@ struct ICloudBackupView: View {
                     Text("Backup")
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             if manager.isRestoring {
@@ -83,6 +85,7 @@ struct ICloudBackupView: View {
                     Text("Restoring")
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             // MARK: - Available Backups
@@ -99,15 +102,16 @@ struct ICloudBackupView: View {
                     Text(device)
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             if manager.availableBackups.isEmpty && manager.isICloudAvailable {
                 Section {
                     Text("No backups found")
                         .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .settingsNovaListCardRow()
+                        .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             Section {
@@ -116,6 +120,7 @@ struct ICloudBackupView: View {
                 Text("Backups are stored in iCloud Drive and sync across your devices. Restoring will replace your current local data.")
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
         }
         .psycheSettingsFlatListCanvas()
         .navigationTitle("iCloud Backup")

@@ -73,11 +73,25 @@ struct PsycheSettingsScrollPage<Content: View>: View {
     }
 }
 
-/// Outlined 28pt capsule card section (single-row = true full capsule pill; multi-row = capsule-ended outlined group).
+/// A title and a stack of individually outlined controls. Inline validation
+/// and supporting text stay outside the controls on the same leading guide.
+struct PsycheSettingsCardGroup<Content: View>: View {
+    let title: Text
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
+            title.settingsNovaHeading()
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A single outlined group containing one or more controls.
 struct PsycheSettingsNovaSection<Content: View>: View {
     let title: LocalizedStringKey?
     let footer: LocalizedStringKey?
-    @Environment(\.psycheSettingsShowsLeadingIcons) private var showsLeadingIcons
     @ViewBuilder let content: () -> Content
 
     init(
@@ -94,16 +108,12 @@ struct PsycheSettingsNovaSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
                 Text(title)
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.horizontal, PsycheSpacing.lg)
-                    .padding(.leading, showsLeadingIcons ? 40 : 0)
+                    .settingsNovaHeading()
                     .padding(.bottom, PsycheSpacing.sm)
-                    .accessibilityAddTraits(.isHeader)
             }
 
             let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 content()
             }
             .padding(.horizontal, PsycheSpacing.lg)
@@ -118,7 +128,6 @@ struct PsycheSettingsNovaSection<Content: View>: View {
             if let footer {
                 Text(footer)
                     .settingsNovaFooter()
-                    .padding(.leading, showsLeadingIcons ? 40 : 0)
                     .padding(.top, PsycheSpacing.sm)
             }
         }

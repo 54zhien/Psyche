@@ -76,6 +76,7 @@ struct HomeStarStrip: View {
                 .overlay(alignment: .bottomTrailing) { HomeStarBadge() }
                 .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
         }
+        .accessibilityIdentifier("home.star." + bot.id)
         .contextMenu {
             HomeBotContextMenu(
                 bot: bot,

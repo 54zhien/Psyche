@@ -98,12 +98,9 @@ struct RcloneAddServerView: View {
                 // the HUD instead — see backupHUD below — because the folder
                 // list can be long enough to push an inline row off screen.
                 if let errorText, connectedRemote == nil {
-                    Section {
-                        Text(errorText)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                    .settingsOutlinedListRows()
+                    Text(errorText)
+                        .foregroundStyle(PsycheColors.statusErrorText)
+                        .settingsSectionFooter()
                 }
             }
             .backupHUD(Binding(
@@ -203,6 +200,7 @@ struct RcloneAddServerView: View {
             Text("Type")
                 .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 
@@ -219,6 +217,7 @@ struct RcloneAddServerView: View {
                 Text("Name")
                     .settingsSectionHeading()
             }
+            .listSectionSeparator(.hidden)
             .settingsOutlinedListRows()
 
             Section {
@@ -233,7 +232,7 @@ struct RcloneAddServerView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text(f.label)
-                                .font(.footnote.weight(.medium))
+                                .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(.secondary)
                             if f.isOptional {
                                 Text("Optional")
@@ -270,6 +269,7 @@ struct RcloneAddServerView: View {
                 Text("Passwords are stored in the iOS Keychain on this device only — never in the backup file.")
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
             .settingsOutlinedListRows()
         }
     }
@@ -333,6 +333,7 @@ struct RcloneAddServerView: View {
                 }
             }
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 
@@ -389,7 +390,7 @@ struct RcloneAddServerView: View {
                 } label: {
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(displayPath)
-                            .font(.footnote.weight(.medium))
+                            .font(PsycheTypography.bodyLarge)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .padding(.horizontal, 10)
@@ -410,8 +411,9 @@ struct RcloneAddServerView: View {
                 .buttonStyle(.borderless)
                 .disabled(isListing)
             }
-            .textCase(nil)
+            .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 

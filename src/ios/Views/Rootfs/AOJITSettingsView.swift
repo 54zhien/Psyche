@@ -602,7 +602,7 @@ struct AOJITSettingsSection: View {
     @State private var pendingRestore: AOJITImage?
 
     var body: some View {
-        Section {
+        PsycheSettingsCardGroup(title: Text("AOJIT")) {
             Toggle(isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) })) {
                 Label {
                     Text("AOJIT Optimization")
@@ -612,29 +612,23 @@ struct AOJITSettingsSection: View {
                     SettingsLeadingIcon(systemImage: "bolt.horizontal.circle")
                 }
             }
-            .settingsNovaListCardRow()
+            .settingsNovaCardRow()
             if model.enabled {
                 ForEach(AOJITImage.catalog) { image in
                     row(image)
-                        .settingsNovaListCardRow()
+                        .settingsNovaCardRow()
                 }
                 if let error = model.fixError {
                     Text(error)
-                        .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusErrorText)
-                        .settingsNovaListCardRow()
+                        .settingsNovaFooter()
                 }
                 if let notice = model.fixNotice {
                     Text(notice)
-                        .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusSuccessText)
-                        .settingsNovaListCardRow()
+                        .settingsNovaFooter()
                 }
             }
-        } header: {
-            Text("AOJIT")
-                .settingsSectionHeading()
-        } footer: {
             VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
                 Text("Runs JIT code recorded and compiled ahead of time for the libraries below, instead of emulating them instruction by instruction. Shell pipelines typically run 2–4× faster. Applies to commands started after switching.")
                 // [T-aojit-family]
@@ -643,7 +637,7 @@ struct AOJITSettingsSection: View {
                     Text("Covers: \(AOJITImage.catalog.map(\.name).joined(separator: ", "))")
                 }
             }
-            .settingsSectionFooter()
+            .settingsNovaFooter()
         }
         .onAppear { if model.enabled { model.refresh() } }
         // [T-aojit-fix-confirm] Fix runs `apk add <pkg>=<version>` in the
@@ -681,7 +675,7 @@ struct AOJITSettingsSection: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
             HStack(alignment: .firstTextBaseline) {
                 Text(verbatim: image.name)
-                    .font(PsycheTypography.titleSmall)
+                    .font(PsycheTypography.bodyLarge.weight(.medium))
                     .foregroundStyle(PsycheColors.textPrimary)
                 Spacer()
                 stateBadge(image)

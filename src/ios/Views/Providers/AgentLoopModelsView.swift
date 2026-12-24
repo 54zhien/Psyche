@@ -13,9 +13,7 @@ struct AgentLoopModelsSection: View {
             let entries = currentEntries
             if entries.isEmpty {
                 Text("No models added")
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .settingsNovaListCardRow()
+                    .settingsSectionFooter()
             } else {
                 ForEach(entries) { entry in
                     entryRow(entry)
@@ -44,6 +42,7 @@ struct AgentLoopModelsSection: View {
             }
             .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
     }
 
     private func entryRow(_ entry: ModelEntry) -> some View {

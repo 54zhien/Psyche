@@ -98,7 +98,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 // heights shift the content offset and otherwise
                 // leave the user looking at the wrong region.
                 if self.clampAfterSessionLoad {
-                    self.scrollToLastItem()
+                    self.scrollToBottomNow()
                 }
             }
             alog.info("[AttachmentSize] coalesced=\(coalescedUrls.count) urls=\(coalescedUrls.map { $0.suffix(40) }.joined(separator: ",")) cleared=\(cleared)/\(visibleIPs.count) totalInvalidated=\(totalItems) clamp=\(self.clampAfterSessionLoad)")
@@ -135,10 +135,6 @@ extension CollectionViewMessageListV3.Coordinator {
             let messages = rawMessages.contains(where: { $0.isInternalBridge })
                 ? rawMessages.filter { !$0.isInternalBridge }
                 : rawMessages
-            // Content changed (new/removed messages) — the up-button's turn-walk
-            // anchor may no longer line up, so restart it on the next tap.
-            lastJumpedUserId = nil
-
             // Subscribe to thinking block toggle notifications (once)
             if attachmentSizeChangedSub == nil {
                 attachmentSizeChangedSub = NotificationCenter.default.publisher(for: .psycheAttachmentSizeChanged)
@@ -646,7 +642,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // `updateBridge`, which re-applies it when the footer's
                     // shape flips without a snapshot apply (Stop → resume banner).
                     var footerProminent = false
-                    var footerShowsReplyActions = false
+                    var footerLayout: ReplyFooterLayout?
                     if case .assistantFooter(let footerMsgId) = item {
                         let footerMsg = messageIndex[footerMsgId].flatMap {
                             $0 < messages.count ? messages[$0] : nil
@@ -655,9 +651,13 @@ extension CollectionViewMessageListV3.Coordinator {
                                                             messages: messages, vm: vm)
                         layout.setFooterHug(!footerProminent, at: i)
                         if let footerMsg {
-                            footerShowsReplyActions = !growingIds.contains(footerMsgId)
+                            let showsActions = !growingIds.contains(footerMsgId)
                                 && isReplyActionCandidate(footerMsg, vm: vm)
-                            if footerShowsReplyActions, i + 1 < newItems.count,
+                            footerLayout = ReplyFooterLayout(
+                                showsActions: showsActions, prominent: footerProminent,
+                                showsUsage: cellBridges[footerMsgId]?.showUsage == true
+                            )
+                            if showsActions, i + 1 < newItems.count,
                                case .wholeMessage(let nextId) = newItems[i + 1],
                                let nextIndex = messageIndex[nextId],
                                messages[nextIndex].role == .user,
@@ -679,30 +679,31 @@ extension CollectionViewMessageListV3.Coordinator {
                     // Re-entry seed: if we have a real measured height for this
                     // exact content key at this width, use it as precalc — the
                     // cell lands at its true height with zero on-screen jump.
-                    if !isGrowing, let memo = layout.measuredHeight(forKey: contentKey, width: cvWidth) {
-                        layout.setPrecalcHeight(memo, at: i)
-                        continue
-                    }
-                    // [T-scroll-estimate-fidelity] Same content measured in an
-                    // earlier load (row ids are new each load, so the memo above
-                    // misses): its real height as the estimate. Precalc only - the
-                    // cell still self-sizes, so a stale entry is just a correction.
-                    // Not for a growing row: its content key is content-derived, so
-                    // a new EMPTY text block matched every earlier empty block's
-                    // ~32 pt - the height the live block then froze at.
-                    if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) {
-                        layout.setPrecalcHeight(remembered, at: i)
-                        continue
+                    // A footer's content key stays the same when its buttons
+                    // appear. A cached empty footer is never a valid seed.
+                    if footerLayout == nil {
+                        if !isGrowing, let memo = layout.measuredHeight(forKey: contentKey, width: cvWidth) {
+                            layout.setPrecalcHeight(memo, at: i)
+                            continue
+                        }
+                        // [T-scroll-estimate-fidelity] Same content measured in an
+                        // earlier load (row ids are new each load, so the memo above
+                        // misses): its real height as the estimate. Precalc only - the
+                        // cell still self-sizes, so a stale entry is just a correction.
+                        // Not for a growing row: its content key is content-derived, so
+                        // a new EMPTY text block matched every earlier empty block's
+                        // ~32 pt - the height the live block then froze at.
+                        if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) {
+                            layout.setPrecalcHeight(remembered, at: i)
+                            continue
+                        }
                     }
 
                     switch item {
                     case .assistantFooter:
                         // Seed the fixed-height action strip before the cell
                         // enters view. Banners and usage still self-size.
-                        let baselineHeight: CGFloat = footerProminent ? 48 : 4
-                        let footerEstimate = footerShowsReplyActions
-                            ? BridgedAssistantFooterV3.replyActionsHeight + (footerProminent ? baselineHeight : 0)
-                            : baselineHeight
+                        let footerEstimate = footerLayout?.estimate ?? 4
                         layout.setEstimatedHeight(footerEstimate, at: i)
                         #if DEBUG
                         // [BottomGapDiag] The footer is the item DIRECTLY BELOW
@@ -980,7 +981,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // Keep the layout's pin flag in sync here too — the scrollMode
             // didSet may have fired before the layout existed (initial value).
             // [T-ios-stream-natural-transitions]
-            viewController?.messageListLayout?.isAutoScrollPinning = (scrollMode == .autoScrolling)
+            viewController?.messageListLayout?.isAutoScrollPinning = scrollMode == .autoScrolling && !isAnimatingScrollToBottom
             let oldCount = previousSnapshotIds.count
             // Lock the messages array the snapshot (and messageIndex, rebuilt
             // above) was built from. configureCell / prefetch MUST read this
@@ -1226,51 +1227,12 @@ extension CollectionViewMessageListV3.Coordinator {
                 cv.layoutIfNeeded()
                 snapshotLayout?.suppressContentOffsetAdjustment = false
                 isFlushing = false
-                // [T-send-composer-shrink-absorb] The sent bubble and the
-                // typing row land here: let them take the space the composer
-                // is giving up before the pin below scrolls for them.
-                if scrollMode == .autoScrolling && newItems.count >= oldCount {
-                    absorbPendingComposerShrink(caller: "snapshot")
-                }
-                let rawMaxOff = cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom
-                let maxOff = max(0, rawMaxOff)
-                if newItems.count < oldCount && cv.contentOffset.y > maxOff {
-                    cv.setContentOffset(CGPoint(x: 0, y: maxOff), animated: false)
-                    // After shrink, content may fall into the sub-viewport
-                    // overflow region — re-evaluate compensation so any
-                    // previously-inflated top inset relaxes back to base.
-                    // Shrink (delete/clear) — contentSize dropped, any inset
-                    // accumulated from streaming-time GROW is no longer needed
-                    // and would leave a permanent blank gap at the bottom.
-                    // forceRelax bypasses the monotonic guard.
-                    applySubViewportCompensation(caller: "snapshot-shrink", forceRelax: true)
-                } else if scrollMode == .autoScrolling && maxOff > 0 {
-                    cv.contentOffset.y = maxOff
-                    // Deferred pin-to-bottom: UIHostingConfiguration self-sizing may
-                    // complete asynchronously after layoutIfNeeded(), updating contentSize
-                    // via KVO. But if another applySnapshot starts before that KVO fires,
-                    // isFlushing suppresses it. The coalesced scroll (80ms) catches the
-                    // final contentSize and corrects any undershoot.
+                // Size observations are suppressed while laying out the snapshot.
+                reconcileContentChange(in: cv, shrinking: newItems.count < oldCount)
+                if scrollMode == .autoScrolling {
+                    // Hosted rows may finish measuring after layoutIfNeeded.
                     scheduleCoalescedScroll()
-                } else {
-                    // Sub-viewport (rawMaxOff <= 0) or non-autoScrolling: keep
-                    // the top-inset compensation tracking contentSize so the
-                    // last cell stays pinned to the overlay top.
-                    applySubViewportCompensation(caller: "snapshot-subVP")
                 }
-                // Sync isNearBottom after snapshot apply. applySnapshot runs
-                // under isFlushing=true, which suppresses the contentSize KVO
-                // observer — so the KVO-side sync we added doesn't run here.
-                // Without this, contentSize can grow past the visible area
-                // (sub-viewport overflow) without anyone updating vm.isNearBottom,
-                // leaving the scroll-to-bottom button hidden when it should appear.
-                if let vm = self.vm {
-                    let nb = isNearBottom()
-                    if vm.isNearBottom != nb {
-                        vm.isNearBottom = nb
-                    }
-                }
-                syncScrollFlags()
             } else {
                 snapshotLayout?.suppressContentOffsetAdjustment = false
                 isFlushing = false

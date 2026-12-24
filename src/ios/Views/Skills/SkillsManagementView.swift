@@ -77,13 +77,14 @@ struct SkillsManagementView: View {
                     }
                     .psycheSettingsFlatRow()
                 }
+                .listSectionSeparator(.hidden)
             } else if filteredSkills.isEmpty {
                 Section {
                     Text(AppLocalized("No skills match \"\(searchQuery)\"."))
-                        .foregroundStyle(PsycheColors.textSecondary)
                         .font(PsycheTypography.bodyMedium)
-                        .psycheSettingsFlatRow()
+                        .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             ForEach(filteredSkills) { skill in
@@ -316,6 +317,7 @@ private struct ImportSkillSheet: View {
                         Text("GitHub URL")
                             .settingsSectionHeading()
                     }
+                    .listSectionSeparator(.hidden)
 
                 case .paste:
                     Section {
@@ -330,6 +332,7 @@ private struct ImportSkillSheet: View {
                         Text("SKILL.md Content")
                             .settingsSectionHeading()
                     }
+                    .listSectionSeparator(.hidden)
 
                 case .file:
                     Section {
@@ -344,15 +347,16 @@ private struct ImportSkillSheet: View {
                         Text(AppLocalized("Supports SKILL.md, .skill, and .zip files."))
                             .settingsSectionFooter()
                     }
+                    .listSectionSeparator(.hidden)
                 }
 
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                            .font(PsycheTypography.bodySmall)
-                            .psycheSettingsFlatRow()
+                            .settingsSectionFooter()
                     }
+                    .listSectionSeparator(.hidden)
                 }
             }
             .psycheSettingsFlatListCanvas()
@@ -657,6 +661,7 @@ private struct SkillDetailView: View {
                     }
                     .psycheSettingsFlatRow()
                 }
+                .listSectionSeparator(.hidden)
 
                 // ── Update actions ────────────────────────────────────
                 Section {
@@ -753,6 +758,7 @@ private struct SkillDetailView: View {
                         .psycheSettingsFlatRow()
                     }
                 }
+                .listSectionSeparator(.hidden)
 
                 // ── Body preview ──────────────────────────────────────
                 if !bodyPreview.isEmpty {
@@ -766,6 +772,7 @@ private struct SkillDetailView: View {
                         Text("Description")
                             .settingsSectionHeading()
                     }
+                    .listSectionSeparator(.hidden)
                 }
 
                 // ── File list ─────────────────────────────────────────
@@ -788,14 +795,15 @@ private struct SkillDetailView: View {
                     Text("Files")
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
 
                 if let updateError {
                     Section {
                         Text(updateError)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                            .font(PsycheTypography.bodySmall)
-                            .psycheSettingsFlatRow()
+                            .settingsSectionFooter()
                     }
+                    .listSectionSeparator(.hidden)
                 }
 
                 // ── Delete ───────────────────────────────────────────
@@ -814,11 +822,11 @@ private struct SkillDetailView: View {
                     .buttonStyle(PsychePressableButtonStyle())
                     .psycheSettingsFlatRow()
                 }
+                .listSectionSeparator(.hidden)
             } else {
                 Text(AppLocalized("Skill not found."))
                     .font(PsycheTypography.bodyMedium)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheSettingsFlatRow()
+                    .settingsSectionFooter()
             }
         }
         .psycheSettingsFlatListCanvas()

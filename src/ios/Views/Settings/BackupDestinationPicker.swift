@@ -43,6 +43,7 @@ struct BackupDestinationPicker: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    .listSectionSeparator(.hidden)
                     .settingsOutlinedListRows()
                 }
             }
@@ -163,6 +164,7 @@ struct BackupDestinationPicker: View {
             Text("Backups are copied to the enabled destinations. Tap for details, or swipe to remove.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 
@@ -203,6 +205,7 @@ struct BackupDestinationPicker: View {
             Text("Add New")
                 .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
         .settingsOutlinedListRows()
     }
 

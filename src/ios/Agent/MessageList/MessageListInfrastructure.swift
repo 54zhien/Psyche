@@ -657,6 +657,9 @@ class SelfSizingCell: UICollectionViewCell {
         lastComputedHeight = nil
         lastComputedWidth = nil
         lastMeasureMediaTime = nil
+        // A shape change can precede the first self-sizing pass.
+        seededHeight = nil
+        seededWidth = nil
     }
 
     override func prepareForReuse() {
@@ -818,9 +821,10 @@ final class NoAnimationCollectionView: UICollectionView {
             // user expanded / collapsed in place): run inside the caller's
             // UIView.animate so the cells around it move smoothly.
             super.layoutSubviews()
-        } else if isTracking || isDecelerating {
+        } else if isTracking || isDragging || isDecelerating {
             super.layoutSubviews()
         } else if streamingGrowAnimationEnabled, isStreamingNow, contentOverflowsViewport,
+                  (collectionViewLayout as? MessageListLayout)?.isAutoScrollPinning == true,
                   !isApplyingSnapshot, !inStreamingGrowLayout {
             // [T-ios-stream-grow-anim] The smooth-streaming trick, done right:
             // let the CELL FRAMES snap to their final positions instantly (the
@@ -1074,6 +1078,7 @@ final class NoAnimationCollectionView: UICollectionView {
 // MARK: - MessageListViewController
 
 final class MessageListViewController: UIViewController {
+    var usesConversationHeader = false
     var collectionView: UICollectionView!
     var messageListLayout: MessageListLayout!
     // An optional height distinguishes the conversation from helper transcripts.
@@ -1146,7 +1151,14 @@ final class MessageListViewController: UIViewController {
         // slipping onto the status bar above it.
         view.addSubview(collectionView)
 
-        installTopScrollEdgeHostIfAvailable()
+        if usesConversationHeader {
+            if #available(iOS 26.0, *) {
+                collectionView.topEdgeEffect.isHidden = true
+                collectionView.bottomEdgeEffect.isHidden = true
+            }
+        } else {
+            installTopScrollEdgeHostIfAvailable()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -1268,7 +1280,7 @@ final class MessageListViewController: UIViewController {
     /// presentation — before the push transition finishes if possible.
     @available(iOS 26.0, *)
     private func prepareScrollEdgeEffectForAppearance() {
-        guard !MacOS27GlassWorkaround.isActive else { return }
+        guard !usesConversationHeader, !MacOS27GlassWorkaround.isActive else { return }
         scrollEdgeEffectEngaged = false
         scrollEdgeSettleAttempts = 0
         collectionView.topEdgeEffect.style = .soft
@@ -1278,7 +1290,7 @@ final class MessageListViewController: UIViewController {
 
     @available(iOS 26.0, *)
     func updateTopScrollEdgeVisibilityIfNeeded() {
-        guard !MacOS27GlassWorkaround.isActive, let collectionView else { return }
+        guard !usesConversationHeader, !MacOS27GlassWorkaround.isActive, let collectionView else { return }
         let topThreshold = -collectionView.adjustedContentInset.top + 2
         let shouldShow = collectionView.contentOffset.y > topThreshold
         if collectionView.topEdgeEffect.isHidden != !shouldShow {
@@ -1499,6 +1511,7 @@ final class CellStateBridgeV2: ObservableObject {
     /// True while this reply is still streaming — disables "Read from Start".
     @Published var isStreaming: Bool = false
     @Published var showsReplyActions = false
+    var replyRetryGate = ReplyRetryGate()
     @Published var browserPool: BrowserTabPool?
     @Published var toolSnapshots: [ToolSnapshotItem] = []
     /// Tool detail sheet — owned by footer, triggered by block cells.

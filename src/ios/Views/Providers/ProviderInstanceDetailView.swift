@@ -140,6 +140,7 @@ struct ProviderInstanceDetailView: View {
                             .autocorrectionDisabled()
                             .settingsNovaListCardRow()
                     }
+                    .listSectionSeparator(.hidden)
                 }
                 .psycheSettingsFlatListCanvas()
                 .navigationTitle("Manual Bearer Token")
@@ -226,6 +227,7 @@ struct ProviderInstanceDetailView: View {
                 Text("Label")
                     .psycheSectionHeaderText()
             }
+            .listSectionSeparator(.hidden)
 
             // MARK: Credential
             Section {
@@ -235,6 +237,7 @@ struct ProviderInstanceDetailView: View {
                 Text("Credential")
                     .psycheSectionHeaderText()
             }
+            .listSectionSeparator(.hidden)
 
             // MARK: Custom Base URL
             customBaseURLSection(instance)
@@ -295,6 +298,7 @@ struct ProviderInstanceDetailView: View {
                     }
                     .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             // MARK: Azure OpenAI [T-ios-azure-openai]
@@ -343,6 +347,7 @@ struct ProviderInstanceDetailView: View {
                 Text("Status")
                     .psycheSectionHeaderText()
             }
+            .listSectionSeparator(.hidden)
 
             // MARK: Quota
             // [T-provider-quota] The account's upstream balance / quota, between
@@ -366,7 +371,6 @@ struct ProviderInstanceDetailView: View {
             } header: {
                 HStack {
                     Text("Models")
-                        .psycheSectionHeaderText()
                     Spacer()
                     // [T-mimo-shadow-voice] Refresh always available now — the
                     // fetch never wipes voice seed entries (replaceEntries
@@ -400,6 +404,7 @@ struct ProviderInstanceDetailView: View {
                         .disabled(isFetchingModels)
                     }
                 }
+                .settingsSectionHeading()
             } footer: {
                 VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
                     // [T-ios-model-refresh-visible] The result of the last
@@ -432,6 +437,7 @@ struct ProviderInstanceDetailView: View {
                 }
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
 
             // MARK: Custom Model
             Section {
@@ -444,6 +450,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 .settingsNovaListCardRow()
             }
+            .listSectionSeparator(.hidden)
 
             // MARK: Voice Service (shadow)
             if store.hasVoiceModels(for: instance.id) {
@@ -464,6 +471,7 @@ struct ProviderInstanceDetailView: View {
                     }
                     .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             // MARK: Danger Zone
@@ -474,6 +482,7 @@ struct ProviderInstanceDetailView: View {
                 .foregroundStyle(PsycheColors.statusErrorText)
                 .settingsNovaListCardRow()
             }
+            .listSectionSeparator(.hidden)
         }
         .psycheSettingsFlatListCanvas()
         .sheet(isPresented: $showExportShare) {
@@ -724,6 +733,7 @@ struct ProviderInstanceDetailView: View {
                  : "The URL is used verbatim. Include the full path up to (but not including) the endpoint, e.g. \"/chat/completions\".")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Custom User-Agent
@@ -748,6 +758,7 @@ struct ProviderInstanceDetailView: View {
             Text(AppLocalized("Use Azure OpenAI authentication (api-key header). Paste your full Azure endpoint into Custom API Base above, including the ?api-version=… query. Works with both API formats."))
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     private func customUserAgentSection(_ instance: ProviderInstance) -> some View {
@@ -764,6 +775,7 @@ struct ProviderInstanceDetailView: View {
             Text(AppLocalized("Custom User-Agent"))
                 .psycheSectionHeaderText()
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Response idle timeout [T-sse-idle-timeout]
@@ -825,6 +837,7 @@ struct ProviderInstanceDetailView: View {
             Text("Retry if no data arrives within this interval.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .onAppear {
             let stored = ResponseIdleTimeoutSetting.seconds(forInstanceId: instance.id)
             responseIdleSeconds = stored
@@ -880,6 +893,7 @@ struct ProviderInstanceDetailView: View {
             imageEndpointFooter(instance)
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     private func imageEndpointName(_ mode: ImageEndpointMode) -> Text {
@@ -962,6 +976,7 @@ struct ProviderInstanceDetailView: View {
             Text("Manual Token")
                 .psycheSectionHeaderText()
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Model List

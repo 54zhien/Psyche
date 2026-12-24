@@ -91,7 +91,20 @@ extension CollectionViewMessageListV3.Coordinator {
                   let idx = ds.indexPath(for: .assistantFooter(messageId))?.item
             else { return }
             let prominent = isFooterProminent(messageId, footerMessage: message, messages: messages, vm: vm)
-            guard layout.setFooterHug(!prominent, at: idx) else { return }
+            // Empty → action bar preserves the hug but changes the row height.
+            // Its diffable identity is unchanged, so no cell provider will
+            // run to repair the old estimate after streaming completes.
+            let bridge = cellBridges[messageId]
+            let footer = ReplyFooterLayout(
+                showsActions: bridge?.showsReplyActions == true, prominent: prominent,
+                showsUsage: bridge?.showUsage == true
+            )
+            layout.setEstimatedHeight(footer.estimate, at: idx)
+            if let fixed = footer.fixedHeight, let cv = viewController?.collectionView,
+               let cell = cv.cellForItem(at: IndexPath(item: idx, section: 0)) as? AssistantFooterCellV3 {
+                cell.seedMeasuredHeight(fixed, width: cv.bounds.width)
+            }
+            layout.setFooterHug(!prominent, at: idx)
             layout.invalidateLayout()
             AppLogger(category: "BottomGapDiag").info(
                 "[BottomGapDiag][footer-hug] msg=\(messageId.uuidString.prefix(8)) idx=\(idx) "
@@ -126,6 +139,7 @@ extension CollectionViewMessageListV3.Coordinator {
             func clear(_ indexPath: IndexPath) {
                 (cv.cellForItem(at: indexPath) as? SelfSizingCell)?.clearCachedHeight()
                 layout.invalidateHeight(at: indexPath.item)
+                layout.clearPrecalcHeight(at: indexPath.item)
             }
             if let messageId {
                 if let ip = ds.indexPath(for: .assistantFooter(messageId)) { clear(ip) }

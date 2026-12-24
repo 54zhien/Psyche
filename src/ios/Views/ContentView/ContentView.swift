@@ -104,7 +104,6 @@ struct ContentView: View {
     @State var editingBot: BotProfile? = nil
     @State var newBotInitiallyPrivate: Bool = false
     @State var deletingBot: BotProfile? = nil
-    @State var activeHomeFilter: HomeFilterKind? = nil
     @State var roomSettingsRoom: BotRoom? = nil
     @State var roomLastMessagePreviews: [String: String] = [:]
     /// [T-ios-session-list-equatable-jank] id → ChatSession lookup backing the
@@ -161,10 +160,9 @@ struct ContentView: View {
     /// Transient banner shown after a Force Sync action runs.
     @State var forceSyncToast: String? = nil
 
-    // Search
-    var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    @State var searchText = ""
-    var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    // One per window. Only the roster and the separately hosted dock observe
+    // edits, so typing doesn't rebuild the whole navigation stack.
+    @State var homeControls = HomeListControls()
     @State var homeDockClearance: CGFloat = 0
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()

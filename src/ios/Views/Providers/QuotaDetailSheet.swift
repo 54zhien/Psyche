@@ -43,6 +43,7 @@ struct QuotaDetailSheet: View {
                             QuotaConsoleLinkRow(url: url) { consoleURL = url }
                                 .settingsNovaListCardRow()
                         }
+                        .listSectionSeparator(.hidden)
                     }
                     switch display {
                     case .pools(let sid):
@@ -56,6 +57,7 @@ struct QuotaDetailSheet: View {
                             Text("Figures come from the provider. Psyche's own token counts are not included.")
                                 .settingsSectionFooter()
                         }
+                        .listSectionSeparator(.hidden)
                     case .loading:
                         Section {
                             HStack(spacing: PsycheSpacing.sm) {
@@ -64,36 +66,38 @@ struct QuotaDetailSheet: View {
                                     .font(PsycheTypography.bodyMedium)
                                     .foregroundStyle(PsycheColors.textSecondary)
                             }
-                            .settingsNovaListCardRow()
+                            .settingsSectionFooter()
                         }
+                        .listSectionSeparator(.hidden)
                     case .unsupported(let reason):
                         Section {
                             Text(ProviderQuotaSection.message(for: reason))
                                 .font(PsycheTypography.bodyMedium)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                                .settingsNovaListCardRow()
+                                .settingsSectionFooter()
                         }
+                        .listSectionSeparator(.hidden)
                     case .failed(let err):
                         Section {
                             Text(ProviderQuotaSection.message(for: err))
                                 .font(PsycheTypography.bodyMedium)
                                 .foregroundStyle(PsycheColors.statusWarningText)
-                                .settingsNovaListCardRow()
+                                .settingsSectionFooter()
                         }
+                        .listSectionSeparator(.hidden)
                     case .empty:
                         Section {
                             Text("The provider reported no balance or quota for this key.")
                                 .font(PsycheTypography.bodyMedium)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                                .settingsNovaListCardRow()
+                                .settingsSectionFooter()
                         }
+                        .listSectionSeparator(.hidden)
                     case .hidden:
                         Section {
                             Text("Add an API key to see the balance.")
                                 .font(PsycheTypography.bodyMedium)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                                .settingsNovaListCardRow()
+                                .settingsSectionFooter()
                         }
+                        .listSectionSeparator(.hidden)
                     }
                 }
             }
@@ -163,15 +167,12 @@ struct QuotaDetailSheet: View {
             }
             if let err = subject?.lastRefresh?.error {
                 Text(String(format: String(localized: "Last refresh failed: %@"), ProviderQuotaSection.message(for: err)))
-                    .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.statusWarningText)
-                    .settingsNovaListCardRow()
+                    .settingsSectionFooter()
             }
             if let blockedMessage {
                 Text(blockedMessage)
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .settingsNovaListCardRow()
+                    .settingsSectionFooter()
             }
             if let instance = ProviderConfigStore.shared.instance(for: instanceId),
                let url = QuotaConsoleLink.url(for: QuotaStore.descriptor(for: instance)) {
@@ -182,6 +183,7 @@ struct QuotaDetailSheet: View {
             Text("Account")
                 .psycheSectionHeaderText()
         }
+        .listSectionSeparator(.hidden)
     }
 
     @ViewBuilder
@@ -226,6 +228,7 @@ struct QuotaDetailSheet: View {
             Text(Self.kindName(pool.kind))
                 .psycheSectionHeaderText()
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Actions

@@ -83,12 +83,9 @@ struct SoulSettingsView: View {
             }
 
             if let saveError {
-                PsycheSettingsNovaSection {
-                    Text(saveError)
-                        .font(PsycheTypography.sectionHeader)
-                        .foregroundStyle(PsycheColors.statusErrorText)
-                        .settingsNovaControlRow()
-                }
+                Text(saveError)
+                    .foregroundStyle(PsycheColors.statusErrorText)
+                    .settingsNovaFooter()
             }
 
             SettingsNovaEditorActions(isSaveDisabled: !isDirty || isBodyOverLimit, save: save) {

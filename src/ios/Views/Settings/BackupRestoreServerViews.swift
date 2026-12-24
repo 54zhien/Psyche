@@ -200,7 +200,7 @@ struct ServerPackageListView: View {
                             .settingsNovaListCardRow()
                     } else if entries.isEmpty, errorText == nil {
                         Text("Nothing here.").foregroundStyle(.secondary)
-                            .settingsNovaListCardRow()
+                            .settingsSectionFooter()
                     }
 
                     entryRows
@@ -208,6 +208,7 @@ struct ServerPackageListView: View {
                     Text("Open folders to browse. Only .psychebak files are shown.")
                         .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
             }
             .listStyle(.plain)
             .settingsGroupedCanvas()
@@ -467,9 +468,8 @@ struct ServerPackageListView: View {
 
             if let errorText {
                 Text(errorText)
-                    .font(PsycheTypography.sectionHeader)
                     .foregroundStyle(PsycheColors.statusErrorText)
-                    .settingsNovaListCardRow()
+                    .settingsSectionFooter()
             }
         }
     }

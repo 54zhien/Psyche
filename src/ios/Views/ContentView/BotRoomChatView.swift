@@ -60,6 +60,7 @@ struct BotRoomChatView: View {
     /// the transparent bottom scroll inset so the list clears the composer that
     /// now lives in the pull-up sheet host overlay.
     @State private var roomBottomOverlayHeight: CGFloat = 0
+    @State private var roomBarHeight: CGFloat = 0
     @FocusState private var isComposerFocused: Bool
 
     private var room: BotRoom? {
@@ -210,7 +211,6 @@ struct BotRoomChatView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
             .scrollDismissesKeyboard(.immediately)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
-            .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
             // The composer lives in the pull-up host overlay below the list. A
             // transparent inset only reserves its height for scroll indicators
             // and scroll-to-bottom: hosting the composer inside the inset would
@@ -224,9 +224,11 @@ struct BotRoomChatView: View {
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) {
-                if awayFromBottom {
+                if awayFromBottom && !roomRows.isEmpty {
                     let compact = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
-                    let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: compact, raised: keyboard.isVisible)
+                    let raised = keyboard.isVisible || composerAttachmentPanel.keyboardReservation > 0
+                        || composerAttachmentPanel.keyboardExpected
+                    let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: compact, raised: raised)
                     Button {
                         scrollToBottom(proxy: proxy, targetId: roomRows.last?.id)
                     } label: {
@@ -239,7 +241,7 @@ struct BotRoomChatView: View {
                     .accessibilityLabel(Text("Scroll to bottom"))
                     .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity, alignment: .trailing)
                     .padding(.horizontal, insets.leading)
-                    .padding(.bottom, roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation + 12)
+                    .padding(.bottom, roomJumpInset + composerAttachmentPanel.keyboardReservation)
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -250,6 +252,14 @@ struct BotRoomChatView: View {
                 scrollToBottom(proxy: proxy, targetId: roomRows.last?.id, animated: false)
             }
         }
+    }
+
+    // Exclude the pull handle band at the center. If a banner occupies
+    // that space, keep the jump button above it instead.
+    private var roomJumpInset: CGFloat {
+        let handle = ComposerPullUpSheetMetrics.reservedTopHeight + 2 * PsycheSpacing.xs
+        let hasOverlay = isRoundActive || activeMentionMatch != nil || roomBottomOverlayHeight > roomBarHeight + PsycheSpacing.xs + 1
+        return max(0, roomBottomOverlayHeight - (hasOverlay ? 0 : handle)) + 8
     }
 
     private var roomComposerHost: some View {
@@ -296,43 +306,12 @@ struct BotRoomChatView: View {
             .keyboard,
             edges: (voiceInputActive || composerAttachmentPanel.keyboardReservation > 0) ? .bottom : []
         )
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Button {
-                    isComposerFocused = false
-                    showSettingsSheet = true
-                } label: {
-                    VStack(spacing: 1) {
-                        Text(verbatim: room?.name ?? AppLocalized("Room"))
-                            .font(PsycheTypography.titleSmall)
-                            .foregroundStyle(PsycheColors.textPrimary)
-                            .lineLimit(1)
-                        if !memberSubtitle.isEmpty {
-                            Text(verbatim: memberSubtitle)
-                                .font(.caption2)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(room == nil)
-                .accessibilityLabel(Text(room?.name ?? "Room"))
-                .accessibilityHint(Text("Opens room settings"))
-            }
-
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isComposerFocused = false
-                    showSettingsSheet = true
-                } label: {
-                    PsycheIconView(.sliders)
-                        .foregroundStyle(PsycheColors.iconPrimary)
-                }
-                .disabled(room == nil)
-                .accessibilityLabel(Text("Room Settings"))
-            }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            roomHeader.background { ChatHeaderFade() }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background {
+            ViewWillDisappearHook(action: { isComposerFocused = false })
         }
         .sheet(isPresented: $showSettingsSheet) {
             if let room {
@@ -422,6 +401,57 @@ struct BotRoomChatView: View {
         .onChange(of: orchestrator.activeSpeakerByRoom[roomId]) { _ in
             Task { await reloadMessages() }
         }
+    }
+
+    // Keep the header in this page's coordinate space throughout an
+    // interactive pop, including a partial swipe that is cancelled.
+    private var roomHeader: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: {
+                PsycheIconView(.chevronLeft, size: PsycheIconMetrics.prominent)
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+            .accessibilityLabel(Text("Back"))
+
+            Button(action: openRoomSettings) {
+                VStack(spacing: 1) {
+                    Text(verbatim: room?.name ?? AppLocalized("Room"))
+                        .font(PsycheTypography.titleSmall)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                    if !memberSubtitle.isEmpty {
+                        Text(verbatim: memberSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(PsycheColors.textSecondary)
+                    }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .disabled(room == nil)
+            .accessibilityHint(Text("Opens room settings"))
+
+            Button(action: openRoomSettings) {
+                PsycheIconView(.sliders, size: PsycheIconMetrics.action)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+            .disabled(room == nil)
+            .accessibilityLabel(Text("Room Settings"))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(PsycheColors.iconPrimary)
+        .padding(.horizontal, 16)
+        .frame(height: 56)
+    }
+
+    private func openRoomSettings() {
+        isComposerFocused = false
+        showSettingsSheet = true
     }
 
     // MARK: - Empty Room State
@@ -558,6 +588,7 @@ struct BotRoomChatView: View {
             }
 
             composerBar
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { roomBarHeight = $0 }
         }
         .padding(.top, PsycheSpacing.xs)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isRoundActive)
@@ -1208,26 +1239,22 @@ struct BotRoomSettingsSheet: View {
         }
     }
 
+    // Order by saved membership, not the live check marks. Tapping a
+    // member never moves it from under the user's finger.
     private var eligibleBots: [BotProfile] {
-        botStore.bots.filter { !$0.isPrivate }
-    }
-
-    private var orderedSelectedIds: [String] {
-        let existingOrder = room.memberBotIds.filter { selectedBotIds.contains($0) }
-        let existingSet = Set(existingOrder)
-        let added = eligibleBots.map(\.id).filter { selectedBotIds.contains($0) && !existingSet.contains($0) }
-        return existingOrder + added
+        let members = Set(room.memberBotIds)
+        let current = room.memberBotIds.compactMap { botStore.bot(id: $0) }.filter { !$0.isPrivate }
+        return current + botStore.bots.filter { !$0.isPrivate && !members.contains($0.id) }
     }
 
     private var selectedMemberBots: [BotProfile] {
-        let byId = Dictionary(eligibleBots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return orderedSelectedIds.compactMap { byId[$0] }
+        eligibleBots.filter { selectedBotIds.contains($0.id) }
     }
 
     private var resolvedDefaultResponder: BotRoomDefaultResponder {
         switch responderChoice {
         case .auto:
-            if let fallback = initialAutoFallbackId, selectedBotIds.contains(fallback) {
+            if let fallback = initialAutoFallbackId, selectedMemberBots.contains(where: { $0.id == fallback }) {
                 return .auto(fallbackBotId: fallback)
             }
             return .auto(fallbackBotId: nil)
@@ -1236,7 +1263,7 @@ struct BotRoomSettingsSheet: View {
         case .mentionOnly:
             return .none
         case .member(let botId):
-            return selectedBotIds.contains(botId) ? .member(botId: botId) : .auto(fallbackBotId: nil)
+            return selectedMemberBots.contains { $0.id == botId } ? .member(botId: botId) : .auto(fallbackBotId: nil)
         }
     }
 
@@ -1245,29 +1272,27 @@ struct BotRoomSettingsSheet: View {
             ScrollView {
                 VStack(spacing: 22) {
                     memberStrip
-                    roomSection("Room Details") {
+                    PsycheSettingsNovaSection("Room Details") {
                         TextField("Room name", text: $name)
                             .frame(minHeight: 54)
-                        PsycheSettingsNovaDivider()
                         TextField("Topic (optional)", text: $topic, axis: .vertical)
                             .lineLimit(1...4)
                             .frame(minHeight: 54)
                     }
-                    roomSection("Conversation Behavior") {
-                            LabeledContent("Default Responder") {
-                                Picker("Default Responder", selection: $responderChoice) {
-                                    Text("Auto").tag(DefaultResponderChoice.auto)
-                                    Text("Everyone").tag(DefaultResponderChoice.everyone)
-                                    Text("Mention Only").tag(DefaultResponderChoice.mentionOnly)
-                                    ForEach(selectedMemberBots) { bot in
-                                        Text(verbatim: "@\(bot.name)").tag(DefaultResponderChoice.member(bot.id))
-                                    }
+                    PsycheSettingsNovaSection("Conversation Behavior") {
+                        LabeledContent("Default Responder") {
+                            Picker("Default Responder", selection: $responderChoice) {
+                                Text("Auto").tag(DefaultResponderChoice.auto)
+                                Text("Everyone").tag(DefaultResponderChoice.everyone)
+                                Text("Mention Only").tag(DefaultResponderChoice.mentionOnly)
+                                ForEach(selectedMemberBots) { bot in
+                                    Text(verbatim: "@\(bot.name)").tag(DefaultResponderChoice.member(bot.id))
+                                }
                             }
                             .pickerStyle(.menu)
-                                .labelsHidden()
-                            }
+                            .labelsHidden()
+                        }
                         .frame(minHeight: 54)
-                        PsycheSettingsNovaDivider()
                         Stepper("Turns per Member: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
                             .frame(minHeight: 54)
                     }
@@ -1296,6 +1321,7 @@ struct BotRoomSettingsSheet: View {
                     Button("Save") {
                         Task { await saveRoom() }
                     }
+                    .accessibilityIdentifier("room.save")
                     .disabled(isSaving || selectedMemberBots.isEmpty ||
                               name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -1316,68 +1342,41 @@ struct BotRoomSettingsSheet: View {
         }
     }
 
-    private func roomSection<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) -> some View {
-        PsycheSettingsNovaSection(title) {
-            VStack(spacing: 0) { content() }
-                .padding(.horizontal, 18)
-                .psycheSettingsCapsulePill()
-        }
-    }
-
     private var memberStrip: some View {
-        VStack(spacing: 10) {
-            if #available(iOS 17.0, *) {
-                memberAvatars.defaultScrollAnchor(.center)
-            } else {
-                memberAvatars
-            }
-            if #available(iOS 16.4, *) {
-                memberPicker.menuActionDismissBehavior(.disabled)
-            } else {
-                memberPicker
+        ViewThatFits(in: .horizontal) {
+            memberChoices.fixedSize(horizontal: true, vertical: false)
+            ScrollView(.horizontal, showsIndicators: false) {
+                memberChoices
             }
         }
+        .frame(maxWidth: .infinity)
+        .disabled(isSaving)
     }
 
-    private var memberAvatars: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: -14) {
-                ForEach(Array(selectedMemberBots.enumerated()), id: \.element.id) { index, bot in
-                    BloubAvatar(name: bot.name, size: 64, botID: bot.id, ringColor: PsycheColors.bgCanvas, ringWidth: selectedMemberBots.count > 1 ? 3 : 0)
-                        .zIndex(Double(index))
-                }
-            }
-        }
-    }
-
-    private var memberPicker: some View {
-        HStack(spacing: 6) {
-            Text("Members").accessibilityHidden(true)
-            Menu {
-                ForEach(eligibleBots) { bot in
-                    Button { toggleMembership(botId: bot.id) } label: {
-                        if selectedBotIds.contains(bot.id) {
-                            PsycheLabel(bot.name, icon: .check)
-                        } else {
-                            Text(verbatim: bot.name)
-                        }
+    private var memberChoices: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(eligibleBots) { bot in
+                let selected = selectedBotIds.contains(bot.id)
+                Button { toggleMembership(botId: bot.id) } label: {
+                    VStack(spacing: 8) {
+                        BloubAvatar(name: bot.name, size: 56, botID: bot.id, live: false)
+                        Text(verbatim: bot.name)
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .foregroundStyle(PsycheColors.textPrimary)
+                        PsycheIconView(selected ? .checkCircleFilled : .circle, size: 22)
+                            .foregroundStyle(selected ? PsycheColors.textAccent : PsycheColors.textTertiary)
                     }
+                    .frame(width: 80)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(selectedMemberBots.count, format: .number)
-                    PsycheIconView(.chevronUpDown, size: PsycheIconMetrics.compact)
-                }
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: bot.name))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("room.membership." + bot.id)
             }
-            .accessibilityLabel(Text("Members"))
-            .accessibilityValue(Text(selectedMemberBots.count, format: .number))
         }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(PsycheColors.textPrimary)
-        .padding(.horizontal, 16)
-        .psycheSettingsCapsulePill()
     }
 
     private func toggleMembership(botId: String) {
@@ -1401,10 +1400,10 @@ struct BotRoomSettingsSheet: View {
         var updated = botRoomStore.room(id: room.id) ?? room
         updated.name = name
         updated.topic = topic
-        updated.memberBotIds = orderedSelectedIds
+        updated.memberBotIds = selectedMemberBots.map(\.id)
         updated.defaultResponder = resolvedDefaultResponder
         updated.turnsPerMember = turnsPerMember
-        updated.holds = updated.holds.filter { selectedBotIds.contains($0.key) }
+        updated.holds = updated.holds.filter { updated.memberBotIds.contains($0.key) }
 
         let result = await botRoomStore.updateRoom(updated)
         switch result {

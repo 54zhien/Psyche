@@ -37,6 +37,7 @@ struct EnvironmentVariablesView: View {
                 Text("When enabled, any environment variable value that appears in shell-execute output is replaced with a masked form (e.g. `sk-1********ajhks`) before reaching the model. Values shorter than 8 characters become all `*`. The user-visible output in chat is unchanged.")
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
 
             if store.entries.isEmpty {
                 Section {
@@ -55,6 +56,7 @@ struct EnvironmentVariablesView: View {
                     .padding(.vertical, 20)
                     .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
             } else {
                 ForEach(filteredEntries) { entry in
                     envVarRow(entry)
@@ -289,8 +291,8 @@ private struct EnvVarFormSheet: View {
 
                     if !key.isEmpty && !isValid {
                         Text("Must start with a letter and contain only letters, digits, and underscores.")
-                            .settingsNovaFooter()
                             .foregroundStyle(PsycheColors.statusErrorText)
+                            .settingsNovaFooter()
                     }
                 }
 

@@ -38,14 +38,15 @@ struct MCPJSONImportSheet: View {
                     Text(AppLocalized("Paste MCP JSON"))
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
 
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
-                            .font(PsycheTypography.bodySmall)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                            .psycheSettingsFlatRow()
+                            .settingsSectionFooter()
                     }
+                    .listSectionSeparator(.hidden)
                 }
 
                 if !parsed.isEmpty {
@@ -53,7 +54,7 @@ struct MCPJSONImportSheet: View {
                         Text(String(format: AppLocalized("Found %d server(s)"), parsed.count))
                             .font(PsycheTypography.labelLarge)
                             .foregroundStyle(PsycheColors.textPrimary)
-                            .psycheSettingsFlatRow()
+                            .settingsSectionFooter()
                         ForEach(parsed) { server in
                             HStack(spacing: PsycheSpacing.md) {
                                 PsycheSettingsIconBadge(
@@ -75,6 +76,7 @@ struct MCPJSONImportSheet: View {
                         Text(AppLocalized("Preview"))
                             .settingsSectionHeading()
                     }
+                    .listSectionSeparator(.hidden)
                 }
             }
             .psycheSettingsFlatListCanvas()

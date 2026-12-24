@@ -48,7 +48,8 @@ extension CollectionViewMessageListV3.Coordinator {
         func setSearchHidesComposer(_ hidden: Bool) {
             guard hidden != searchHidesComposer else { return }
             searchHidesComposer = hidden
-            applySubViewportCompensation(caller: "chatSearch", forceRelax: true)
+            updateBottomInset()
+            if scrollMode == .autoScrolling { scrollToBottomNow() }
             syncScrollFlags()
             AppLogger(category: "ChatSearch").info("[ChatSearch] composer inset \(hidden ? "released" : "restored") base=\(Int(baseBottomInset))")
         }
@@ -116,7 +117,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 scrollMode = .userBrowsing
             }
             clampAfterSessionLoad = false
-            lastJumpedUserId = nil
+            cancelBottomJump()
 
             if !isSearchMatchComfortablyVisible(match, at: ip) {
                 cv.scrollToItem(at: ip, at: .centeredVertically, animated: false)

@@ -109,7 +109,10 @@ enum PureBotModeChecks {
         expect(layout.contains("BotRoomChatView"), "ContentView+Layout uses BotRoomChatView")
         expect(!layout.contains("BotRoomPlaceholderView"), "ContentView+Layout has no BotRoomPlaceholderView")
         let botRoomChat = readRepoFile("src/ios/Views/ContentView/BotRoomChatView.swift")
-        expect(botRoomChat.contains("PsycheTopScrollEdgeHostModifier"), "BotRoomChatView uses PsycheTopScrollEdgeHostModifier")
+        expect(botRoomChat.contains("roomHeader.background { ChatHeaderFade() }"),
+               "Room controls and top fade move with the conversation page")
+        expect(botRoomChat.contains("ViewWillDisappearHook(") && botRoomChat.contains(".toolbar(.hidden, for: .navigationBar)"),
+               "The in-page room header keeps interactive back navigation")
         expect(!botRoomChat.contains(".scrollEdgeEffectStyle(.hard"), "BotRoomChatView has no .scrollEdgeEffectStyle(.hard")
 
         expect(!navBarModifiers.contains(".scrollEdgeEffectStyle(.hard"), "NavBarModifiers has no .scrollEdgeEffectStyle(.hard")

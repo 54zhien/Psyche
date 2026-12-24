@@ -275,7 +275,9 @@ check("the 8000-char watchdog is unchanged", src.contains("attrStr.length <= 800
 check("the sizeThatFits path is still there", src.contains("measureTextView.sizeThatFits"))
 check("the bare-NSLayoutManager fallback is still there", src.contains("lm.ensureLayout(for: container)"))
 // The precalc pass itself must still seed heights.
-check("the precalc seed is still called", src.contains("layout.setPrecalcHeight(height + 4, at: i)"))
+check("the precalc seed includes the bubble padding and avatar minimum",
+      src.contains("let rowHeight = BotBubbleMetrics.rowHeight(markdownHeight: height)")
+      && src.contains("layout.setPrecalcHeight(rowHeight, at: i)"))
 
 // The cache must be content-keyed now, and NOT identity-keyed.
 check("the cache is the content-keyed LRU", src.contains("HeightLRU(capacity: 300)"))

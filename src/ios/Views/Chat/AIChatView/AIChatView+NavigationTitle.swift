@@ -278,3 +278,21 @@ private struct ChatTitlePortrait: View {
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
     }
 }
+
+struct ChatHeaderFade: View {
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: PsycheColors.bgCanvas, location: 0),
+                .init(color: PsycheColors.bgCanvas.opacity(0.94), location: 0.40),
+                .init(color: PsycheColors.bgCanvas.opacity(0.72), location: 0.69),
+                .init(color: PsycheColors.bgCanvas.opacity(0), location: 1)
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+        .padding(.bottom, -14)
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

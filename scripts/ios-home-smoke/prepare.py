@@ -12,18 +12,23 @@ tests = out / "Tests"
 tests.mkdir(exist_ok=True)
 shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
 for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
+             "ContentView/HomeRoster", "ContentView/HomeBotRows", "ContentView/HomeStarStrip",
+             "DesignSystem/PsycheTokens", "DesignSystem/PsycheTypography",
              "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
              "ContentView/Sheets/BotThinkingControl", "DesignSystem/PsycheChatBubble",
              "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics",
              "DesignSystem/PsycheIcons", "DesignSystem/PsycheKeylineIcons"]:
     shutil.copy(views / (part + ".swift"), app)
 
-for name in ["BotModels", "BloubAvatar", "BloubFlatCore", "BloubMotionView", "BloubPortrait", "BloubStyle"]:
+for name in ["BotModels", "BotRoomModels", "BotRoomEngine", "BotPeerRoster", "BloubAvatar", "BloubFlatCore", "BloubMotionView", "BloubPortrait", "BloubStyle"]:
     shutil.copy(ios / "Agent/Bots" / (name + ".swift"), app)
 types = (ios / "Providers/LLMTypes.swift").read_text()
 levels = types[types.index("enum ThinkingLevel:"):types.index("extension LLMModel {", types.index("enum ThinkingLevel:"))]
 chat = Path(__file__).with_name("ChatControls.swift.in").read_text()
-(app / "ChatControls.swift").write_text(chat + "\n" + levels)
+list_root = ios / "Agent/MessageList/CollectionViewMessageListV3"
+shutil.copy(list_root / "Support/QueuedCandidateSpacing.swift", app)
+footer = (list_root / "Cells/BridgedAssistantFooterV3.swift").read_text()
+(app / "ChatControls.swift").write_text(chat + "\n" + levels + "\n" + footer[footer.index("private struct ReplyActionBar"):])
 shutil.copytree(ios / "Assets.xcassets", app / "Assets.xcassets", dirs_exist_ok=True)
 
 home = (views / "ContentView/HomeBotListView.swift").read_text()
@@ -41,8 +46,43 @@ source = source.replace("// OVERLAYS", section(".overlay(alignment: .top)", ".ta
 source = source.replace("// SETTINGS", section("private var homeProfileButton", "private func presentNewBot").rstrip().removesuffix("@ViewBuilder"))
 source = source.replace("// PRESENT", section("func presentSettings()", "private func botTimestamp"))
 layout = (views / "ContentView/ContentView+Layout.swift").read_text()
-source += layout[layout.index("enum HomeNavRoute"):layout.index("enum HomeFilterKind")]
+source += layout[layout.index("enum HomeNavRoute"):layout.index("private let shareLog")]
+
+# Keep the production dock, list, history view and status/filter algorithms.
+# Substitute only the live data feeds and persistence in this test host.
+source += section("private struct HomeBotListScrollBody", "    @ObservedObject private var activityTracker")
+source += section("    @Environment(\\.accessibilityReduceMotion) private var reduceMotion", "    @State private var routineRevision")
+source += """
+    private var statusSnapshot: HomeStatusSnapshot {
+        HomeStatusSnapshot(activeSessionIds: ["active"], bots: botStore.bots)
+    }
+"""
+source += section("    var body: some View {\n        let searchQuery", "        .onReceive(NotificationCenter")
+source += "\n    }\n"
+source += section("    private var noBotsEmptyCard", "    // MARK: - Persistence Banner")
+source += "    func persistenceWarningBanner(_ text: String) -> some View { Text(verbatim: text) }\n}\n"
+status = (views / "ContentView/HomeStatusResolver.swift").read_text()
+source += status[:status.index("    @MainActor")] + status[status.index("    // MARK: - Classification"):]
+search = (ios / "Agent/Chat/ChatStore+Search.swift").read_text()
+source += search[search.index("enum SearchKeywords"):search.index("// END searchKeywords")]
+source = source.replace("// HISTORY HIT", search[search.index("struct HomeHit:"):search.index("    /// The home screen displays")])
+formatting = (views / "ContentView/HomeMessageFormatting.swift").read_text()
+source += formatting[formatting.index("enum HomeMessageFormatting"):formatting.index("    static func relativeDateImpl")] + "}\n"
+
+# Exercise the actual group settings sheet, including its shared card layout.
+room = (views / "ContentView/BotRoomChatView.swift").read_text()
+source += room[room.index("struct BotRoomSettingsSheet:"):]
+cards = (views / "DesignSystem/PsycheSettingsNovaComponents.swift").read_text()
+source += cards[:cards.index("private struct PsycheSettingsShowsLeadingIconsKey")]
+source += cards[cards.index("struct PsycheSettingsNovaSection"):cards.index("struct PsycheSettingsNovaDivider")]
+settings = (views / "Settings/SettingsSheet.swift").read_text()
+source += "\nextension View {\n"
+for name in ("settingsNovaHeading", "settingsNovaFooter"):
+    start = settings.index("    func " + name + "()")
+    source += settings[start:settings.index("\n    }", start)] + "\n    }\n"
+source += "}\n"
 source += home[home.index("private struct HomeBottomSearchDock"):]
+source += "\n" + surfaces[surfaces.index("struct PsychePressableButtonStyle"):surfaces.index("struct PsycheListIconBadge")]
 source += "\n" + surfaces[surfaces.index("struct PsycheLiquidGlassContainer"):]
 (app / "Fixture.swift").write_text(source)
 shutil.copy(Path(__file__).with_name("project.yml"), out)

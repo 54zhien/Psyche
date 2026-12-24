@@ -228,16 +228,12 @@ extension CollectionViewMessageListV3.Coordinator {
             if let liveTail, liveTail.id != lastMsg.id, let bridge = cellBridges[liveTail.id] {
                 updateBridge(bridge, message: liveTail, in: messages)
             }
-            if messages.count >= 2 {
-                let prev = messages[messages.count - 2]
-                if let prevBridge = cellBridges[prev.id], prevBridge.canResume {
-                    prevBridge.canResume = false
-                    prevBridge.onResume = nil
-                }
-            }
+            // A queued prompt can take over before isProcessing flips.
+            // Settle the prior reply's actions and drop its stale retry target.
             for msg in messages.dropLast() where msg.id != liveTail?.id {
-                if msg.role == .assistant, let b = cellBridges[msg.id], b.isActiveMessage {
-                    b.isActiveMessage = false
+                if msg.role == .assistant, let b = cellBridges[msg.id],
+                   b.isActiveMessage || b.canResume || b.onRetry != nil {
+                    updateBridge(b, message: msg, in: messages)
                 }
             }
             for msg in messages where msg.role == .user {

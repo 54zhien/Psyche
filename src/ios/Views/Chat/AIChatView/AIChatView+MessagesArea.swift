@@ -198,47 +198,26 @@ extension AIChatView {
         }
         .overlay(alignment: .bottom) {
             ZStack {
-                // Keep the animation host mounted while the buttons transition.
-                if !vm.isNearBottom && (!vm.messages.isEmpty || vm.activeBotProfile != nil) {
-                    VStack(spacing: 10) {
-                        // Up-button: walk back one user turn at a time. Visible when
-                        // off the bottom AND there's still an earlier turn to jump to
-                        // (isAtFirstTurn == false). Once the user has walked all the
-                        // way up to the first turn, it hides — nothing further up.
-                        if !vm.isAtFirstTurn {
-                            Button {
-                                dismissChatKeyboard()
-                                vm.forceScrollToTop.send()
-                            } label: {
-                                scrollFloatingButtonLabel(.arrowUpToLine)
-                            }
-                            .accessibilityLabel(Text("Jump to previous turn"))
-                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                        }
-                        // Scroll to bottom — ORIGINAL behavior: shown whenever not
-                        // near the bottom (within the 20pt nearBottom threshold), so
-                        // it appears as soon as you leave the bottom.
-                        Button {
-                            dismissChatKeyboard()
-                            vm.forceScrollToBottom.send()
-                        } label: {
-                            scrollFloatingButtonLabel(.arrowDown)
-                        }
-                        .accessibilityLabel(Text("Jump to latest message"))
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                if showsJumpToLatest {
+                    Button {
+                        dismissChatKeyboard()
+                        vm.forceScrollToBottom.send()
+                    } label: {
+                        PsycheIconView(.arrowDown, size: 22)
+                            .foregroundStyle(PsycheColors.textPrimary)
+                            .frame(width: 44, height: 44)
+                            .modifier(FloatingCircleButtonSurface())
                     }
-                    .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
-                    .padding(.horizontal, composerSideInset)
-                    .padding(.bottom, inputBarHeight + 12)
+                    .accessibilityLabel(Text("Jump to latest message"))
+                    .accessibilityIdentifier("chat.jumpToLatest")
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
-            .modifier(ScrollJumpMotion(nearBottom: vm.isNearBottom, atFirstTurn: vm.isAtFirstTurn))
+            .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
+            .padding(.horizontal, composerSideInset)
+            .padding(.bottom, jumpButtonInset)
+            .modifier(ScrollJumpMotion(visible: showsJumpToLatest))
         }
-        // [T-browser-download-ux-v2] Floating download button — same visual
-        // family as the scroll buttons, stacked ABOVE their slot (the scroll
-        // group can show up to two 44pt buttons + spacing, so offset by 108pt)
-        // so the two never overlap regardless of scroll state. Hidden while
-        // the session has no download records.
         .overlay(alignment: .bottom) {
             BrowserDownloadFloatingButton(sessionId: vm.sessionId ?? "") {
                 dismissChatKeyboard()
@@ -246,7 +225,7 @@ extension AIChatView {
             }
             .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
             .padding(.horizontal, composerSideInset)
-            .padding(.bottom, inputBarHeight + 12 + 108)
+            .padding(.bottom, jumpButtonInset + (showsJumpToLatest ? 52 : 0))
         }
     }
 
@@ -265,13 +244,17 @@ extension AIChatView {
         return 12
     }
 
-    /// Shared label style for the floating scroll buttons (up / down).
-    /// Surface lives in `FloatingCircleButtonSurface` (glass on iOS 26+).
-    private func scrollFloatingButtonLabel(_ icon: PsycheIcon) -> some View {
-        PsycheIconView(icon, size: 22)
-            .foregroundStyle(PsycheColors.textPrimary)
-            .frame(width: 44, height: 44)
-            .modifier(FloatingCircleButtonSurface())
+    private var showsJumpToLatest: Bool {
+        !isChatSearchActive && !vm.isLoadingSession && !vm.isNearBottom
+    }
+
+    /// The measured input bar includes the centered pull handle's reserved
+    /// space. A trailing-edge button can sit beside it, 8 pt above the capsule.
+    private var jumpButtonInset: CGFloat {
+        let measured = latestInputBarFrameH > 0 ? latestInputBarFrameH : inputBarHeight
+        let handle = ComposerPullUpSheetMetrics.reservedTopHeight + PsycheSpacing.xs
+        let hasNotice = vm.modelRetryMessageID != nil && vm.modelRetryMessageID == vm.messages.last?.id
+        return max(0, measured - (hasNotice || isReadOnly ? 0 : handle)) + 8
     }
 
     private var composerSideInset: CGFloat {
@@ -287,14 +270,11 @@ extension AIChatView {
 }
 
 private struct ScrollJumpMotion: ViewModifier {
-    let nearBottom: Bool
-    let atFirstTurn: Bool
+    let visible: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let animation = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
-        content
-            .animation(animation, value: nearBottom)
-            .animation(animation, value: atFirstTurn)
+        content.animation(animation, value: visible)
     }
 }

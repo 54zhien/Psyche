@@ -242,29 +242,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in
                     guard let self else { return }
-                    let cv = self.viewController?.collectionView
-                    let layout = self.viewController?.messageListLayout
-                    let cachedCount = layout?.debugCachedHeightCount ?? 0
-                    let precalcCount = layout?.debugPrecalcHeightCount ?? 0
-                    AppLogger(category: "ScrollDiag").info("[ScrollDiag][forceScrollToBottom] window=\(cv?.window != nil) contentSize=\(String(format: "%.0f", cv?.contentSize.height ?? 0)) bounds=\(String(format: "%.0f", cv?.bounds.height ?? 0)) adjInsetBot=\(String(format: "%.0f", cv?.adjustedContentInset.bottom ?? 0)) heightCache=\(cachedCount) precalc=\(precalcCount) visibleCells=\(cv?.visibleCells.count ?? 0)")
-                    self.vm?.setStreamingUIUpdatesSuspended(false)
-                    self.scrollMode = .autoScrolling
-                    // [T-send-composer-shrink-absorb] Sent on every send: the
-                    // composer is about to shrink and rows are about to arrive.
+                    // A send can collapse a multi-line composer as the new rows arrive.
                     self.composerShrinkAbsorbDeadline = CFAbsoluteTimeGetCurrent() + 2.0
-                    // Jumping to the bottom resets the up-button's turn-walk.
-                    self.lastJumpedUserId = nil
-                    self.scrollToBottomNow(animated: true)
-                }
-                .store(in: &subscriptions)
-
-            // 2c. Up-button: walk back one user turn at a time. Browse action —
-            // do NOT re-enable auto-scroll (leave scrollMode as-is so streaming
-            // doesn't yank the user back down after they jump up).
-            vm.forceScrollToTop
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] in
-                    self?.scrollToPreviousUserTurn(animated: true)
+                    self.jumpToLatest()
                 }
                 .store(in: &subscriptions)
 
@@ -275,8 +255,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] isLoading in
                     guard let self, !isLoading else { return }
-                    // Switching into a session resets the up-button turn-walk.
-                    self.lastJumpedUserId = nil
                     let isFirstLoad = self.previousSnapshotIds.isEmpty
                     // Only clear caches when items will actually change — prevents
                     // a duplicate dispatch from clearing caches that won't be rebuilt.
@@ -310,7 +288,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         self.scrollMode = .autoScrolling
                         self.clampAfterSessionLoad = true
                         self.clampDeadline = Date().addingTimeInterval(8.0)
-                        self.scrollToLastItem()
+                        self.scrollToBottomNow()
                     }
                     // Sync reload: keep current scroll position, just update data
                 }

@@ -95,6 +95,7 @@ struct ThinkingRulesSection: View {
             Text("Thinking Rules")
                 .psycheSectionHeaderText()
         }
+        .listSectionSeparator(.hidden)
     }
 
     private var ruleListSection: some View {
@@ -153,12 +154,12 @@ struct ThinkingRulesSection: View {
         } header: {
             HStack {
                 Text("Thinking Rules")
-                    .psycheSectionHeaderText()
                 Spacer()
                 if !userRules.isEmpty {
                     EditButton().font(PsycheTypography.bodySmall)
                 }
             }
+            .settingsSectionHeading()
         } footer: {
             VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
                 Text("Rules are evaluated top to bottom. The first rule matching the model decides which thinking parameters are sent.")
@@ -174,6 +175,7 @@ struct ThinkingRulesSection: View {
             }
             .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
         .task(id: instanceId) {
             guard !didLoad else { return }
             didLoad = true

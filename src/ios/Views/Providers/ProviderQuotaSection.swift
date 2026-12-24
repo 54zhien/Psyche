@@ -41,6 +41,7 @@ struct ProviderQuotaSection: View {
                 footer(display)
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
             // [T-quota-attention-refresh] Refreshes on open when due, and keeps
             // the watched interval while the page is open.
             .quotaWatch(instanceId: instance.id, reason: "detailAppeared")
@@ -53,7 +54,6 @@ struct ProviderQuotaSection: View {
     private func header(_ display: QuotaInstanceDisplay) -> some View {
         HStack {
             Text("Quota")
-                .psycheSectionHeaderText()
             Spacer()
             if canRefresh(display) {
                 if quota.isRefreshing(instance.id) {
@@ -70,6 +70,7 @@ struct ProviderQuotaSection: View {
                 }
             }
         }
+        .settingsSectionHeading()
     }
 
     @ViewBuilder
@@ -118,9 +119,7 @@ struct ProviderQuotaSection: View {
             EmptyView()
         case .unsupported(let reason):
             Text(Self.message(for: reason))
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .settingsNovaListCardRow()
+                .settingsSectionFooter()
         case .loading:
             HStack(spacing: PsycheSpacing.sm) {
                 ProgressView().controlSize(.small)
@@ -128,21 +127,18 @@ struct ProviderQuotaSection: View {
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
             }
-            .settingsNovaListCardRow()
+            .settingsSectionFooter()
         case .empty:
             Text("The provider reported no balance or quota for this key.")
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .settingsNovaListCardRow()
+                .settingsSectionFooter()
         case .failed(let err):
             Label {
                 Text(Self.message(for: err))
             } icon: {
                 PsycheIconView(systemName: "exclamationmark.triangle")
             }
-            .font(PsycheTypography.bodySmall)
             .foregroundStyle(PsycheColors.statusWarningText)
-            .settingsNovaListCardRow()
+            .settingsSectionFooter()
         case .pools(let sid):
             let pools = quota.pools(of: sid)
             let sharedKeys = Set(quota.bindings(of: sid).filter { $0.target == .subject }.map(\.poolKey))
@@ -152,9 +148,7 @@ struct ProviderQuotaSection: View {
                 } icon: {
                     PsycheIconView(systemName: "person.2")
                 }
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .settingsNovaListCardRow()
+                .settingsSectionFooter()
             }
             ForEach(pools) { pool in
                 QuotaPoolRow(pool: pool, status: quota.poolStatus(pool))

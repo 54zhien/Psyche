@@ -119,6 +119,7 @@ struct SyncMigrationDetailView: View {
                         // rounded yellow background.
                         .listRowInsets(EdgeInsets())
                 }
+                .listSectionSeparator(.hidden)
             }
             if vm == nil {
                 Section {
@@ -130,6 +131,7 @@ struct SyncMigrationDetailView: View {
                     }
                     .psycheSettingsFlatRow()
                 }
+                .listSectionSeparator(.hidden)
             }
             let vm = vm ?? .empty
             // Top status — always visible while v2 is enabled.
@@ -230,6 +232,7 @@ struct SyncMigrationDetailView: View {
                 Text("Status")
                     .settingsSectionHeading()
             }
+            .listSectionSeparator(.hidden)
 
             if vm.v2Enabled {
                 Section {
@@ -291,6 +294,7 @@ struct SyncMigrationDetailView: View {
                     Text("Sync Activity")
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             // Opt-in section: V2 is enabled but the user has never
@@ -332,6 +336,7 @@ struct SyncMigrationDetailView: View {
                     Text("Local chats and files created before this build are not pushed to iCloud automatically. Tap above to backfill them — this only needs to run once per device. Already-pushed records are skipped, so it's safe to re-run.")
                         .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             // Recovery section: appears when migration is not running
@@ -353,9 +358,7 @@ struct SyncMigrationDetailView: View {
                         .psycheSettingsFlatRow()
                     } else if vm.isCanceledByUser {
                         Text("Migration canceled. Tap to resume backfilling local history.")
-                            .font(PsycheTypography.bodySmall)
-                            .foregroundStyle(PsycheColors.textSecondary)
-                            .psycheSettingsFlatRow()
+                            .settingsSectionFooter()
                     }
                     Button {
                         showRequestMigrationConfirm = true
@@ -370,6 +373,7 @@ struct SyncMigrationDetailView: View {
                     Text("Migration")
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             if let m = vm.migration {
@@ -461,6 +465,7 @@ struct SyncMigrationDetailView: View {
                     Text("Backfilling pre-v2 history into v2's shared zone. Already-uploaded records stay on iCloud if you cancel.\n\nIf migration is stuck and retrying doesn't help, Reset Migration Progress clears the local progress so it can start over. Your iCloud data is not deleted.")
                         .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
 
                 Section {
                     LabeledContent(AppLocalized("Reclaimed (v1 records deleted)")) {
@@ -518,9 +523,8 @@ struct SyncMigrationDetailView: View {
                         .psycheSettingsFlatRow()
                         if let status = forceDeleteV1Status {
                             Text(status)
-                                .font(PsycheTypography.bodySmall)
                                 .foregroundStyle(status.hasPrefix("⚠️") ? PsycheColors.statusErrorText : PsycheColors.textSecondary)
-                                .psycheSettingsFlatRow()
+                                .settingsSectionFooter()
                         }
                     }
                 } header: {
@@ -530,17 +534,19 @@ struct SyncMigrationDetailView: View {
                     Text("v1 records are deleted in batches of 100 as their v2 counterparts are confirmed saved, so iCloud usage doesn't double-up during migration.\n\n⚠️ Force-deleting the v1 zone permanently removes ALL legacy records from iCloud and CANNOT be undone. The cloud copy is gone for good. Only proceed if you've confirmed v2 push is at 100% AND every other device of yours has also finished migrating — peers that haven't yet may lose access to legacy data they hadn't received locally.")
                         .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
 
                 if let err = m.lastError {
                     Section {
                         Text(err)
                             .font(PsycheTypography.code)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                            .psycheSettingsFlatRow()
+                            .settingsSectionFooter()
                     } header: {
                         Text("Last error")
                             .settingsSectionHeading()
                     }
+                    .listSectionSeparator(.hidden)
                 }
             }
 
@@ -739,14 +745,12 @@ struct SyncMigrationDetailView: View {
                 .psycheSettingsFlatRow()
             } else if let err = zonesLoadError {
                 Text(err)
-                    .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.statusErrorText)
-                    .psycheSettingsFlatRow()
+                    .settingsSectionFooter()
             } else if zonesList.isEmpty {
                 Text("No zones found.")
                     .font(PsycheTypography.bodyMedium)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheSettingsFlatRow()
+                    .settingsSectionFooter()
             } else {
                 ForEach(zonesList) { row in
                     zoneRowView(row)
@@ -796,6 +800,7 @@ struct SyncMigrationDetailView: View {
             Text("Every zone Psyche has created in your iCloud private database. **V2** holds the current sync engine's data; **V1** holds legacy per-device backups from older builds. Deleting a zone is permanent and removes everything inside (records + assets). Use this to reclaim space after migration completes.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     @ViewBuilder
@@ -1305,6 +1310,7 @@ private struct PauseSyncSheet: View {
                     Text("Pending changes are preserved locally and pushed once the pause ends.")
                         .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
             }
             .psycheSettingsFlatListCanvas()
             .navigationTitle("Pause iCloud Sync")

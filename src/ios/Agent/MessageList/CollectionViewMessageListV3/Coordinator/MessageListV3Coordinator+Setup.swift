@@ -33,7 +33,7 @@ extension CollectionViewMessageListV3.Coordinator {
             self.vm = vm
             vc.loadViewIfNeeded()
             guard let collectionView = vc.collectionView else { return }
-            if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
+            if #available(iOS 26.0, *), !replyOnly, !MacOS27GlassWorkaround.isActive {
                 collectionView.topEdgeEffect.style = .soft
                 collectionView.bottomEdgeEffect.style = .soft
                 collectionView.bottomEdgeEffect.isHidden = vc.composerBlurHeight != nil
@@ -132,92 +132,11 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 #endif
 
-                // Session load stability: keep pinning to bottom until layout settles.
-                // Use time-based deadline only — fire-count was too fragile on iPad
-                // where width changes (sidebar) and async image loads produce many
-                // contentSize KVO fires before the layout truly stabilizes.
-                if self.clampAfterSessionLoad {
-                    let maxOff = max(0, newH - cv.bounds.height + cv.adjustedContentInset.bottom)
-                    if maxOff > 0 { cv.contentOffset.y = maxOff }
-                    if Date() >= self.clampDeadline {
-                        self.clampAfterSessionLoad = false
-                    }
-                    self.vm?.contentSizeDeltaSignal.send(delta)
-                    return
-                }
-
-                if delta > 0 && self.scrollMode == .autoScrolling {
-                    // [T-send-composer-shrink-absorb] Rows appended right after
-                    // a send go into the space the composer is giving up.
-                    self.absorbPendingComposerShrink(caller: "contentSizeKVO")
-                    // Pin to bottom — but if an animated scroll is in flight, directly
-                    // mutating contentOffset corrupts UIKit's animation interpolation.
-                    // Defer to a coalesced scroll that fires after the animation ends.
-                    if self.isAnimatingScrollToBottom {
-                        self.scheduleCoalescedScroll()
-                    } else {
-                        let maxOff = newH - cv.bounds.height + cv.adjustedContentInset.bottom
-                        if maxOff > 0 {
-                            // [DIAG-3] If tracking/decel, auto-scroll mode is fighting user gesture
-                            if cv.isTracking || cv.isDecelerating {
-                                AppLogger(category: "StreamDiag").info("[KVO] ⚠️ PIN-WHILE-SCROLLING contentSize grew +\(String(format: "%.0f", delta)) offset \(String(format: "%.0f", cv.contentOffset.y))→\(String(format: "%.0f", maxOff)) tracking=\(cv.isTracking) decel=\(cv.isDecelerating) — MODE SHOULD BE userBrowsing")
-                            }
-                            cv.contentOffset.y = max(cv.contentOffset.y, maxOff)
-                        }
-                    }
-                } else if delta > 0 && self.scrollMode == .userBrowsing {
-                    // [DIAG-3b] Content grew while user is browsing — no pin.
-                    // If a cell ABOVE viewport grew, all cells below shift down.
-                    AppLogger(category: "StreamDiag").info("[KVO] contentSize grew +\(String(format: "%.0f", delta)) IN BROWSE MODE — no pin. offset=\(String(format: "%.0f", cv.contentOffset.y)) tracking=\(cv.isTracking) decel=\(cv.isDecelerating)")
-                } else if delta < 0 && self.scrollMode == .autoScrolling {
-                    // Content shrank while auto-scrolling — clamp to prevent overscroll.
-                    // Skip during deceleration: settleAfterInteraction will handle it.
-                    let maxOff = max(0, newH - cv.bounds.height + cv.adjustedContentInset.bottom)
-                    if cv.contentOffset.y > maxOff && !cv.isDecelerating {
-                        cv.contentOffset.y = maxOff
-                    }
-                } else if delta < 0 && self.scrollMode != .autoScrolling {
-                    // Content shrank while user is browsing — clamp to prevent overscroll.
-                    let maxOff = max(0, newH - cv.bounds.height + cv.adjustedContentInset.bottom)
-                    if cv.contentOffset.y > maxOff && !cv.isTracking && !cv.isDecelerating {
-                        cv.contentOffset.y = maxOff
-                    }
-                }
-                // After settle, deferred heights are flushed and UIKit re-layouts
-                // with real heights. If contentSize shrinks, the current offset may
-                // exceed the new max — UIKit will hard-clamp it, causing a visible jump.
-                // Pre-emptively clamp with performWithoutAnimation to avoid the jitter.
-                if self.settleJustFinished && delta < -1 && !cv.isTracking && !cv.isDecelerating {
-                    let maxOff = max(0, newH - cv.bounds.height + cv.adjustedContentInset.bottom)
-                    if cv.contentOffset.y > maxOff {
-                        AppLogger(category: "Settle").debug("[Settle] POST-SETTLE SHRINK clamp offset \(String(format: "%.1f→%.1f", cv.contentOffset.y, maxOff)) contentSize \(String(format: "%.1f→%.1f", oldH, newH))")
-                        UIView.performWithoutAnimation {
-                            cv.contentOffset.y = maxOff
-                        }
-                    }
-                }
-                // Forward contentSize changes to downstream observers.
                 self.vm?.contentSizeDeltaSignal.send(delta)
-
-                // Re-evaluate sub-viewport overflow compensation. When content
-                // overflows the visible area but UIKit thinks no scroll is
-                // needed, this inflates inset.top so we can pin past UIKit's
-                // default clamp.
-                self.applySubViewportCompensation(caller: "contentSizeKVO")
-
-                // Sync vm.isNearBottom on every contentSize change. UIKit only
-                // dispatches scrollViewDidScroll when contentOffset moves; in
-                // sub-viewport streaming (offset clamped at -insetTop while
-                // contentSize grows past the visible area), the published value
-                // would otherwise stay stuck at its prior reading and the
-                // scroll-to-bottom button never appears.
-                if let vm = self.vm {
-                    let nb = self.isNearBottom()
-                    if vm.isNearBottom != nb {
-                        vm.isNearBottom = nb
-                    }
+                if self.clampAfterSessionLoad && Date() >= self.clampDeadline {
+                    self.clampAfterSessionLoad = false
                 }
-                self.syncScrollFlags()
+                self.reconcileContentChange(in: cv, shrinking: delta < 0)
             }
 
             bindViewModel(vm)
@@ -258,7 +177,8 @@ private final class MessageListSheetOverlayHost: UIHostingController<SheetOverla
 
     @available(iOS 26.0, *)
     private func bindScrollEdges(to collectionView: UICollectionView) {
-        guard let owner = navigationController?.topViewController,
+        guard (parent as? MessageListViewController)?.usesConversationHeader != true,
+              let owner = navigationController?.topViewController,
               let ownerView = owner.viewIfLoaded,
               collectionView.isDescendant(of: ownerView) else { return }
         let needsTop = owner.contentScrollView(for: .top) !== collectionView

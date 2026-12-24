@@ -84,12 +84,9 @@ struct BackupRestoreView: View {
             }
 
             if let errorText {
-                PsycheSettingsNovaSection {
-                    Text(errorText)
-                        .font(PsycheTypography.sectionHeader)
-                        .foregroundStyle(PsycheColors.statusErrorText)
-                        .settingsNovaControlRow()
-                }
+                Text(errorText)
+                    .foregroundStyle(PsycheColors.statusErrorText)
+                    .settingsNovaFooter()
             }
         }
         .scrollDismissesKeyboard(.immediately)
@@ -923,6 +920,7 @@ struct FolderPackageListView: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             }
+            .listSectionSeparator(.hidden)
 
             ForEach(packages) { pkg in
                 Button {
@@ -957,9 +955,8 @@ struct FolderPackageListView: View {
 
             if let errorText {
                 Text(errorText)
-                    .font(PsycheTypography.sectionHeader)
                     .foregroundStyle(PsycheColors.statusErrorText)
-                    .settingsNovaListCardRow()
+                    .settingsSectionFooter()
             }
             } footer: {
                 if !packages.isEmpty {

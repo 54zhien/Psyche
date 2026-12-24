@@ -520,9 +520,11 @@ struct UnifiedModelPicker: View {
                         .padding(.vertical, PsycheSpacing.xxs)
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: 0, leading: usesSettingsChrome ? PsycheSpacing.lg : 0,
+                                              bottom: 0, trailing: usesSettingsChrome ? PsycheSpacing.lg : 0))
                     .listRowSeparator(.hidden)
                 }
+                .listSectionSeparator(.hidden)
             }
 
             if let note = config.headerNote {
@@ -536,8 +538,9 @@ struct UnifiedModelPicker: View {
                             .font(PsycheTypography.bodySmall)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .modelPickerRow(settings: usesSettingsChrome)
+                    .modelPickerNote(settings: usesSettingsChrome)
                 }
+                .listSectionSeparator(.hidden)
             }
 
             // System now renders through the generic instanceSection loop below
@@ -559,8 +562,9 @@ struct UnifiedModelPicker: View {
                         .font(PsycheTypography.bodySmall.monospacedDigit())
                         .foregroundStyle(PsycheColors.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .center)
-                        .modelPickerRow(settings: usesSettingsChrome)
+                        .modelPickerNote(settings: usesSettingsChrome)
                 }
+                .listSectionSeparator(.hidden)
             }
 
             // [T-picker-cache-first] Cold path only: no cache yet, first build
@@ -578,8 +582,9 @@ struct UnifiedModelPicker: View {
                         Spacer()
                     }
                     .padding(.vertical, PsycheSpacing.sm)
-                    .modelPickerRow(settings: usesSettingsChrome)
+                    .modelPickerNote(settings: usesSettingsChrome)
                 }
+                .listSectionSeparator(.hidden)
             } else if visibleSections.isEmpty {
                 emptySection
             }
@@ -789,7 +794,6 @@ struct UnifiedModelPicker: View {
                 Text(item.instance.label)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .modelPickerSectionHeader(settings: usesSettingsChrome)
                 // [T-provider-quota P2] The account's balance / quota, the only
                 // place a shared pool is shown in the picker. Empty without data.
                 QuotaSectionHeaderBadge(instanceId: item.instance.id) {
@@ -833,7 +837,9 @@ struct UnifiedModelPicker: View {
                     .accessibilityLabel(collapsed ? AppLocalized("Show") : AppLocalized("Hide"))
                 }
             }
+            .modelPickerSectionHeader(settings: usesSettingsChrome)
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Entry Row
@@ -968,8 +974,9 @@ struct UnifiedModelPicker: View {
                     ? "Configure providers in Settings to see models here."
                     : "Try a different search term."
             )
-            .modelPickerRow(settings: usesSettingsChrome)
+            .modelPickerNote(settings: usesSettingsChrome)
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Helpers

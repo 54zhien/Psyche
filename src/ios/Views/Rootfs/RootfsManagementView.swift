@@ -12,8 +12,8 @@ struct RootfsManagementView: View {
     @State private var showFileBrowser = false
 
     var body: some View {
-        List {
-            Section {
+        PsycheSettingsScrollPage {
+            PsycheSettingsCardGroup(title: Text("Status")) {
                 HStack {
                     // The label used to be a hardcoded Text("Installed"), which
                     // read as a claim rather than a field name: with no rootfs
@@ -30,7 +30,7 @@ struct RootfsManagementView: View {
                         dotColor: viewModel.isInstalled ? PsycheColors.connectionReady : nil
                     )
                 }
-                .settingsNovaListCardRow()
+                .settingsNovaCardRow()
 
                 if viewModel.isInstalled {
                     HStack {
@@ -40,7 +40,7 @@ struct RootfsManagementView: View {
                         Spacer()
                         if viewModel.rootfsSize > 0 {
                             Text(viewModel.formattedSize)
-                                .font(PsycheTypography.bodyMedium)
+                                .font(PsycheTypography.bodyLarge)
                                 .monospacedDigit()
                                 .foregroundStyle(PsycheColors.textSecondary)
                         } else {
@@ -48,7 +48,7 @@ struct RootfsManagementView: View {
                                 .controlSize(.small)
                         }
                     }
-                    .settingsNovaListCardRow()
+                    .settingsNovaCardRow()
 
                     HStack {
                         Text("Path")
@@ -56,20 +56,17 @@ struct RootfsManagementView: View {
                             .foregroundStyle(PsycheColors.textPrimary)
                         Spacer()
                         Text(viewModel.rootfsPath)
-                            .font(PsycheTypography.code)
+                            .font(PsycheTypography.bodyLarge)
                             .foregroundStyle(PsycheColors.textSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    .settingsNovaListCardRow()
+                    .settingsNovaCardRow()
                 }
-            } header: {
-                Text("Status")
-                    .settingsSectionHeading()
             }
 
             if viewModel.isInstalled {
-                Section {
+                PsycheSettingsCardGroup(title: Text("Browse")) {
                     Button(action: { showFileBrowser = true }) {
                         HStack(spacing: PsycheSpacing.md) {
                             SettingsLeadingIcon(systemImage: "folder.fill")
@@ -77,12 +74,9 @@ struct RootfsManagementView: View {
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
                         }
+                        .settingsNovaCardRow()
                     }
                     .buttonStyle(PsychePressableButtonStyle())
-                    .settingsNovaListCardRow()
-                } header: {
-                    Text("Browse")
-                        .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
                 }
 
                 MirrorsSectionView()
@@ -96,7 +90,7 @@ struct RootfsManagementView: View {
             // [T-container-network-dns GH#396]
             ContainerNetworkSection()
 
-            Section {
+            PsycheSettingsCardGroup(title: Text("Actions")) {
                 if !viewModel.isInstalled {
                     Button(action: { viewModel.install() }) {
                         HStack(spacing: PsycheSpacing.md) {
@@ -105,10 +99,10 @@ struct RootfsManagementView: View {
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
                         }
+                        .settingsNovaCardRow()
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing)
-                    .settingsNovaListCardRow()
                 } else {
                     Button(action: { viewModel.showResetConfirmation = true }) {
                         HStack(spacing: PsycheSpacing.md) {
@@ -117,10 +111,10 @@ struct RootfsManagementView: View {
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
                         }
+                        .settingsNovaCardRow()
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing)
-                    .settingsNovaListCardRow()
 
                     Button(action: { viewModel.showResetWithBackupConfirmation = true }) {
                         HStack(spacing: PsycheSpacing.md) {
@@ -129,10 +123,10 @@ struct RootfsManagementView: View {
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
                         }
+                        .settingsNovaCardRow()
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing)
-                    .settingsNovaListCardRow()
                 }
 
                 if viewModel.hasBackup {
@@ -143,38 +137,25 @@ struct RootfsManagementView: View {
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
                         }
+                        .settingsNovaCardRow()
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing || !viewModel.isInstalled)
-                    .settingsNovaListCardRow()
                 }
-            } header: {
-                Text("Actions")
-                    .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
-            }
-
-            if viewModel.isProcessing {
-                Section {
+                if viewModel.isProcessing {
                     HStack(spacing: PsycheSpacing.smPlus) {
                         ProgressView()
                         Text(viewModel.statusMessage)
-                            .font(PsycheTypography.bodyMedium)
-                            .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .settingsNovaListCardRow()
+                    .settingsNovaFooter()
                 }
-            }
-
-            if let message = viewModel.resultMessage {
-                Section {
+                if let message = viewModel.resultMessage {
                     Text(message)
-                        .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(viewModel.lastOperationSuccess ? PsycheColors.statusSuccessText : PsycheColors.statusErrorText)
-                        .settingsNovaListCardRow()
+                        .settingsNovaFooter()
                 }
             }
         }
-        .psycheSettingsFlatListCanvas()
         .navigationTitle("Rootfs Management")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -354,7 +335,7 @@ struct ContainerNetworkSection: View {
     private var draftChanged: Bool { parsed.servers != ContainerDnsSettings.parse(savedServers).servers }
 
     var body: some View {
-        Section {
+        PsycheSettingsCardGroup(title: Text("Container Network")) {
             SettingsMenuPicker("DNS Mode", value: mode == .auto ? Text("Auto") : Text("Custom"),
                                selection: Binding(get: { mode }, set: { setMode($0) })) {
                 Text("Auto").tag(ContainerDnsSettings.Mode.auto)
@@ -362,46 +343,46 @@ struct ContainerNetworkSection: View {
             }
             .font(PsycheTypography.bodyLarge)
             .foregroundStyle(PsycheColors.textPrimary)
-            .settingsNovaListCardRow()
+            .settingsNovaCardRow()
             if mode == .custom {
                 TextField("One IPv4 or IPv6 address per line", text: $draft, axis: .vertical)
                     .lineLimit(2...6)
-                    .font(PsycheTypography.code)
+                    .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.numbersAndPunctuation)
-                    .settingsNovaListCardRow()
+                    .settingsNovaCardRow()
                 if !parsed.invalid.isEmpty {
                     Text("Not a valid IPv4 or IPv6 address: \(parsed.invalid.joined(separator: ", "))")
-                        .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusErrorText)
-                        .settingsNovaListCardRow()
+                        .settingsNovaFooter()
                 } else if parsed.servers.isEmpty {
                     Text("Enter at least one DNS server. Until then the system DNS is used.")
-                        .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusWarningText)
-                        .settingsNovaListCardRow()
+                        .settingsNovaFooter()
                 }
-                Button("Save DNS Servers") { save() }
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textAccent)
-                    .buttonStyle(PsychePressableButtonStyle())
-                    .disabled(!parsed.invalid.isEmpty || parsed.servers.isEmpty || !draftChanged)
-                    .settingsNovaListCardRow()
+                Button(action: save) {
+                    Text("Save DNS Servers")
+                        .foregroundStyle(PsycheColors.textAccent)
+                        .settingsNovaCardRow()
+                }
+                .buttonStyle(PsychePressableButtonStyle())
+                .disabled(!parsed.invalid.isEmpty || parsed.servers.isEmpty || !draftChanged)
             }
             if !inUse.isEmpty {
-                LabeledContent("In Use", value: inUse.joined(separator: "\n"))
-                    .font(PsycheTypography.code)
-                    .settingsNovaListCardRow()
+                LabeledContent("In Use") {
+                    Text(verbatim: inUse.joined(separator: "\n"))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .textSelection(.enabled)
+                }
+                .font(PsycheTypography.bodyLarge)
+                .settingsNovaCardRow()
             }
-        } header: {
-            Text("Container Network")
-                .settingsSectionHeading()
-        } footer: {
             if mode == .custom {
                 Text("Linux uses the first three DNS servers.")
-                    .settingsSectionFooter()
+                    .settingsNovaFooter()
             }
         }
         .onAppear {

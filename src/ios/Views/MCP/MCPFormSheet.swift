@@ -114,6 +114,7 @@ struct MCPFormSheet: View {
                     .foregroundStyle(PsycheColors.textPrimary)
                     .psycheSettingsFlatRow()
                 }
+                .listSectionSeparator(.hidden)
 
                 if transport == .stdio {
                     stdioSection
@@ -131,6 +132,7 @@ struct MCPFormSheet: View {
                     Text(AppLocalized("Note (shown to the agent)"))
                         .settingsSectionHeading()
                 }
+                .listSectionSeparator(.hidden)
             }
             .psycheSettingsFlatListCanvas()
             .navigationTitle(Text(isEditing ? "Edit Server" : "Add Server"))
@@ -219,6 +221,7 @@ struct MCPFormSheet: View {
                 Text(AppLocalized("Server URL"))
                     .settingsSectionHeading()
             }
+            .listSectionSeparator(.hidden)
             Section {
                 keyValueEditor($headers, keyPlaceholder: AppLocalized("Header"),
                                valuePlaceholder: AppLocalized("Value"),
@@ -230,6 +233,7 @@ struct MCPFormSheet: View {
                 disabledReferenceWarning(in: [url] + headers.map(\.value))
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
             oauthSection
         }
     }
@@ -355,9 +359,8 @@ struct MCPFormSheet: View {
                 .psycheSettingsFlatRow()
                 if let oauthError {
                     Text(oauthError)
-                        .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusErrorText)
-                        .psycheSettingsFlatRow()
+                        .settingsSectionFooter()
                 }
             }
         } header: {
@@ -369,6 +372,7 @@ struct MCPFormSheet: View {
                     .settingsSectionFooter()
             }
         }
+        .listSectionSeparator(.hidden)
     }
 
     /// Save first (the guest transport keys everything off the persisted
@@ -539,6 +543,7 @@ struct MCPFormSheet: View {
                 Text(AppLocalized("Command"))
                     .settingsSectionHeading()
             }
+            .listSectionSeparator(.hidden)
             Section {
                 keyValueEditor($env, keyPlaceholder: AppLocalized("Name"),
                                valuePlaceholder: AppLocalized("Value"),
@@ -553,6 +558,7 @@ struct MCPFormSheet: View {
                 }
                 .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
             Section {
                 TextField(AppLocalized("Default 60"), text: $startupTimeoutText)
                     .font(PsycheTypography.bodyLarge)
@@ -567,6 +573,7 @@ struct MCPFormSheet: View {
                 Text("How long to wait for this server's first initialize. Raise it for slow-starting servers (e.g. uvx). Leave blank for the default (60s). Psyche setting, not part of the MCP protocol.")
                     .settingsSectionFooter()
             }
+            .listSectionSeparator(.hidden)
         }
     }
 

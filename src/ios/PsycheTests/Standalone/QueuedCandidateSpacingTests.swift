@@ -215,7 +215,58 @@ check("the usage row still hugs the text, and the bubble is one gap below it",
 let tailFooter = layout([u, done], Array(rowsDone.dropLast()), rule: .liveTail, processing: false)
 check("an empty footer at the very end adds nothing", near(tailFooter["#end"]!.top, 200))
 
-print("1e. What must not change")
+print("1e. The streaming footer becomes a reply action bar under the same row ID")
+var footer = ReplyFooterLayout(showsActions: false, prominent: false, showsUsage: false)
+check("a silent streaming footer has no action height", footer.estimate == 4 && footer.fixedHeight == nil)
+footer.showsActions = true
+check("a complete bar has its final height before the first measure",
+      footer.estimate == ReplyFooterLayout.barHeight && footer.fixedHeight == footer.estimate)
+for heights: [CGFloat] in [[42], [890], [313, 347, 102]] {
+    var rows = heights.enumerated().map { Row(name: "text\($0.offset)", height: $0.element, owner: "a1") }
+    rows.append(Row(name: "actions", height: footer.estimate, owner: "a1", footerOf: "a1"))
+    rows.append(Row(name: "next", height: 48, owner: "u2"))
+    let frames = layout([u, done, next], rows, rule: .liveTail, processing: false)
+    let glyphTop = frames["actions"]!.top + (footer.estimate - ReplyFooterLayout.iconSide) / 2
+    check("icons clear the final bubble of \(heights.count) block(s) and leave the next turn clear",
+          glyphTop - frames["text\(heights.count - 1)"]!.bottom >= 8
+          && near(gap(frames, "actions", "next"), spacing))
+}
+let iconLeft = ReplyFooterLayout.leadingInset(bubbleLeading: 66)
+    + (ReplyFooterLayout.buttonWidth - ReplyFooterLayout.iconSide) / 2
+check("the first glyph lines up with the incoming bubble", near(iconLeft, 66))
+footer.showsUsage = true
+check("expanded usage can self-size above the action height",
+      footer.fixedHeight == nil && footer.estimate > ReplyFooterLayout.barHeight)
+footer.showsUsage = false
+footer.prominent = true
+check("a resume banner retains its own space",
+      footer.fixedHeight == nil && footer.estimate >= 48 + ReplyFooterLayout.barHeight)
+
+print("1f. A regenerated reply keeps its identity across cell reuse")
+var gate = ReplyRetryGate()
+let reply = UUID()
+let first = gate.start(session: "a", message: reply)!
+check("a second tap on the same or a recycled footer is ignored",
+      gate.start(session: "a", message: reply) == nil)
+check("the animation completion fires for the original reply",
+      gate.finish(first, session: "a", tail: reply))
+let second = gate.start(session: "a", message: reply)!
+check("the first fallback cannot execute twice or consume the next retry",
+      !gate.finish(first, session: "a", tail: reply) && gate.finish(second, session: "a", tail: reply))
+let third = gate.start(session: "a", message: reply)!
+check("the fallback can finish before an interrupted animation without replaying it",
+      gate.finish(third, session: "a", tail: reply) && !gate.finish(third, session: "a", tail: reply))
+let switched = gate.start(session: "a", message: reply)!
+check("switching sessions cannot retarget the retry",
+      !gate.finish(switched, session: "b", tail: reply))
+let stale = gate.start(session: "a", message: reply)!
+check("a new message before completion invalidates the tap",
+      !gate.finish(stale, session: "a", tail: UUID()))
+let deleted = gate.start(session: "a", message: reply)!
+check("clearing the conversation during the animation is safe",
+      !gate.finish(deleted, session: "a", tail: nil))
+
+print("1g. What must not change")
 let emptyBlock = [
     Row(name: "a", height: 40, owner: "a1"),
     Row(name: "empty", height: 0, owner: "a1"),
@@ -266,6 +317,7 @@ let layoutSrc = source("Agent/MessageList/MessageListLayout.swift")
 let estimation = source(V3 + "Coordinator/MessageListV3Coordinator+HeightEstimation.swift")
 let snapshot = source(V3 + "Coordinator/MessageListV3Coordinator+Snapshot.swift")
 let bridges = source(V3 + "Coordinator/MessageListV3Coordinator+BridgeUpdates.swift")
+let cells = source(V3 + "Coordinator/MessageListV3Coordinator+CellConfiguration.swift")
 let models = source("Agent/Chat/ChatModels.swift")
 let enqueue = source("Agent/Chat/AIChatViewModel+Misc.swift")
 
@@ -303,6 +355,12 @@ check("the footer seed calls the live tail's typing row prominent (no hug, full 
       && footerHeight.contains("return hasError || showsResume || isActive")
       && snapshot.contains("footerProminent = isFooterProminent(footerMsgId, footerMessage: footerMsg,")
       && snapshot.contains("layout.setFooterHug(!footerProminent, at: i)"))
+check("the cell provider never replaces a rendered strip with the generic four-point fallback",
+      cells.contains("layout.setEstimatedHeight(footer.estimate, at: indexPath.item)")
+      || cells.contains("messageListLayout.setEstimatedHeight(footer.estimate, at: indexPath.item)"))
+check("the queued-turn transition retires stale retry buttons through the full bridge update",
+      bridges.contains("b.isActiveMessage || b.canResume || b.onRetry != nil")
+      && bridges.contains("updateBridge(b, message: msg, in: messages)"))
 check("Resume stays on the literal last message",
       footerHeight.contains("let isLastMsg = messages.last?.id == footerMsgId")
       && footerHeight.contains("let showsResume = isLastMsg && !hasError"))

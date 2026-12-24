@@ -76,10 +76,11 @@ check("updateBridge refreshes the hug next to the height invalidation",
 check("canResume is part of the footer shape",
       (between(bridges, "struct FooterHeightShape: Equatable {", "init(") ?? "").contains("let canResume: Bool"))
 let refresh = between(footerHeight, "func refreshFooterHug(", "func invalidateFooterHeightCaches(") ?? ""
-check("refresh: same rule, and invalidateLayout only when the policy changed",
+check("refresh: update height even if showing actions preserves the hug",
       ordered(refresh, ["indexPath(for: .assistantFooter(messageId))?.item",
                         "isFooterProminent(messageId, footerMessage: message, messages: messages, vm: vm)",
-                        "guard layout.setFooterHug(!prominent, at: idx) else { return }",
+                        "layout.setEstimatedHeight(footer.estimate, at: idx)",
+                        "layout.setFooterHug(!prominent, at: idx)",
                         "layout.invalidateLayout()"]))
 
 print("[3] Layout")

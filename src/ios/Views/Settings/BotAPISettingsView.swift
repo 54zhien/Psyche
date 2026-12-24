@@ -55,6 +55,7 @@ struct BotAPISettingsView: View {
                     }
                     .settingsNovaListCardRow()
                 }
+                .listSectionSeparator(.hidden)
             }
 
             serverSection
@@ -186,6 +187,7 @@ struct BotAPISettingsView: View {
             Text("Accepts local network requests only while Psyche is in the foreground.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Endpoints
@@ -256,6 +258,7 @@ struct BotAPISettingsView: View {
             Text(verbatim: endpointsFooter(endpoints))
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     private func endpointsFooter(_ endpoints: [BotWebhookEndpoint]) -> String {
@@ -330,6 +333,7 @@ struct BotAPISettingsView: View {
             Text("Send JSON like {\"message\":\"Hello\",\"wait\":30} to the Messages URL with `Content-Type: application/json` and `Authorization: Bearer <key>`. Poll with GET ?thread=<thread>. Use your Mac/PC on the same Wi-Fi network; the address shown is this device's current local IP.")
                 .settingsSectionFooter()
         }
+        .listSectionSeparator(.hidden)
     }
 
     private func urlRow(title: String, value: String, field: String) -> some View {
@@ -365,8 +369,7 @@ struct BotAPISettingsView: View {
             if attempts.isEmpty {
                 Text("No requests recorded yet.")
                     .font(.footnote)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .settingsNovaListCardRow()
+                    .settingsSectionFooter()
             } else {
                 ForEach(attempts, id: \.id) { attempt in
                     VStack(alignment: .leading, spacing: 4) {
@@ -391,6 +394,7 @@ struct BotAPISettingsView: View {
             Text("Recent Attempts")
                 .settingsSectionHeading()
         }
+        .listSectionSeparator(.hidden)
     }
 
     // MARK: - Actions
@@ -544,6 +548,7 @@ private struct BotAPIKeyRevealSheet: View {
                     Text("This key is shown only once and is stored as a hash on this device. Use it as `Authorization: Bearer <key>` on every request.")
                         .settingsSectionFooter()
                 }
+                .listSectionSeparator(.hidden)
             }
             .settingsGroupedCanvas()
             .listStyle(.plain)

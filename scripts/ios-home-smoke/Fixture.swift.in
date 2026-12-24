@@ -10,6 +10,8 @@ struct FixtureApp: App {
                 ChatControlsFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkGroupControls") {
                 GroupControlsFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkRoomSettings") {
+                RoomSettingsFixture()
             } else {
                 Fixture()
             }
@@ -18,32 +20,55 @@ struct FixtureApp: App {
 }
 
 // Stand-ins for app data and the destination only.
-enum HomeFilterKind: String, CaseIterable, Identifiable {
-    case working
-    var id: String { rawValue }
-    var title: LocalizedStringKey { "Working" }
-}
 enum MacOS27GlassWorkaround { static let isActive = false }
-enum PsycheSpacing {
-    static let px: CGFloat = 1
-    static let sm: CGFloat = 8
+
+final class FontSettings: ObservableObject {
+    static let shared = FontSettings()
+    func scaledApp(_ size: CGFloat) -> CGFloat { size }
+    func scaledMessage(_ size: CGFloat) -> CGFloat { size }
 }
-typealias PsychePressableButtonStyle = PlainButtonStyle
+final class SessionLockStore: ObservableObject {
+    static let shared = SessionLockStore()
+    let lockedSessionIds = Set<String>()
+    func isLocked(_ id: String) -> Bool { false }
+}
+final class SessionBadgeStore: ObservableObject {
+    static let shared = SessionBadgeStore()
+    func hasUnread(for id: String) -> Bool { false }
+}
+enum PerfTrace {
+    static func measure<T>(_ name: String, _ build: () -> T) -> T { build() }
+}
+struct ChatSession {
+    let id: String
+    let botId: String?
+    let isChild = false
+    let isArchivedBotSegment = false
+}
+struct ChatStore {
+    static let shared = ChatStore()
+    // HISTORY HIT
+    func homeHistory(query: String, excluding locked: Set<String>) async -> [HomeHit] {
+        let text = "Recheck Alpha tomorrow"
+        guard SearchKeywords.firstHit(in: text, terms: SearchKeywords.terms(query)) != nil else { return [] }
+        return [HomeHit(id: "message", destination: .bot(id: "b", session: "sample"), date: Date(), snippet: text)]
+    }
+}
+
 private struct Fixture: View {
     @State private var activeToolSheet: String?
     @State private var navigationPath = NavigationPath()
-    @State private var searchText = ""
+    @State private var homeControls = HomeListControls()
     @State private var searchFocused = false
     @State private var keyboardTop: CGFloat?
     @State private var homeDockClearance: CGFloat = 0
-    @State private var activeHomeFilter: HomeFilterKind?
     let concentricEdgeInset: CGFloat = 24
     let restingInset: CGFloat = 24
     let reduceMotion = false
     func presentNewBot() {}
     func presentNewRoom() {}
     func openInbox() {}
-    func dismissSearch() { searchFocused = false; searchText = "" }
+    func dismissSearch() { searchFocused = false; homeControls.searchText = "" }
     func dismissNovaKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
@@ -57,9 +82,16 @@ private struct Fixture: View {
     var home: some View {
         let topSafeArea: CGFloat = 59
         let topHeight: CGFloat = 115
-        return ScrollView {
-            Color.blue.frame(height: 2000)
-        }
+        return HomeBotListScrollBody(
+            didInitialLoad: true, controls: homeControls,
+            roomLastMessagePreviews: [:], sessions: [],
+            topInset: topHeight + 4, bottomInset: max(homeDockClearance, 80) + 20,
+            botPreviewText: { _ in nil }, botTimestamp: { $0.updatedAt },
+            onOpenBot: { _ in }, onEditBot: { _ in }, onNewBot: { _ in },
+            onTogglePin: { _ in }, onDeleteBot: { _ in }, onOpenRoom: { _ in },
+            onToggleRoomPin: { _ in }, onDeleteRoom: { _ in },
+            onRoomSettings: { _ in }, onOpenSession: { _ in }
+        )
         // OVERLAYS
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { note in
             keyboardTop = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY

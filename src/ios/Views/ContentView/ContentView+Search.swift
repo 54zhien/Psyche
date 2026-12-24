@@ -10,7 +10,7 @@ extension ContentView {
     // MARK: - Search Bar
 
     func dismissSearch() {
-        searchText = ""
+        homeControls.searchText = ""
         searchFocused = false
     }
 
@@ -23,7 +23,7 @@ extension ContentView {
     /// text counts as empty. No-op when the search bar isn't focused.
     func dismissSearchIfEmptyOnNavigate() {
         guard searchFocused else { return }
-        guard searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard homeControls.query.isEmpty else { return }
         dismissSearch()
     }
 
