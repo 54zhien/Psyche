@@ -166,7 +166,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 
 print("1-4. Engine, navigation, markdown text (app sources compiled as-is)")
 let files = ["engine", "mdtext", "nodes", "main"].map { tmp.appendingPathComponent($0 + ".swift").path }
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc"] + files + ["-o", bin.path])
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc"] + files + ["-o", bin.path])
 check("pure files compile standalone", cc == 0)
 if cc != 0 { print(ccOut); exit(1) }
 let (_, out) = run(bin.path, [])

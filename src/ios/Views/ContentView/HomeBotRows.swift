@@ -8,7 +8,7 @@ import SwiftUI
 
 // MARK: - Flat Row Shell
 
-/// Shared large-row layout for Bots and rooms: 80pt avatar, title + timestamp
+/// Shared large-row layout for Bots and rooms: 88pt avatar, title + timestamp
 /// on the first line, preview below. No card chrome, dividers, or badges.
 private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
     let title: String
@@ -90,6 +90,7 @@ private struct HomeHighlightedText: View {
 
 struct HomeBotListRow: View {
     let bot: BotProfile
+    let motion: Namespace.ID
     let status: HomeFilterKind
     let previewText: String?
     let timestamp: Date
@@ -120,7 +121,7 @@ struct HomeBotListRow: View {
                 HomeBotContextMenu(
                     bot: bot,
                     onEdit: onEdit,
-                    onTogglePin: onTogglePin,
+                    onTogglePin: canDelete ? onTogglePin : nil,
                     onDelete: canDelete ? onDelete : nil
                 )
             },
@@ -134,8 +135,9 @@ struct HomeBotListRow: View {
             size: HomeDockMetrics.botRowHeight, botID: bot.id,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: HomeDockMetrics.botRowHeight),
-            activity: status.portraitActivity
+            activity: status.portraitActivity, live: status == .working || status == .needsReply
         )
+            .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
             .overlay(alignment: .bottomTrailing) {
                 if status == .working || status == .scheduled {
@@ -151,6 +153,7 @@ struct HomeBotListRow: View {
 
 struct HomeRoomListRow: View {
     let room: BotRoom
+    let motion: Namespace.ID
     let memberBots: [BotProfile]
     let lastPreview: String?
     var highlightQuery: String? = nil
@@ -178,6 +181,7 @@ struct HomeRoomListRow: View {
                     members: memberBots,
                     size: HomeDockMetrics.botRowHeight
                 )
+                .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
             },
             menu: {
                 HomeRoomContextMenu(
@@ -215,7 +219,7 @@ struct HomeBotContextMenu: View {
             infoItem("Private", icon: .lockFilled)
         }
         if bot.isPinned {
-            infoItem("Pinned", icon: .pinFilled)
+            infoItem("Pinned", icon: .starFilled)
         }
 
         if hasMarkers {
@@ -230,8 +234,8 @@ struct HomeBotContextMenu: View {
         if let onTogglePin {
             Button(action: onTogglePin) {
                 PsycheLabel(
-                    LocalizedStringKey(bot.isPinned ? "Unpin" : "Pin"),
-                    icon: bot.isPinned ? .pinOff : .pin
+                    LocalizedStringKey(bot.isPinned ? "Unstar Bot" : "Star Bot"),
+                    icon: bot.isPinned ? .starFilled : .star
                 )
             }
         }

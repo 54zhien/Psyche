@@ -107,6 +107,10 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
     /// which is the permissive/pass-through direction.
     var effortDeclarationIsAuthoritative: Bool?
 
+    /// A live provider response takes precedence over catalog enrichment.
+    /// Optional for models saved before this metadata was collected.
+    var reasoningReportedByEndpoint: Bool?
+
     /// [T-openrouter-voice-catalog] Psyche#280. Which OpenRouter catalog
     /// endpoint this model came from: "tts" (`?output_modalities=speech`),
     /// "stt" (`?output_modalities=transcription`) or "none" (the default chat
@@ -1078,6 +1082,8 @@ struct SessionModelBinding: Codable, Hashable {
     let sessionId: String
     var primarySource: SessionModelSource
     var subModelSource: SessionModelSource?
+    /// nil means this binding predates tracking of explicit session choices.
+    var inheritsPrimary: Bool? = false
 }
 
 extension SessionModelBinding {
@@ -1086,6 +1092,7 @@ extension SessionModelBinding {
         sessionId = try c.decode(String.self, forKey: .sessionId)
         primarySource = try c.decode(SessionModelSource.self, forKey: .primarySource)
         subModelSource = try? c.decode(SessionModelSource.self, forKey: .subModelSource)
+        inheritsPrimary = try c.decodeIfPresent(Bool.self, forKey: .inheritsPrimary)
     }
 }
 
@@ -1160,6 +1167,7 @@ extension LLMModel {
         if supportsReasoning == false { return .off }
         let ruleTop = ThinkingLevelCatalog.declaredMaxLevel(for: id)
         if let declaredTop = selectableThinkingLevels.last {
+            if effortDeclarationIsAuthoritative == true { return declaredTop }
             return Swift.max(declaredTop, ruleTop ?? declaredTop)
         }
         return ruleTop ?? .xhigh
@@ -1186,18 +1194,20 @@ extension LLMModel {
         guard let declared = reasoningEffortValues, !declared.isEmpty else { return [] }
         // Map each declared wire tier to the UI level that emits it. "none" and
         // "minimal" are OFF-ish tiers handled by the toggle, not the ladder.
-        let mapping: [(wire: String, level: ThinkingLevel)] = [
-            ("low", .low), ("medium", .medium), ("high", .high),
-            ("xhigh", .xhigh), ("max", .max),
-        ]
-        let set = Set(declared.map { $0.lowercased() })
-        return mapping.filter { set.contains($0.wire) }.map(\.level)
+        let levels = Set(declared.compactMap(ThinkingLevel.parse))
+        return ThinkingLevel.allCases.filter {
+            $0.isEnabled && levels.contains($0) &&
+            ($0 != .ultra || effortDeclarationIsAuthoritative == true)
+        }
     }
 }
 
 /// Per-session inference settings (thinking toggle, etc.).
 struct SessionInferenceConfig: Codable, Hashable {
-    var thinkingLevel: ThinkingLevel = .off
+    var thinkingLevel: ThinkingLevel = .off {
+        didSet { inheritsThinkingLevel = false }
+    }
+    var inheritsThinkingLevel: Bool? = false
 
     /// Convenience — true when thinking is enabled at any level.
     var thinkingEnabled: Bool { thinkingLevel.isEnabled }
@@ -1212,17 +1222,24 @@ struct SessionInferenceConfig: Codable, Hashable {
         } else {
             thinkingLevel = .off
         }
+        inheritsThinkingLevel = try container.decodeIfPresent(Bool.self, forKey: .inheritsThinkingLevel)
     }
 
     init() { thinkingLevel = .off }
 
+    init(inheriting level: ThinkingLevel) {
+        thinkingLevel = level
+        inheritsThinkingLevel = true
+    }
+
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(thinkingLevel, forKey: .thinkingLevel)
+        try container.encodeIfPresent(inheritsThinkingLevel, forKey: .inheritsThinkingLevel)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case thinkingLevel, thinkingEnabled
+        case thinkingLevel, thinkingEnabled, inheritsThinkingLevel
     }
 }
 

@@ -54,14 +54,13 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         /// Whether a list item is part of the given assistant message's span
-        /// (block or footer — the header is the span's start, matched
-        /// separately). [T-stream-hover-earlier-streaming]
+        /// (blocks, tool groups and footer).
         static func item(_ item: MessageListItem, belongsTo messageId: UUID) -> Bool {
             switch item {
             case .assistantBlock(let mid, _): return mid == messageId
             case .toolGroup(let mid, _): return mid == messageId
             case .assistantFooter(let mid): return mid == messageId
-            case .wholeMessage, .assistantHeader: return false
+            case .wholeMessage: return false
             }
         }
 
@@ -119,7 +118,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// the visible part of the list (the area not covered by the navigation bar or
         /// the composer) and every row laid out within half a screen above and below
         /// it, projected to text — user messages, assistant text blocks, and the
-        /// one-line title of tool calls and agent callbacks. Headers, footers,
+        /// one-line title of tool calls and agent callbacks. Footers,
         /// thinking and info rows carry no conversational text and are left out.
         ///
         /// Reads layout attributes rather than visible cells, so rows in the extra
@@ -169,7 +168,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     case .thinking, .info: continue
                     default: kind = .tool; text = b.toolSummary ?? b.toolDescription
                     }
-                case .assistantHeader, .assistantFooter, .toolGroup:
+                case .assistantFooter, .toolGroup:
                     continue
                 }
                 items.append(ViewportSourceItem(kind: kind, messageId: item.messageId.uuidString,

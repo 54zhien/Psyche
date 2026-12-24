@@ -389,7 +389,7 @@ struct MessageImageGallery: View {
 
     @ViewBuilder
     private func chromeIcon(_ name: String, tint: Color? = nil) -> some View {
-        PsycheIconView(systemName: name, size: 17, fallbackWeight: .semibold)
+        PsycheIconView(systemName: name, size: 17)
             .foregroundStyle(tint ?? ChatColors.primaryText)
             .frame(width: 44, height: 44)
             .contentShape(Circle())

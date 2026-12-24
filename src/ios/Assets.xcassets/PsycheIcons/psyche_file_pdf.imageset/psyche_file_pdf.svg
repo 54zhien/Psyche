@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <defs>
-    <linearGradient id="fg_pdf" x1="5" y1="3" x2="19" y2="21" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#F87171"/><stop offset="100%" stop-color="#DC2626"/></linearGradient>
-  </defs>
-  <path d="M7.4 2.6H13.8C14.7 2.6 15.3 2.9 15.9 3.5L18.7 6.3C19.3 6.9 19.6 7.5 19.6 8.4V18.4A3.0 3.0 0 0 1 16.6 21.4H7.4A3.0 3.0 0 0 1 4.4 18.4V5.6A3.0 3.0 0 0 1 7.4 2.6Z" fill="#F8FAFC" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.05"/>
-  <path d="M14.2 2.7V6.0A2.0 2.0 0 0 0 16.2 8.0H19.5C19.3 7.2 19.0 6.7 18.5 6.2L15.9 3.6C15.4 3.1 14.9 2.8 14.2 2.7Z" fill="url(#fg_pdf)" fill-opacity="0.28"/>
-  <rect x="6.6" y="10.2" width="10.8" height="8.2" rx="2.3" fill="url(#fg_pdf)"/>
-  <path d="M9.0 16.4C10.5 14.5 11.7 12.0 11.9 11.4C12.1 12.6 13.1 14.9 15.0 15.4C13.8 14.9 10.2 14.9 9.0 16.4Z" stroke="#FFFFFF" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>

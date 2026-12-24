@@ -162,10 +162,10 @@ struct RoomVoiceComposerView: View {
                         height: 18
                     )
                 } else if showCancelIcon {
-                    PsycheIconView(systemName: "xmark", size: 15, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: "xmark", size: 15)
                         .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
                 } else {
-                    PsycheIconView(systemName: "mic.fill", size: 16, fallbackWeight: .medium)
+                    PsycheIconView(systemName: "mic.fill", size: 16)
                         .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
                 }
             }

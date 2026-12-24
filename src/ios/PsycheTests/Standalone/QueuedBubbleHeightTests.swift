@@ -51,7 +51,7 @@ let view = source("Views/Chat/ChatMessageViews.swift")
 check("sources readable", !est.isEmpty && !queue.isEmpty && !snap.isEmpty && !view.isEmpty)
 
 print("[1] Keys separate queued from sent")
-let w = between(est, "static func contentKey(for item: MessageListItem", "case .assistantHeader(let id):") ?? ""
+let w = between(est, "static func contentKey(for item: MessageListItem", "case .assistantFooter(let id):") ?? ""
 check("per-row key appends :q while queued",
       w.contains("let q = msg(id)?.isQueued == true ? \":q\" : \"\"")
       && w.contains("return \"w:\\(id.uuidString):\\(n):\\(a)\\(q)\""))
@@ -80,7 +80,8 @@ check("clears the cell cache, invalidates the layout height, reconfigures, re-la
 
 print("[4] The cause is still what it was (so the guard stays meaningful)")
 check("queued bubble still renders the withdraw button beside the text",
-      view.contains("if message.isQueued {") && view.contains("PsycheIconView(.closeCircleFilled, size: 22)"))
+      view.contains("if message.isQueued, let onWithdraw {")
+      && view.contains("PsycheIconView(.closeCircleFilled, size: UserMessageBubbleMetrics.withdrawSize)"))
 
 print(failures == 0 ? "ALL PASSED" : "❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

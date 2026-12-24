@@ -558,7 +558,7 @@ struct HelperBlockView: View {
                 // Queued is not a failure — it is waiting its turn, and an
                 // exclamation mark read as something having gone wrong. Pause
                 // matches the accent colour `statusColor` already gives it.
-                PsycheIconView(systemName: Self.finishedGlyph(status), size: 13, fallbackWeight: .bold)
+                PsycheIconView(systemName: Self.finishedGlyph(status), size: 13)
                     .foregroundStyle(HelperBlockInfo.statusColor(status))
             } else {
                 PsycheIconView(systemName: HelperAccent.glyph, size: 13).foregroundStyle(HelperAccent.color)
@@ -590,7 +590,7 @@ struct HelperBlockView: View {
             HStack(spacing: 6) {
                 if let tool {
                     HStack(spacing: 3) {
-                        PsycheIconView(systemName: HelperAccent.symbol(forTool: tool), size: 10, fallbackWeight: .semibold)
+                        PsycheIconView(systemName: HelperAccent.symbol(forTool: tool), size: 10)
                         Text(HelperAccent.displayName(forTool: tool)).font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(HelperAccent.color)
@@ -688,7 +688,7 @@ struct HelperThumbnailView: View {
         }()
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 3) {
-                PsycheIconView(systemName: HelperAccent.glyph, size: 7, fallbackWeight: .bold)
+                PsycheIconView(systemName: HelperAccent.glyph, size: 7)
                 Text(AppLocalized("Agent")).font(.system(size: 6, weight: .bold))
             }
             .foregroundStyle(HelperAccent.color)
@@ -701,7 +701,7 @@ struct HelperThumbnailView: View {
             case .running(let tool, let activity, let clock):
                 if let tool {
                     HStack(spacing: 2) {
-                        PsycheIconView(systemName: HelperAccent.symbol(forTool: tool), size: 6, fallbackWeight: .bold)
+                        PsycheIconView(systemName: HelperAccent.symbol(forTool: tool), size: 6)
                         Text(HelperAccent.displayName(forTool: tool)).font(.system(size: 6, weight: .semibold))
                     }
                     .foregroundStyle(HelperAccent.color)
@@ -810,7 +810,7 @@ struct HelperDetailCard: View {
                         VStack(alignment: .leading, spacing: 6) {
                             if let tool {
                                 HStack(spacing: 6) {
-                                    PsycheIconView(systemName: HelperAccent.symbol(forTool: tool), size: 13, fallbackWeight: .semibold)
+                                    PsycheIconView(systemName: HelperAccent.symbol(forTool: tool), size: 13)
                                     Text(HelperAccent.displayName(forTool: tool)).font(.system(size: 14, weight: .semibold))
                                 }
                                 .foregroundStyle(HelperAccent.color)

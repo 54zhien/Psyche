@@ -6,7 +6,7 @@ Psyche bundles, links, or depends on the following third-party components. Versi
 
 | Component | Version / Source | License | Notes |
 |---|---|---|---|
-| [Keyline Icons](https://github.com/keyline-icons/keyline-icons) | Psyche icon import at `a0a8c10a` | [MIT](src/ios/Views/DesignSystem/Keyline-LICENSE.txt) | Selected 24 × 24 SVG templates including filled controls |
+| [Keyline Icons](https://github.com/keyline-icons/keyline-icons) | Initial import at `a0a8c10a` and additional 4.0.1 glyphs at [`66e0f78e`](https://github.com/keyline-icons/keyline-icons/tree/66e0f78eaff361db7d118c36d36c6364c4b98021) | [MIT](src/ios/Views/DesignSystem/Keyline-LICENSE.txt) | Selected 24 × 24 SVG templates including filled controls |
 | [Bloub](https://github.com/meowsora/bloub) | `83cfdbc8d8df77d43145796a80608363c0780134` | [MIT](src/ios/Agent/Bots/Bloub-LICENSE.txt) | Flat engine bundled from packages/core, rendered with JavaScriptCore and Core Graphics |
 
 ## Native C/C++ dependencies (`deps/`)

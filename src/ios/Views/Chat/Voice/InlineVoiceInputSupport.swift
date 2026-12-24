@@ -76,7 +76,7 @@ struct VoiceDeleteButton: View {
     private static let diameter: CGFloat = 47
 
     var body: some View {
-        PsycheIconView(systemName: "delete.left.fill", size: 21, fallbackWeight: .medium)
+        PsycheIconView(systemName: "delete.left.fill", size: 21)
             .foregroundStyle(PsycheColors.iconSecondary)
             .frame(width: Self.diameter, height: Self.diameter)
             .background(Circle().fill(PsycheColors.bgListIcon))

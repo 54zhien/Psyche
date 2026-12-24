@@ -15,7 +15,7 @@
 //      retries up to 3 times — with no per-session sub model that resolved
 //      model IS the primary one the user just switched away from.
 //
-// `SessionModelPicker` already posted `.sessionModelBindingChanged` on both
+// `ComposerModelPickerSheet` already posted `.sessionModelBindingChanged` on both
 // switch paths; nothing observed it. The fix observes it and cancels the
 // model-bound work only.
 //
@@ -259,7 +259,7 @@ print("\n▶️  source invariants")
 func read(_ p: String) -> String? { try? String(contentsOfFile: p, encoding: .utf8) }
 guard let vm = Optional(chatViewModelSource()), !vm.isEmpty,
       let titleGen = read("../../Agent/Chat/AIChatViewModel+TitleGeneration.swift"),
-      let picker = read("../../Views/Providers/SessionModelPicker.swift") else {
+      let picker = read("../../Views/Chat/AIChatView/ModelPicker/ComposerModelPickerSheet.swift") else {
     print("  ❌ could not read sources"); failures += 1; exit(1)
 }
 

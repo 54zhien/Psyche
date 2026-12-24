@@ -229,7 +229,7 @@ struct PsycheAudioPreviewView: View {
     private var controlRow: some View {
         HStack(spacing: 40) {
             Button { player.skip(by: -10) } label: {
-                PsycheIconView(systemName: "gobackward.10", size: 28, fallbackWeight: .medium)
+                PsycheIconView(systemName: "gobackward.10", size: 28)
                     .foregroundColor(artworkImage != nil ? .white : Color(UIColor.label))
             }
             .buttonStyle(.plain)
@@ -241,7 +241,7 @@ struct PsycheAudioPreviewView: View {
             .buttonStyle(.plain)
 
             Button { player.skip(by: 10) } label: {
-                PsycheIconView(systemName: "goforward.10", size: 28, fallbackWeight: .medium)
+                PsycheIconView(systemName: "goforward.10", size: 28)
                     .foregroundColor(artworkImage != nil ? .white : Color(UIColor.label))
             }
             .buttonStyle(.plain)
@@ -386,7 +386,7 @@ private struct CircleIconButton: View {
     let icon: String
     let hasArtwork: Bool
     var body: some View {
-        PsycheIconView(systemName: icon, size: 16, fallbackWeight: .medium)
+        PsycheIconView(systemName: icon, size: 16)
             .foregroundColor(hasArtwork ? .white : Color(UIColor.secondaryLabel))
             .frame(width: 36, height: 36)
             .background(

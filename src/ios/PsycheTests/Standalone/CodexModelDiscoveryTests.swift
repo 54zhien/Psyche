@@ -398,15 +398,10 @@ if api.isEmpty {
     let me = (try? String(contentsOf: URL(fileURLWithPath: #filePath), encoding: .utf8)) ?? ""
     check("the ported visibility/reasoning helpers are byte-identical with the shipping source",
           !helper(api).isEmpty && helper(api) == helper(me))
-    // iOS / Android must hide the same entries.
-    let androidApi = source("../android/app/src/main/java/com/psyche/app/provider/openai/CodexModelsApi.kt")
-    let androidSet = androidApi.range(of: "HIDDEN_VISIBILITIES = setOf(").map { r -> Set<String> in
-        let tail = androidApi[r.upperBound...]
-        let body = tail[..<(tail.firstIndex(of: ")") ?? tail.endIndex)]
-        return Set(body.split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"\n")) })
-    } ?? []
-    check("iOS hidden visibilities == Android HIDDEN_VISIBILITIES (\(androidSet.sorted()))",
-          !androidSet.isEmpty && androidSet == OpenAIModelsAPI.hiddenCodexVisibilities)
+    // This repository only ships the iOS client. Exercise the real visibility flags.
+    for flag in ["hide", "hidden", "internal", "none"] {
+        check("reject visibility " + flag, !OpenAIModelsAPI.isListedInCodexCatalog(["visibility": flag]))
+    }
     let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
     check("an app update with a new client version refreshes once without waiting out the window",
           store.contains("let versionChanged = UserDefaults.standard.string(forKey: versionKey) != OpenAIProvider.codexClientVersion")

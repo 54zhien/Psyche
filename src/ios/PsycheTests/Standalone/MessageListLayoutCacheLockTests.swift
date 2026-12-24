@@ -170,11 +170,7 @@ try generated.write(to: tmp.appendingPathComponent("main.swift"), atomically: tr
 let bin = tmp.appendingPathComponent("t")
 
 print("Locked cache semantics")
-let xcrun = "/usr/bin/xcrun"
-let useXcrun = FileManager.default.isExecutableFile(atPath: xcrun)
-let compiler = useXcrun ? xcrun : "/usr/bin/swiftc"
-let compilerPrefix = useXcrun ? ["swiftc"] : []
-let (cc, ccOut) = run(compiler, compilerPrefix + ["-suppress-warnings", "-O",
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc", "-suppress-warnings", "-O",
                                                   tmp.appendingPathComponent("main.swift").path,
                                                   "-o", bin.path])
 if cc != 0 { print(ccOut); exit(1) }

@@ -22,6 +22,10 @@ struct BridgedAssistantBlockV3: View {
     @ObservedObject var message: ChatMessage
     @ObservedObject var bridge: CellStateBridgeV2
     var maxWidth: CGFloat
+    var neighbors: BubbleNeighbors
+    var botName: String
+    var botID: String?
+    var onOpenSoulSettings: (() -> Void)?
     /// [T-in-chat-search] The "Search in Chat" opener (nil: no search bar).
     @Environment(\.chatSearchHighlights) private var searchHighlights
 
@@ -44,7 +48,7 @@ struct BridgedAssistantBlockV3: View {
 
     private var showsBubble: Bool { block.kind == .text && !block.content.isEmpty }
 
-    var body: some View {
+    private var blockContent: some View {
         AssistantBlockView(
             block: block,
             message: message,
@@ -72,34 +76,47 @@ struct BridgedAssistantBlockV3: View {
             highlightedBlockId: .constant(nil),
             detailBlock: $bridge.detailBlock
         )
-        .padding(.horizontal, showsBubble ? BotBubbleMetrics.horizontal : 0)
-        .padding(.vertical, showsBubble ? BotBubbleMetrics.outerVertical - 2 : 0)
-        .background {
-            if showsBubble {
-                ChatBubbleShape()
-                    .fill(PsycheColors.bgSecondary)
-                    .allowsHitTesting(false)
-            }
+    }
+
+    @ViewBuilder
+    private var row: some View {
+        if showsBubble {
+            blockContent
+                .padding(.horizontal, BotBubbleMetrics.horizontal)
+                .padding(.vertical, BotBubbleMetrics.outerVertical - 2)
+                .frame(minHeight: BotBubbleMetrics.avatarSize)
+                .background(PsycheColors.bgSecondary, in: ChatBubbleShape(neighbors: neighbors))
+                .overlay(alignment: .bottomLeading) {
+                    if bridge.isStreaming, Self.isUsageAnchor(block: block, in: message) {
+                        NovaStreamingCursorDot()
+                            .padding(.leading, BotBubbleMetrics.horizontal)
+                            .padding(.bottom, 1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .modifier(BotBubbleColumn(neighbors: neighbors) {
+                    BridgedAssistantAvatarV3(name: botName, botID: botID, onOpenSoulSettings: onOpenSoulSettings)
+                })
+                .padding(.horizontal, BotBubbleMetrics.rowMargin)
+                .frame(maxWidth: maxWidth > 0 ? maxWidth : .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .contain)
+        } else {
+            blockContent
+                .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, PsycheMetrics.Conversation.rowPaddingH)
         }
-        .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: showsBubble ? .leading : .center)
-        .padding(.horizontal, showsBubble ? BotBubbleMetrics.rowMargin : PsycheMetrics.Conversation.rowPaddingH)
+    }
+
+    var body: some View {
+        row
         // [T-in-chat-search] The tool capsule / cards key their highlights by
         // this message; compacted rows use stronger highlight colours.
         .environment(\.chatSearchMessageId, message.id)
         .environment(\.chatSearchDimmed, message.isCompactedHistory)
         .opacity(message.isCompactedHistory ? 0.5 : 1.0)
-        .overlay(alignment: .bottomLeading) {
-            if bridge.isStreaming,
-               case .text = block.kind,
-               Self.isUsageAnchor(block: block, in: message) {
-                NovaStreamingCursorDot()
-                    .padding(.leading, BotBubbleMetrics.rowMargin + BotBubbleMetrics.horizontal)
-                    .padding(.bottom, BotBubbleMetrics.outerVertical)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
         .accessibilityAddTraits(bridge.isStreaming ? .updatesFrequently : [])
         .accessibilityIdentifier(blockAccessibilityId)
         // Context menu on zero-size overlay so it doesn't inflate self-sizing
@@ -172,7 +189,7 @@ struct BridgedAssistantBlockV3: View {
                     // preview. Supply an opaque card of the message text.
                     MessageContextMenuPreview(text: message.blocks
                         .filter { if case .text = $0.kind { return true }; return false }
-                        .map(\.content).joined(separator: "\n\n"))
+                        .map(\.content).joined(separator: "\n\n"), neighbors: neighbors)
                 }
         }
     }

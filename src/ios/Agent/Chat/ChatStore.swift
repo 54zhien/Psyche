@@ -108,6 +108,9 @@ actor ChatStore {
 
     let dbURL: URL
 
+    /// Owned by this actor so cancellation and new scans cannot race.
+    var historicalScanTask: Task<Void, Never>?
+
     // [T-ios-listsessions-cache] Cache the last listSessions() result and only
     // recompute when a mutation that can change the list has fired. listSessions
     // parses every session's parts_json into fresh preview Strings (~1772 String

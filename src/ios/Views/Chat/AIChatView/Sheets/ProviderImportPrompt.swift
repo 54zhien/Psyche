@@ -87,7 +87,7 @@ private struct ProviderImportSheet: View {
         let badgeShape = RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
         VStack(spacing: PsycheSpacing.xl) {
             VStack(spacing: PsycheSpacing.smPlus) {
-                PsycheIconView(systemName: "doc.badge.gearshape", size: 24, fallbackWeight: .medium)
+                PsycheIconView(systemName: "doc.badge.gearshape", size: 24)
                     .foregroundStyle(PsycheColors.iconPrimary)
                     .frame(width: PsycheSpacing.s56, height: PsycheSpacing.s56)
                     .background(badgeShape.fill(PsycheColors.bgElevatedPrimary))

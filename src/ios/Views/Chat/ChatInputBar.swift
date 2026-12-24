@@ -677,7 +677,7 @@ private struct CodeBlockCopyButton: View {
                 copied = false
             }
         } label: {
-            PsycheIconView(systemName: copied ? "checkmark" : "doc.on.doc", size: 12, fallbackWeight: .medium)
+            PsycheIconView(systemName: copied ? "checkmark" : "doc.on.doc", size: 12)
                 .foregroundStyle(copied ? .green : .white.opacity(0.5))
                 .animation(.easeInOut(duration: 0.2), value: copied)
         }

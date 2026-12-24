@@ -488,7 +488,7 @@ struct ImagePreviewView: View {
                             PrintHelper.printImage(printable, jobName: AppLocalized("Image"))
                         }
                     } label: {
-                        PsycheIconView(systemName: "printer", size: 17, fallbackWeight: .semibold)
+                        PsycheIconView(systemName: "printer", size: 17)
                             .foregroundStyle(ChatColors.primaryText)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())

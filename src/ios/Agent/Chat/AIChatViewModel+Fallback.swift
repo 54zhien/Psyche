@@ -75,15 +75,8 @@ extension AIChatViewModel {
                 }
             }
             do {
-                var thinkLvl = sessionId.flatMap { ProviderConfigStore.shared.inferenceConfig(for: $0)?.thinkingLevel } ?? .off
-                // [T-fallback-thinking-preclamp] Clamp to the CURRENT entry's
-                // effective max BEFORE building the request — the session's
-                // persisted level may exceed what this (possibly re-resolved)
-                // model accepts, and the protocol-extension clamp only knows
-                // the catalog max, not the entry-level override.
-                if let entry = resolveCurrentEntry() {
-                    thinkLvl = min(thinkLvl, entry.effectiveMaxThinkingLevel)
-                }
+                // Use the same inherited and model-clamped level as the picker.
+                let thinkLvl = currentThinkingLevel
                 if let hit = providerProblem(forEntryId: checkedEntryId) {
                     logger.error("🔀ROUTE auto-retry: entry=\(checkedEntryId ?? "nil") \(String(describing: hit.problem)) instance=\(hit.identity.instanceId) — not sending")
                     throw LLMError.providerError(message: ProviderAvailabilityRules.message(hit.problem, identity: hit.identity))

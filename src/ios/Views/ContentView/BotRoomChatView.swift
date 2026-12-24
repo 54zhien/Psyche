@@ -41,7 +41,8 @@ struct BotRoomChatView: View {
     @StateObject private var speechManager = SpeechRecognitionManager.shared
     @StateObject private var voiceVM = VoiceInputViewModel()
 
-    @State private var messages: [BotRoomMessage] = []
+    @State private var roomRows: [RoomRow] = []
+    @State private var reloadGeneration = 0
     @State private var hasLoadedMessages = false
     @State private var draftText = ""
     @State private var showSettingsSheet = false
@@ -178,22 +179,22 @@ struct BotRoomChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let room {
-                    if hasLoadedMessages && messages.isEmpty {
+                    if hasLoadedMessages && roomRows.isEmpty {
                         emptyRoomState(room: room)
                     } else {
                         LazyVStack(spacing: 0) {
-                            ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                                let neighbors = roomNeighbors(at: index)
+                            ForEach(roomRows) { row in
+                                let message = row.message
                                 BotRoomMessageRow(
                                     message: message,
                                     bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil,
-                                    neighbors: neighbors
+                                    neighbors: row.neighbors
                                 )
-                                .padding(.top, neighbors.above ? 2 : (index == 0 ? 0 : PsycheSpacing.md))
+                                .padding(.top, row.topSpacing)
                                 .id(message.id)
                             }
                         }
-                        .padding(.horizontal, PsycheSpacing.lg)
+                        .padding(.horizontal, BotBubbleMetrics.rowMargin)
                         .padding(.vertical, PsycheSpacing.md)
                     }
                 } else {
@@ -219,14 +220,11 @@ struct BotRoomChatView: View {
                     .frame(height: roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation)
                     .allowsHitTesting(false)
             }
-            .onChange(of: messages.last?.id) { lastId in
+            .onChange(of: roomRows.last?.id) { lastId in
                 scrollToBottom(proxy: proxy, targetId: lastId)
             }
-            .onChange(of: messages.count) { _ in
-                scrollToBottom(proxy: proxy, targetId: messages.last?.id)
-            }
             .onAppear {
-                scrollToBottom(proxy: proxy, targetId: messages.last?.id, animated: false)
+                scrollToBottom(proxy: proxy, targetId: roomRows.last?.id, animated: false)
             }
         }
     }
@@ -306,7 +304,7 @@ struct BotRoomChatView: View {
                     isComposerFocused = false
                     showSettingsSheet = true
                 } label: {
-                    PsycheIconView(systemName: "slider.horizontal.3", size: 16, fallbackWeight: .medium)
+                    PsycheIconView(.sliders)
                         .foregroundStyle(PsycheColors.iconPrimary)
                 }
                 .disabled(room == nil)
@@ -402,19 +400,6 @@ struct BotRoomChatView: View {
 
     // MARK: - Empty Room State
 
-    private func roomNeighbors(at index: Int) -> BubbleNeighbors {
-        guard messages.indices.contains(index) else { return BubbleNeighbors() }
-        let message = messages[index]
-        func joins(_ i: Int) -> Bool {
-            guard messages.indices.contains(i), message.senderKind != .system,
-                  !message.text.isEmpty, message.attachments.isEmpty else { return false }
-            let other = messages[i]
-            return other.senderKind == message.senderKind && other.senderId == message.senderId &&
-                !other.text.isEmpty && other.attachments.isEmpty
-        }
-        return BubbleNeighbors(above: joins(index - 1), below: joins(index + 1))
-    }
-
     @ViewBuilder
     private func emptyRoomState(room: BotRoom) -> some View {
         VStack(spacing: PsycheSpacing.lg) {
@@ -448,7 +433,7 @@ struct BotRoomChatView: View {
                     isComposerFocused = true
                 } label: {
                     HStack(spacing: PsycheSpacing.xsPlus) {
-                        PsycheIconView(systemName: "at", size: 13, fallbackWeight: .semibold)
+                        PsycheIconView(systemName: "at", size: 13)
                         Text("Ask @everyone")
                             .font(PsycheTypography.labelLarge)
                     }
@@ -603,7 +588,7 @@ struct BotRoomChatView: View {
                         applyMentionCompletion("everyone")
                     } label: {
                         HStack(spacing: PsycheSpacing.xs) {
-                            PsycheIconView(systemName: "person.2.fill", size: 11, fallbackWeight: .semibold)
+                            PsycheIconView(systemName: "person.2.fill", size: 11)
                             Text("@everyone")
                                 .font(PsycheTypography.labelMedium)
                         }
@@ -626,7 +611,7 @@ struct BotRoomChatView: View {
                                 .font(PsycheTypography.labelMedium)
                                 .foregroundStyle(PsycheColors.textPrimary)
                             if isHeld {
-                                Image(systemName: "speaker.slash.fill").font(.caption2)
+                                PsycheIconView(.speakerMuted, size: PsycheIconMetrics.badge)
                                     .foregroundStyle(PsycheColors.textTertiary)
                             }
                         }
@@ -955,9 +940,38 @@ struct BotRoomChatView: View {
         }
     }
 
+    private struct RoomRow: Identifiable {
+        let message: BotRoomMessage
+        let neighbors: BubbleNeighbors
+        let topSpacing: CGFloat
+        var id: String { message.id }
+    }
+
+    private struct RoomSpeaker: Equatable {
+        let kind: BotRoomMessageSenderKind
+        let id: String
+    }
+
+    @MainActor
     private func reloadMessages() async {
-        messages = await BotRoomStore.shared.messages(for: roomId, limit: 200)
+        reloadGeneration &+= 1
+        let generation = reloadGeneration
+        let messages = await BotRoomStore.shared.messages(for: roomId, limit: 200)
+        guard generation == reloadGeneration, !Task.isCancelled else { return }
         hasLoadedMessages = true
+        guard !roomRows.elementsEqual(messages, by: { $0.message == $1 }) else { return }
+
+        // Compute once per changed transcript, outside draft and keyboard updates.
+        let groups = BubbleGroups(items: Array(messages.indices)) { index -> RoomSpeaker? in
+            let message = messages[index]
+            guard message.senderKind != .system, !message.text.isEmpty, message.attachments.isEmpty else { return nil }
+            return RoomSpeaker(kind: message.senderKind, id: message.senderId)
+        }
+        roomRows = messages.indices.map { index in
+            let neighbors = groups.neighbors[index] ?? BubbleNeighbors()
+            let gap = neighbors.above ? BotBubbleMetrics.joinedSpacing : PsycheSpacing.md
+            return RoomRow(message: messages[index], neighbors: neighbors, topSpacing: index == 0 ? 0 : gap)
+        }
     }
 
     private func scrollToBottom(proxy: ScrollViewProxy, targetId: String?, animated: Bool = true) {
@@ -991,65 +1005,65 @@ private struct BotRoomMessageRow: View {
     }
 
     private var humanBubble: some View {
-        HStack {
-            Spacer(minLength: 48)
-            VStack(alignment: .trailing, spacing: PsycheSpacing.xs) {
-                if !message.attachments.isEmpty {
-                    RoomMessageAttachmentsView(attachments: message.attachments)
-                }
-                if !message.text.isEmpty {
+        VStack(alignment: .trailing, spacing: PsycheSpacing.xs) {
+            if !message.attachments.isEmpty {
+                RoomMessageAttachmentsView(attachments: message.attachments)
+            }
+            if !message.text.isEmpty {
+                BubbleTextLayout {
                     Text(verbatim: message.text)
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(.white)
                         .textSelection(.enabled)
-                        .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
-                        .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
-                        .modifier(UserBubbleSurface())
                 }
-                if !neighbors.below {
-                    Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
-                        .font(PsycheTypography.labelSmall)
-                        .foregroundStyle(PsycheColors.textTertiary)
-                        .padding(.trailing, PsycheSpacing.xs)
-                }
+                .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
+                .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
+                .modifier(UserBubbleSurface(neighbors: neighbors))
+            }
+            if !neighbors.below {
+                Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
+                    .font(PsycheTypography.labelSmall)
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .padding(.trailing, PsycheSpacing.xs)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, UserMessageBubbleMetrics.leading)
     }
 
     private var botBubble: some View {
-        HStack(alignment: .bottom, spacing: PsycheSpacing.smPlus) {
-            if neighbors.below {
-                Color.clear.frame(width: 30, height: 1)
-            } else {
-                BloubAvatar(name: bot?.name ?? message.senderName, size: 36, botID: bot?.id)
-            }
-            VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                if !neighbors.above {
-                    HStack(spacing: PsycheSpacing.xsPlus) {
-                        Text(verbatim: bot?.name ?? message.senderName)
-                            .font(PsycheTypography.labelLarge)
-                            .foregroundStyle(PsycheColors.textPrimary)
-                        Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
-                            .font(PsycheTypography.labelSmall)
-                            .foregroundStyle(PsycheColors.textTertiary)
-                    }
+        VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
+            if !neighbors.above {
+                HStack(spacing: PsycheSpacing.xsPlus) {
+                    Text(verbatim: bot?.name ?? message.senderName)
+                        .font(PsycheTypography.labelLarge)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                    Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
+                        .font(PsycheTypography.labelSmall)
+                        .foregroundStyle(PsycheColors.textTertiary)
                 }
-                if !message.text.isEmpty {
+                .lineLimit(1)
+            }
+            if !message.text.isEmpty {
+                BubbleTextLayout {
                     markdownBody(message.text)
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                         .textSelection(.enabled)
-                        .padding(.horizontal, BotBubbleMetrics.horizontal)
-                        .padding(.vertical, BotBubbleMetrics.vertical)
-                        .background(PsycheColors.bgSecondary, in: ChatBubbleShape())
                 }
-                if !message.attachments.isEmpty {
-                    RoomMessageAttachmentsView(attachments: message.attachments, alignment: .leading)
-                }
+                .padding(.horizontal, BotBubbleMetrics.horizontal)
+                .padding(.vertical, BotBubbleMetrics.vertical)
+                .frame(minHeight: BotBubbleMetrics.avatarSize)
+                .background(PsycheColors.bgSecondary, in: ChatBubbleShape(neighbors: neighbors))
+            }
+            if !message.attachments.isEmpty {
+                RoomMessageAttachmentsView(attachments: message.attachments, alignment: .leading)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 24)
+        .modifier(BotBubbleColumn(neighbors: neighbors) {
+            BloubAvatar(name: bot?.name ?? message.senderName, size: BotBubbleMetrics.avatarSize,
+                        botID: message.senderId, ringWidth: BotBubbleMetrics.avatarRingWidth, live: false)
+        })
     }
 
     private var systemNote: some View {
@@ -1269,28 +1283,33 @@ struct BotRoomSettingsSheet: View {
     }
 
     private var memberPicker: some View {
-        Menu {
-            ForEach(eligibleBots) { bot in
-                Button { toggleMembership(botId: bot.id) } label: {
-                    if selectedBotIds.contains(bot.id) {
-                        Label(bot.name, systemImage: "checkmark")
-                    } else {
-                        Text(verbatim: bot.name)
+        HStack(spacing: 6) {
+            Text("Members").accessibilityHidden(true)
+            Menu {
+                ForEach(eligibleBots) { bot in
+                    Button { toggleMembership(botId: bot.id) } label: {
+                        if selectedBotIds.contains(bot.id) {
+                            PsycheLabel(bot.name, icon: .check)
+                        } else {
+                            Text(verbatim: bot.name)
+                        }
                     }
                 }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(selectedMemberBots.count, format: .number)
+                    PsycheIconView(.chevronUpDown, size: PsycheIconMetrics.compact)
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: 6) {
-                Text("Members")
-                Text(selectedMemberBots.count, format: .number)
-                Image(systemName: "chevron.up.chevron.down").font(.caption)
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(PsycheColors.textPrimary)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .psycheSettingsCapsulePill()
+            .accessibilityLabel(Text("Members"))
+            .accessibilityValue(Text(selectedMemberBots.count, format: .number))
         }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(PsycheColors.textPrimary)
+        .padding(.horizontal, 16)
+        .psycheSettingsCapsulePill()
     }
 
     private func toggleMembership(botId: String) {

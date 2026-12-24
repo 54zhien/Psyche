@@ -292,14 +292,16 @@ final class ThinkingRulesRegressionTests: XCTestCase {
                         "on Ark the tier travels in reasoning_effort: \(body)")
     }
 
-    /// Rule: Qwen dual-sends at root AND `extra_body` (DashScope reads extra_body;
-    /// vLLM/SGLang accept top-level). Ref: "[Qwen] sent both at root level and in extra_body" · 25165700.
-    func testQwenDualSendsAtRootAndExtraBody() {
-        let body = inject(model: model("qwen3-32b"), level: .medium)
-        XCTAssertNotNil(body["enable_thinking"], "root enable_thinking expected: \(body)")
-        let extra = body["extra_body"] as? [String: Any]
-        XCTAssertNotNil(extra?["enable_thinking"],
-                        "extra_body.enable_thinking expected (DashScope reads it there): \(body)")
+    func testQwenExtraBodyIsRestrictedToDashScope() {
+        let qwen = model("qwen3-32b")
+        let relay = inject(model: qwen, level: .medium)
+        XCTAssertEqual(relay["enable_thinking"] as? Bool, true)
+        XCTAssertNil(relay["extra_body"])
+        var dashScope: [String: Any] = [:]
+        OpenAIAgentProvider.injectThinkingParams(into: &dashScope, model: qwen, level: .medium, isDashScope: true)
+        XCTAssertEqual(dashScope["enable_thinking"] as? Bool, true)
+        let extra = dashScope["extra_body"] as? [String: Any]
+        XCTAssertEqual(extra?["enable_thinking"] as? Bool, true)
     }
 
     /// Rule: OpenRouter uses the unified nested `reasoning: {effort:…}` and OMITS the
@@ -453,6 +455,33 @@ final class ThinkingRulesRegressionTests: XCTestCase {
         XCTAssertEqual(ThinkingLevelCatalog.declaredMaxLevel(for: "gpt-5.5-turbo"), .xhigh)
         let m = model("gpt-5.5-turbo", effortValues: ["high", "max"])
         XCTAssertEqual(m.catalogMaxThinkingLevel, .max)
+    }
+
+    func testEndpointTiersSurviveRenameAndDoNotFillGaps() throws {
+        let payload = #"{"models":[{"slug":"gpt-5.6-sol","supported_reasoning_levels":[{"effort":"xhigh"},{"effort":"low"},{"effort":"high"},{"effort":"low"}]}]}"#
+        let model = try XCTUnwrap(OpenAIModelsAPI.parseCodexModels(Data(payload.utf8)).first)
+        var entry = ModelEntry(providerInstanceId: "inst", model: model,
+                               overrides: ModelOverrides(displayName: "Alias"))
+        XCTAssertEqual(entry.selectableThinkingLevels, [.low, .high, .xhigh])
+        XCTAssertEqual(OpenAIAgentProvider.reasoningEffort(for: entry.model, level: .medium), "low")
+        entry.overrides.maxThinkingLevel = .high
+        XCTAssertEqual(entry.selectableThinkingLevels, [.low, .high])
+    }
+
+    func testExplicitUltraIsDistinctOnBothRequestPaths() {
+        var m = model("gpt-6-astra")
+        OpenAIModelsAPI.applyReasoningMetadata([
+            "supported_reasoning_levels": ["low", "medium", "high", "xhigh", "MAX", "Ultra"]
+        ], to: &m)
+        let entry = ModelEntry(providerInstanceId: "inst", model: m)
+        XCTAssertEqual(entry.selectableThinkingLevels, [.low, .medium, .high, .xhigh, .max, .ultra])
+        for level in entry.selectableThinkingLevels {
+            XCTAssertEqual(OpenAIAgentProvider.reasoningEffort(for: m, level: level), level.rawValue)
+            XCTAssertEqual(inject(model: m, level: level)["reasoning_effort"] as? String, level.rawValue)
+        }
+        OpenAIModelsAPI.applyReasoningMetadata(["supported_reasoning_levels": [String]()], to: &m)
+        XCTAssertTrue(ModelEntry(providerInstanceId: "inst", model: m).selectableThinkingLevels.isEmpty)
+        XCTAssertNil(OpenAIAgentProvider.reasoningEffort(for: m, level: .high))
     }
 
     /// A non-reasoning model stays .off no matter what else is declared.

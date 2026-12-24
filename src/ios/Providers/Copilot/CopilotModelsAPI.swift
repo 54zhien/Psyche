@@ -166,7 +166,7 @@ enum CopilotModelsAPI {
                 || !(effortTiers?.isEmpty ?? true)
             if reasoning { reasoningCapable.append(entry.id) }
 
-            return LLMModel(
+            var model = LLMModel(
                 id: entry.id,
                 displayName: entry.name ?? entry.id,
                 provider: "GitHub Copilot",
@@ -177,8 +177,11 @@ enum CopilotModelsAPI {
                 // Carry the tiers Copilot itself lists so the request builder
                 // clamps onto the set this model accepts, instead of sending a
                 // level from the app's generic ladder that Copilot may reject.
-                reasoningEffortValues: effortTiers
+                reasoningEffortValues: effortTiers?.map { $0.lowercased() }
             )
+            model.reasoningReportedByEndpoint = true
+            model.effortDeclarationIsAuthoritative = effortTiers != nil
+            return model
         }
         logger.info("[Copilot] \(models.count) selectable models of \(parsed.data.count) returned; ids=[\(models.map(\.id).joined(separator: ","))]")
         if !hiddenByPolicy.isEmpty {

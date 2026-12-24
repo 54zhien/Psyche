@@ -6,24 +6,6 @@
 import UIKit
 import Foundation
 
-// MARK: - [T-scroll-estimate-fidelity] Header metrics and cross-load height memo
-
-/// Height of the assistant header row (AssistantHeaderV3): the 22 pt soul icon
-/// beside the semibold body-font name, `.padding(.top, 4)`. 26 pt at the default
-/// text size; Dynamic Type grows it with the name's line height.
-enum AssistantHeaderMetrics {
-    static func formulaHeight() -> CGFloat {
-        let body = UIFont.preferredFont(forTextStyle: .body)
-        let name = UIFont.systemFont(ofSize: body.pointSize, weight: .semibold)
-        return ceil(max(28, name.lineHeight)) + 4
-    }
-
-    /// What a learned header height depends on besides width: the body size.
-    static func fontKey() -> CGFloat {
-        UIFont.preferredFont(forTextStyle: .body).pointSize
-    }
-}
-
 /// Real heights measured in this process, keyed by row CONTENT (a hash of the
 /// text plus kind), width and message font size - not by the runtime ids in
 /// contentKey, which are regenerated on every load. Reopening a session, or
@@ -116,7 +98,7 @@ final class ScrollMetricsRecorder {
         let idx: Int
         let a: Double
         let b: Double
-        let key: String      // content key prefix ("b:", "w:", "f:", "h:") or ""
+        let key: String      // content key prefix ("b:", "w:", "f:") or ""
         let src: String      // estimate source (pre/est/cache/def) or phase tag
         let pos: String      // above/inside/below viewport, or scroll phase
         let offset: Double   // contentOffset.y at event time

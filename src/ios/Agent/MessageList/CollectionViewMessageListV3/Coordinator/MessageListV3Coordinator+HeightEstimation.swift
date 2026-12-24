@@ -29,7 +29,6 @@ extension CollectionViewMessageListV3.Coordinator {
         static func messageId(of item: MessageListItem) -> UUID? {
             switch item {
             case .wholeMessage(let id): return id
-            case .assistantHeader(let id): return id
             case .assistantFooter(let id): return id
             case .assistantBlock(let mid, _): return mid
             case .toolGroup(let mid, _): return mid
@@ -110,9 +109,6 @@ extension CollectionViewMessageListV3.Coordinator {
             case .wholeMessage(let id):
                 let c = msg(id)?.content ?? ""
                 return "w#\(digest(c))#\(c.count)"
-            case .assistantHeader(let id):
-                let c = msg(id)?.blocks.first?.content ?? ""
-                return "h#\(digest(c))"
             case .assistantFooter(let id):
                 let c = msg(id)?.blocks.first?.content ?? ""
                 return "f#\(digest(c))"
@@ -145,8 +141,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 // of extra space until the session was reopened.
                 let q = msg(id)?.isQueued == true ? ":q" : ""
                 return "w:\(id.uuidString):\(n):\(a)\(q)"
-            case .assistantHeader(let id):
-                return "h:\(id.uuidString)"
             case .assistantFooter(let id):
                 return "f:\(id.uuidString)"
             case .assistantBlock(let mid, let bid):
@@ -216,14 +210,11 @@ extension CollectionViewMessageListV3.Coordinator {
             return key
         }
 
-        static func estimateItemHeight(_ item: MessageListItem, messages: [ChatMessage], width: CGFloat) -> CGFloat {
-            let scale = FontSettings.shared.scaledMessage(16)
-            let lineHeight = scale * 1.4
-            // [T-ios-user-attach-estimate-mismatch] The former `hPad` local died
-            // with the `.user` branch's coarse tile arithmetic — the attachment
-            // block now comes from UserAttachmentTileMetrics, which derives its
-            // own available width. `estimateTextBlockHeight` keeps its own copy.
+        func effectiveRowWidth(_ collectionWidth: CGFloat) -> CGFloat {
+            maxContentWidth > 0 ? min(collectionWidth, maxContentWidth) : collectionWidth
+        }
 
+        static func estimateItemHeight(_ item: MessageListItem, messages: [ChatMessage], width: CGFloat) -> CGFloat {
             switch item {
             case .wholeMessage(let msgId):
                 guard let msg = messages.first(where: { $0.id == msgId }) else { return 44 }
@@ -263,14 +254,11 @@ extension CollectionViewMessageListV3.Coordinator {
                         ? msg.inputAttachments.count : msg.attachments.count
                     let imgH = UserAttachmentTileMetrics.blockHeight(
                         count: attachCount,
-                        availableWidth: width - 32 /*cell*/ - 60 /*Spacer*/
+                        availableWidth: UserMessageBubbleMetrics.contentWidth(width)
                     )
                     return imgH + 44
                 case .assistant: return 200
                 }
-            case .assistantHeader:
-                // [T-scroll-estimate-fidelity] Same formula as the snapshot seed.
-                return AssistantHeaderMetrics.formulaHeight()
             case .assistantBlock(let msgId, let blockId):
                 guard let msg = messages.first(where: { $0.id == msgId }),
                       let block = msg.blocks.first(where: { $0.id == blockId }) else { return 44 }
@@ -292,9 +280,9 @@ extension CollectionViewMessageListV3.Coordinator {
                         // This CT path is the coarse prefetch
                         // fallback; the seed loop's precalc uses the exact
                         // render-engine measure (measureAttributedStringHeight).
-                        return textH + 2 * BotBubbleMetrics.vertical
+                        return max(BotBubbleMetrics.avatarSize, textH + 2 * BotBubbleMetrics.vertical)
                     }
-                    return Self.estimateTextBlockHeight(block.content, width: width, scale: scale, lineHeight: lineHeight)
+                    return Self.estimateTextBlockHeight(block.content, width: width)
                 case .thinking: return 0
                 // [T-ios-decel-inv-estimate-calibration] Tool capsules measure exactly
                 // 36pt: ToolCapsuleView has NO vertical padding (unlike .text/.thinking,
@@ -340,17 +328,8 @@ extension CollectionViewMessageListV3.Coordinator {
             }
         }
 
-        static func estimateTextBlockHeight(_ content: String, width: CGFloat, scale: CGFloat, lineHeight: CGFloat) -> CGFloat {
-            // [T-ios-empty-textblock-gap] An empty text block renders nothing
-            // (EmptyView).
+        static func estimateTextBlockHeight(_ content: String, width: CGFloat) -> CGFloat {
             guard !content.isEmpty else { return 0 }
-            // [T-scroll-estimate-fidelity] Follow the renderer's own layout
-            // (base 16.5 × the user's message scale, text width = width − 32,
-            // +12 — the same basis as the cachedAttributedString path) instead
-            // of the old half-em-per-character line model, which under-sized
-            // CJK replies by 25–46% and made them jump mid-fling as they were
-            // measured. See MarkdownHeightEstimate. `scale` / `lineHeight` are
-            // the old model's inputs, kept for the call sites.
             let base = FontSettings.shared.scaledMessage(16.5)
             let textWidth = BotBubbleMetrics.textWidth(width)
             let metrics = Self.estimateLineMetrics(base)
@@ -358,7 +337,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 textWidth: textWidth, baseFontSize: base,
                 latinLineHeight: metrics.latin, wideLineHeight: metrics.wide,
                 imageHeight: { Self.estimateMarkdownImageHeight(line: $0, containerWidth: textWidth) })
-            return estimate.height(of: content) - 12 + 2 * BotBubbleMetrics.vertical
+            return max(BotBubbleMetrics.avatarSize, estimate.height(of: content) - 12 + 2 * BotBubbleMetrics.vertical)
         }
 
         /// Line heights at the renderer's base size: the system font, and the

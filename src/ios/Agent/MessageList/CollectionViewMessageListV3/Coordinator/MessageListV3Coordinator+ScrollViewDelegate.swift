@@ -30,7 +30,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // or a concurrent loadSession() swap makes every lookup miss and
             // estimates collapse to the 44pt fallback. [T-ios-blocks-lost-render]
             let messages = snapshotMessages.isEmpty ? vm.messages : snapshotMessages
-            let width = maxContentWidth
+            let width = effectiveRowWidth(collectionView.bounds.width)
             for indexPath in indexPaths {
                 let index = indexPath.item
                 // Skip if we already have a measured or precalculated height.

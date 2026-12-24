@@ -11,13 +11,13 @@ enum HomeDockMetrics {
     static let pillHeight: CGFloat = 56
     static let topBarControlSize: CGFloat = 44
     static let topBarInsetHeight: CGFloat = 56
-    static let botRowHeight: CGFloat = 80
-    static let starAvatarSize: CGFloat = 96
-    static let starTileWidth: CGFloat = 108
-    static let starTileSpacing: CGFloat = 18
+    static let botRowHeight: CGFloat = 88
+    static let starAvatarSize: CGFloat = 104
+    static let starTileWidth: CGFloat = 106
+    static let starTileSpacing: CGFloat = 10
 
     static func avatarRingWidth(for size: CGFloat) -> CGFloat {
-        size >= starAvatarSize ? 5.5 : (size >= botRowHeight ? 4.5 : max(2, size * 0.056))
+        size >= starAvatarSize ? 7 : (size >= botRowHeight ? 6 : max(3, size * 0.082))
     }
 }
 
@@ -63,11 +63,6 @@ extension ContentView {
             },
             onDeleteBot: { deletingBot = $0 },
             onOpenRoom: { openRoom($0) },
-            onNewRoom: {
-                searchFocused = false
-                dismissNovaKeyboard()
-                showNewRoomSheet = true
-            },
             onToggleRoomPin: { room in
                 Task { @MainActor in
                     await botRoomStore.togglePin(roomId: room.id)
@@ -292,42 +287,12 @@ private struct HomeBotListScrollBody: View {
     let onTogglePin: (BotProfile) -> Void
     let onDeleteBot: (BotProfile) -> Void
     let onOpenRoom: (String) -> Void
-    let onNewRoom: () -> Void
     let onToggleRoomPin: (BotRoom) -> Void
     let onDeleteRoom: (BotRoom) -> Void
     let onRoomSettings: (BotRoom) -> Void
     let onClearFilter: () -> Void
 
-    private var mainBotProfile: BotProfile? {
-        botStore.mainBot ?? botStore.bots.first(where: { $0.isMain })
-    }
-
-    private func sortedBots(_ list: [BotProfile]) -> [BotProfile] {
-        list.sorted { lhs, rhs in
-            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
-            if lhs.isPinned && rhs.isPinned {
-                let lPin = lhs.pinnedAt ?? .distantPast
-                let rPin = rhs.pinnedAt ?? .distantPast
-                if lPin != rPin { return lPin > rPin }
-            }
-            return lhs.updatedAt > rhs.updatedAt
-        }
-    }
-
-    private var secondaryBots: [BotProfile] {
-        sortedBots(botStore.bots.filter { !$0.isMain && $0.id != BotProfile.defaultMainId })
-    }
-
-    private var starredRooms: [BotRoom] {
-        botRoomStore.rooms
-            .filter(\.isPinned)
-            .sorted { lhs, rhs in
-                let lPin = lhs.pinnedAt ?? .distantPast
-                let rPin = rhs.pinnedAt ?? .distantPast
-                if lPin != rPin { return lPin > rPin }
-                return lhs.updatedAt > rhs.updatedAt
-            }
-    }
+    @Namespace private var avatarMotion
 
     private var statusSnapshot: HomeStatusSnapshot {
         HomeStatusSnapshot.live(
@@ -342,25 +307,54 @@ private struct HomeBotListScrollBody: View {
 
     var body: some View {
         let snapshot = statusSnapshot
+        let result = HomeRoster(
+            bots: botStore.bots, rooms: botRoomStore.rooms,
+            snapshot: snapshot, filter: activeHomeFilter,
+            search: isSearching ? searchQuery : nil, timestamp: botTimestamp
+        )
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let persistenceError = botStore.lastPersistenceError {
                     persistenceWarningBanner(persistenceError)
                 }
-
-                if isSearching {
-                    searchResultsContent(snapshot: snapshot)
+                if !isSearching && result.isEmpty {
+                    if activeHomeFilter != nil { filterEmptyCard }
+                    else if didInitialLoad { noBotsEmptyCard }
                 } else {
-                    homeContent(snapshot: snapshot)
+                    if !result.stars.isEmpty {
+                        HomeStarStrip(
+                            items: result.stars,
+                            motion: avatarMotion,
+                            memberBots: memberBots,
+                            statusForBot: { snapshot.status(for: $0) },
+                            onOpenBot: onOpenBot, onEditBot: onEditBot,
+                            onToggleBotPin: onTogglePin, onDeleteBot: onDeleteBot,
+                            onOpenRoom: onOpenRoom, onRoomSettings: onRoomSettings,
+                            onDeleteRoom: onDeleteRoom, onToggleRoomPin: onToggleRoomPin
+                        )
+                        .zIndex(1)
+                    }
+                    ForEach(result.rows) { item in
+                        switch item {
+                        case .bot(let bot):
+                            botRow(bot, status: snapshot.status(for: bot), highlightQuery: isSearching ? searchQuery : nil)
+                        case .room(let room):
+                            roomRow(room, highlightQuery: isSearching ? searchQuery : nil)
+                        }
+                    }
                 }
             }
             .padding(.top, topInset)
             .padding(.bottom, bottomInset)
+            // Store writes complete asynchronously. Animate the observed change,
+            // keeping streaming previews and status changes out of this transaction.
+            .animation(PsycheMotion.resolved(.spring(response: 0.36, dampingFraction: 0.86),
+                                             reduceMotion: reduceMotion), value: result.stars.map(\.id))
         }
         .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.immediately)
+        .scrollDismissesKeyboard(.interactively)
         .overlay {
-            if didInitialLoad, isSearching, !hasAnySearchMatches(snapshot: snapshot) {
+            if didInitialLoad, isSearching, result.isEmpty {
                 Text("No matching bots or rooms")
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
@@ -371,70 +365,6 @@ private struct HomeBotListScrollBody: View {
         .task {
             await botStore.rebootstrapIfEmpty()
             await botRoomStore.bootstrapIfNeeded()
-        }
-    }
-
-    // MARK: - Home Content
-
-    @ViewBuilder
-    private func homeContent(snapshot: HomeStatusSnapshot) -> some View {
-        let main = filteredMainBot(snapshot: snapshot)
-        let stars = filteredStarredRooms(snapshot: snapshot)
-        let bots = filteredSecondaryBots(snapshot: snapshot)
-        let rooms = filteredRooms(snapshot: snapshot)
-        let isFiltering = activeHomeFilter != nil
-
-        if isFiltering && main == nil && stars.isEmpty && bots.isEmpty && rooms.isEmpty {
-            filterEmptyCard
-        } else if !isFiltering && mainBotProfile == nil && secondaryBots.isEmpty && botRoomStore.rooms.isEmpty {
-            noBotsEmptyCard
-        } else {
-            HomeStarStrip(
-                mainBot: main,
-                starredRooms: stars,
-                memberBots: { memberBots(for: $0) },
-                statusForBot: { snapshot.status(for: $0) },
-                onOpenBot: onOpenBot,
-                onEditBot: onEditBot,
-                onOpenRoom: onOpenRoom,
-                onRoomSettings: onRoomSettings,
-                onDeleteRoom: onDeleteRoom,
-                onToggleRoomPin: onToggleRoomPin
-            )
-
-            ForEach(bots, id: \.id) { bot in
-                botRow(bot, status: snapshot.status(for: bot), highlightQuery: nil)
-            }
-
-            roomsContent(rooms: rooms, showsEmptyState: !isFiltering)
-        }
-    }
-
-    @ViewBuilder
-    private func roomsContent(rooms: [BotRoom], showsEmptyState: Bool) -> some View {
-        if !rooms.isEmpty || showsEmptyState {
-            Text("Rooms")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(PsycheColors.textSecondary)
-                .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-                .padding(.top, 12)
-                .padding(.bottom, 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-
-            if rooms.isEmpty {
-                HomeEmptyCard(
-                    icon: .chatBubbles,
-                    title: "No Rooms Yet",
-                    subtitle: "Bring multiple Bots together in a shared conversation room.",
-                    buttonTitle: "Create a Multi-Bot Room",
-                    action: { onNewRoom() }
-                )
-            } else {
-                ForEach(rooms, id: \.id) { room in
-                    roomRow(room, highlightQuery: nil)
-                }
-            }
         }
     }
 
@@ -462,88 +392,11 @@ private struct HomeBotListScrollBody: View {
         )
     }
 
-    // MARK: - Search Content
-
-    @ViewBuilder
-    private func searchResultsContent(snapshot: HomeStatusSnapshot) -> some View {
-        let bots = matchingSearchBots(snapshot: snapshot)
-        let rooms = matchingSearchRooms(snapshot: snapshot)
-
-        if !bots.isEmpty {
-            searchSectionHeader("Bots")
-            ForEach(bots, id: \.id) { bot in
-                botRow(bot, status: snapshot.status(for: bot), highlightQuery: searchQuery)
-            }
-        }
-
-        if !rooms.isEmpty {
-            searchSectionHeader("Rooms")
-            ForEach(rooms, id: \.id) { room in
-                roomRow(room, highlightQuery: searchQuery)
-            }
-        }
-    }
-
-    private func searchSectionHeader(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(PsycheColors.textSecondary)
-            .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    // MARK: - Filtering & Matching
-
-    private func filteredMainBot(snapshot: HomeStatusSnapshot) -> BotProfile? {
-        guard let main = mainBotProfile, snapshot.matches(bot: main, filter: activeHomeFilter) else { return nil }
-        return main
-    }
-
-    private func filteredStarredRooms(snapshot: HomeStatusSnapshot) -> [BotRoom] {
-        starredRooms.filter { snapshot.matches(room: $0, filter: activeHomeFilter) }
-    }
-
-    private func filteredSecondaryBots(snapshot: HomeStatusSnapshot) -> [BotProfile] {
-        secondaryBots.filter { snapshot.matches(bot: $0, filter: activeHomeFilter) }
-    }
-
-    private func filteredRooms(snapshot: HomeStatusSnapshot) -> [BotRoom] {
-        botRoomStore.rooms.filter { snapshot.matches(room: $0, filter: activeHomeFilter) }
-    }
-
-    private func matchingSearchBots(snapshot: HomeStatusSnapshot) -> [BotProfile] {
-        let terms = SearchKeywords.terms(searchQuery)
-        guard !terms.isEmpty else { return [] }
-        return botStore.bots.filter { bot in
-            snapshot.matches(bot: bot, filter: activeHomeFilter)
-                && (SearchKeywords.firstHit(in: bot.name, terms: terms) != nil
-                    || SearchKeywords.firstHit(in: bot.roleSummary, terms: terms) != nil)
-        }
-    }
-
-    private func matchingSearchRooms(snapshot: HomeStatusSnapshot) -> [BotRoom] {
-        let terms = SearchKeywords.terms(searchQuery)
-        guard !terms.isEmpty else { return [] }
-        return botRoomStore.rooms.filter { room in
-            snapshot.matches(room: room, filter: activeHomeFilter)
-                && (SearchKeywords.firstHit(in: room.name, terms: terms) != nil
-                    || SearchKeywords.firstHit(in: room.topic, terms: terms) != nil)
-        }
-    }
-
-    private func hasAnySearchMatches(snapshot: HomeStatusSnapshot) -> Bool {
-        !matchingSearchBots(snapshot: snapshot).isEmpty
-            || !matchingSearchRooms(snapshot: snapshot).isEmpty
-    }
-
     // MARK: - Rows
 
     private func botRow(_ bot: BotProfile, status: HomeFilterKind, highlightQuery: String?) -> some View {
         HomeBotListRow(
-            bot: bot,
+            bot: bot, motion: avatarMotion,
             status: status,
             previewText: botPreviewText(bot),
             timestamp: botTimestamp(bot),
@@ -557,7 +410,7 @@ private struct HomeBotListScrollBody: View {
 
     private func roomRow(_ room: BotRoom, highlightQuery: String?) -> some View {
         HomeRoomListRow(
-            room: room,
+            room: room, motion: avatarMotion,
             memberBots: memberBots(for: room),
             lastPreview: roomLastMessagePreviews[room.id],
             highlightQuery: highlightQuery,

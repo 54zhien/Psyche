@@ -34,9 +34,10 @@ struct BloubAvatar: View {
         Group {
             if !snapshot && !reduceMotion && (live ?? (size >= 40 || activity != .idle)) {
                 AnimatedPortrait(style: style, activity: activity, enabled: scene == .active)
+            } else if snapshot {
+                Image(uiImage: BloubEngine.Still(style, activity).snapshot()).resizable()
             } else {
-                Image(uiImage: style.image(face: activity))
-                    .resizable()
+                StillPortrait(request: BloubEngine.Still(style, activity))
             }
         }
         .frame(width: canvas, height: canvas)
@@ -75,6 +76,26 @@ struct BloubAvatarPreview: View {
         }
         .onChange(of: reduceMotion) { reduced in if reduced { playing = false } }
         .disabled(reduceMotion)
+    }
+}
+
+private struct StillPortrait: View {
+    let request: BloubEngine.Still
+    @State private var result: (request: BloubEngine.Still, image: UIImage)?
+
+    var body: some View {
+        Group {
+            if let result, result.request == request {
+                Image(uiImage: result.image).resizable()
+            } else if let image = request.cached {
+                Image(uiImage: image).resizable()
+            } else {
+                Color.clear.task(id: request) {
+                    let image = await request.load()
+                    if !Task.isCancelled { result = (request, image) }
+                }
+            }
+        }
     }
 }
 

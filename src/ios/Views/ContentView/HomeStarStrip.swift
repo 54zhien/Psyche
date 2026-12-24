@@ -1,62 +1,76 @@
-//
-//  HomeStarStrip.swift
-//  Psyche - Home top star area (Main Bot + starred group chats)
-//
-
 import SwiftUI
 
-/// Top-of-home star strip. The Main Bot is centered when it is the only
-/// starred item; starred group chats sit to its right in a horizontal scroll.
 struct HomeStarStrip: View {
-    let mainBot: BotProfile?
-    let starredRooms: [BotRoom]
+    let items: [HomeChatItem]
+    let motion: Namespace.ID
     let memberBots: (BotRoom) -> [BotProfile]
     let statusForBot: (BotProfile) -> HomeFilterKind
     let onOpenBot: (BotProfile) -> Void
     let onEditBot: (BotProfile) -> Void
+    let onToggleBotPin: (BotProfile) -> Void
+    let onDeleteBot: (BotProfile) -> Void
     let onOpenRoom: (String) -> Void
     let onRoomSettings: (BotRoom) -> Void
     let onDeleteRoom: (BotRoom) -> Void
     let onToggleRoomPin: (BotRoom) -> Void
+    @State private var page = 0
+    @ScaledMetric(relativeTo: .footnote) private var labelHeight: CGFloat = 22
 
     var body: some View {
-        if mainBot == nil && starredRooms.isEmpty {
-            EmptyView()
-        } else if starredRooms.isEmpty, let mainBot {
-            mainTile(mainBot)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: HomeDockMetrics.starTileSpacing) {
-                    if let mainBot {
-                        mainTile(mainBot)
+        GeometryReader { proxy in
+            let gap = HomeDockMetrics.starTileSpacing
+            let capacity = max(1, Int((proxy.size.width - 20 + gap) / (HomeDockMetrics.starTileWidth + gap)))
+            let count = (items.count + capacity - 1) / capacity
+            if count <= 1 {
+                tiles(items[...])
+            } else {
+                VStack(spacing: 4) {
+                    TabView(selection: $page) {
+                        ForEach(0..<count, id: \.self) { index in
+                            tiles(items.dropFirst(index * capacity).prefix(capacity)).tag(index)
+                        }
                     }
-                    ForEach(starredRooms, id: \.id) { room in
-                        roomTile(room)
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    HStack(spacing: 5) {
+                        ForEach(0..<count, id: \.self) { index in
+                            Circle()
+                                .fill(index == page ? PsycheColors.textPrimary : PsycheColors.borderDefault)
+                                .frame(width: 5, height: 5)
+                        }
                     }
+                    .accessibilityHidden(true)
                 }
-                .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+                .onChange(of: count) { total in page = min(page, total - 1) }
             }
-            .padding(.vertical, 4)
         }
+        .frame(height: HomeDockMetrics.starAvatarSize + labelHeight + 24)
+        .onChange(of: items.map(\.id)) { _ in page = 0 }
     }
 
-    private func mainTile(_ bot: BotProfile) -> some View {
-        HomeStarTile(
-            title: bot.name,
-            action: { onOpenBot(bot) }
-        ) {
-            HomeStarMainAvatar(
-                bot: bot,
-                status: statusForBot(bot),
-                size: HomeDockMetrics.starAvatarSize
-            )
+    private func tiles(_ items: ArraySlice<HomeChatItem>) -> some View {
+        HStack(alignment: .top, spacing: HomeDockMetrics.starTileSpacing) {
+            ForEach(items) { item in
+                switch item {
+                case .bot(let bot): botTile(bot)
+                case .room(let room): roomTile(room)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+
+    private func botTile(_ bot: BotProfile) -> some View {
+        let main = bot.isMain || bot.id == BotProfile.defaultMainId
+        return HomeStarTile(title: bot.name, action: { onOpenBot(bot) }) {
+            HomeStarBotAvatar(bot: bot, status: statusForBot(bot), size: HomeDockMetrics.starAvatarSize)
+                .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
         }
         .contextMenu {
             HomeBotContextMenu(
                 bot: bot,
-                onEdit: { onEditBot(bot) }
+                onEdit: { onEditBot(bot) },
+                onTogglePin: main ? nil : { onToggleBotPin(bot) },
+                onDelete: main ? nil : { onDeleteBot(bot) }
             )
         }
     }
@@ -71,6 +85,10 @@ struct HomeStarStrip: View {
                 members: memberBots(room),
                 size: HomeDockMetrics.starAvatarSize
             )
+            .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
+            .overlay(alignment: .bottomLeading) {
+                HomeStarBadge().offset(x: 9, y: -6)
+            }
         }
         .contextMenu {
             HomeRoomContextMenu(
@@ -110,9 +128,9 @@ private struct HomeStarTile<Avatar: View>: View {
     }
 }
 
-// MARK: - Main Bot Avatar
+// MARK: - Starred Bot Avatar
 
-private struct HomeStarMainAvatar: View {
+private struct HomeStarBotAvatar: View {
     let bot: BotProfile
     let status: HomeFilterKind
     let size: CGFloat
@@ -123,10 +141,10 @@ private struct HomeStarMainAvatar: View {
             size: size, botID: bot.id,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: size),
-            activity: status.portraitActivity
+            activity: status.portraitActivity, live: status == .working || status == .needsReply
         )
             .overlay(alignment: .bottomTrailing) {
-                HomeStarBadge()
+                HomeStarBadge().offset(x: -10, y: -9)
             }
             .overlay(alignment: .topTrailing) {
                 if status == .working || status == .scheduled {
@@ -140,13 +158,13 @@ private struct HomeStarMainAvatar: View {
 
 private struct HomeStarBadge: View {
     var body: some View {
-        PsycheIconView(.starFilled, size: 16)
+        PsycheIconView(.starFilled, size: 22)
             .foregroundStyle(.yellow)
             .background {
-                PsycheKeylineIconView(assetName: "keyline_star_border", size: 24)
+                PsycheKeylineIconView(assetName: "keyline_star_border", size: 31)
                     .foregroundStyle(PsycheColors.bgCanvas)
             }
-            .frame(width: 24, height: 24)
+            .frame(width: 31, height: 31)
             .accessibilityHidden(true)
     }
 }
@@ -156,8 +174,8 @@ private struct HomeStarBadge: View {
 /// Composite avatar for a multi-Bot room: up to three member avatars stacked
 /// left-to-right with an app-background ring so each overlaps the previous
 /// one (later members on top), plus a `+N` overflow badge, falling back to the
-/// room icon when no member profile can be resolved. Scales from 80pt list
-/// rows to 96pt stars.
+/// room icon when no member profile can be resolved. Scales from 88pt list
+/// rows to 104pt stars.
 struct HomeRoomAvatarView: View {
     let room: BotRoom
     let members: [BotProfile]
@@ -193,7 +211,7 @@ struct HomeRoomAvatarView: View {
 
     private var memberCluster: some View {
         let count = shownMembers.count
-        let avatarSize = size * 0.62
+        let avatarSize = size * 0.68
         let step = count > 1 ? (size - avatarSize) / CGFloat(count - 1) : 0
         let clusterWidth = avatarSize + step * CGFloat(max(0, count - 1))
         return ZStack(alignment: .leading) {
@@ -223,7 +241,7 @@ struct HomeRoomAvatarView: View {
             size: avatarSize, botID: bot.id,
             ringColor: PsycheColors.bgCanvas,
             ringWidth: HomeDockMetrics.avatarRingWidth(for: avatarSize),
-            activity: .idle
+            activity: .idle, live: false
         )
     }
 

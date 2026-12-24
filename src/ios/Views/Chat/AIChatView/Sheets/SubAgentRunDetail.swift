@@ -315,7 +315,7 @@ struct SubAgentStatChips: View {
 
     private func chip(_ symbol: String, _ text: String, tint: Color? = nil, label: String? = nil) -> some View {
         HStack(spacing: PsycheSpacing.xs) {
-            PsycheIconView(systemName: symbol, size: 11, fallbackWeight: .semibold)
+            PsycheIconView(systemName: symbol, size: 11)
                 .foregroundStyle(tint ?? PsycheColors.iconSecondary)
                 .accessibilityHidden(true)
             // Proportional with fixed-width digits: a monospaced face spread
@@ -467,7 +467,7 @@ struct SubAgentToolTimelineCard: View {
                     ChipFlow(spacing: PsycheSpacing.xsPlus) {
                         ForEach(Array(split.enumerated()), id: \.offset) { _, entry in
                             HStack(spacing: PsycheSpacing.xs) {
-                                PsycheIconView(systemName: HelperAccent.symbol(forTool: entry.tool), size: 9, fallbackWeight: .semibold)
+                                PsycheIconView(systemName: HelperAccent.symbol(forTool: entry.tool), size: 9)
                                     .accessibilityHidden(true)
                                 Text("\(HelperAccent.displayName(forTool: entry.tool)) ×\(entry.count)")
                                     .font(PsycheTypography.labelSmall.weight(.medium))
@@ -510,7 +510,7 @@ struct SubAgentToolTimelineCard: View {
                 .frame(width: PsycheSpacing.mdPlus, height: PsycheSpacing.lg)
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 HStack(spacing: PsycheSpacing.xs) {
-                    PsycheIconView(systemName: HelperAccent.symbol(forTool: call.tool), size: 11, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: HelperAccent.symbol(forTool: call.tool), size: 11)
                         .accessibilityHidden(true)
                     Text(HelperAccent.displayName(forTool: call.tool))
                         .font(PsycheTypography.labelMedium)

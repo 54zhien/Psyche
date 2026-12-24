@@ -36,7 +36,7 @@ extension ToolLiveSheet {
                         activeSheet = .takeoverBrowser
                     } label: {
                         ZStack {
-                            PsycheIconView(systemName: "hand.point.up.left", size: 13, fallbackWeight: .semibold)
+                            PsycheIconView(systemName: "hand.point.up.left", size: 13)
                                 .offset(x: -2, y: -1)
                             PsycheIconView(systemName: "globe")
                                 .font(.system(size: 8, weight: .bold))

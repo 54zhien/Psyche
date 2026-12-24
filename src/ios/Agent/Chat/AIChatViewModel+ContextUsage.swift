@@ -178,11 +178,6 @@ extension AIChatViewModel {
     var currentModelSupportsReasoning: Bool {
         let store = ProviderConfigStore.shared
 
-        // Try session binding first
-        if let sid = sessionId, let binding = store.binding(for: sid) {
-            return checkBindingSupportsReasoning(binding, store: store)
-        }
-
         if let entry = resolveCurrentEntry() {
             return Self.entryAllowsReasoning(entry, store: store)
         }
@@ -245,24 +240,14 @@ extension AIChatViewModel {
         }
     }
 
-    private func checkBindingSupportsReasoning(_ binding: SessionModelBinding, store: ProviderConfigStore) -> Bool {
-        guard let entry = store.entry(for: binding.primarySource.preferredReference) else { return false }
-        return Self.entryAllowsReasoning(entry, store: store)
-    }
-
     /// Max output tokens of the current model (from models.dev).
     var currentModelMaxOutputTokens: Int? {
-        guard let sid = sessionId,
-              let binding = ProviderConfigStore.shared.binding(for: sid) else { return nil }
-        guard let entry = ProviderConfigStore.shared.entry(for: binding.primarySource.preferredReference) else { return nil }
-        return entry.model.maxOutputTokens
+        resolveCurrentEntry()?.model.maxOutputTokens
     }
 
     /// Thinking mode info for the current model.
     var currentModelThinkingInfo: (supported: Bool, enabled: Bool, level: String)? {
-        guard let sid = sessionId,
-              let binding = ProviderConfigStore.shared.binding(for: sid) else { return nil }
-        guard let entry = ProviderConfigStore.shared.entry(for: binding.primarySource.preferredReference),
+        guard let entry = resolveCurrentEntry(),
               let instance = ProviderConfigStore.shared.instance(for: entry.providerInstanceId) else { return nil }
         let model = entry.model
         // Use the same allow-rule as `currentModelSupportsReasoning` so the
@@ -270,14 +255,13 @@ extension AIChatViewModel {
         // availability: `nil` allowed, and custom-base OpenAI-compatible
         // providers also allowed even when explicitly `false`.
         let supported = Self.entryAllowsReasoning(entry, store: ProviderConfigStore.shared)
-        let cfg = ProviderConfigStore.shared.inferenceConfig(for: sid) ?? SessionInferenceConfig()
-        let enabled = cfg.thinkingEnabled
+        let thinkLvl = currentThinkingLevel
+        let enabled = thinkLvl.isEnabled
 
         let level: String
         if !enabled {
             level = "—"
         } else {
-            let thinkLvl = cfg.thinkingLevel
             switch instance.providerType {
             case .anthropic:
                 level = "budget: \(AnthropicAgentProvider.thinkingBudget(for: model, maxTokens: 64000, level: thinkLvl))"

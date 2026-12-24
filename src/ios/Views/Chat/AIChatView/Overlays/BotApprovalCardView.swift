@@ -113,7 +113,7 @@ struct BotApprovalCardView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: PsycheSpacing.xs) {
-                    PsycheIconView(systemName: "hand.raised.fill", size: 10, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: "hand.raised.fill", size: 10)
                         .foregroundStyle(PsycheColors.statusWarningText)
                     Text(AppLocalized("Permission needed"))
                         .font(PsycheTypography.labelMedium)
@@ -144,7 +144,7 @@ struct BotApprovalCardView: View {
 
     private var toolRow: some View {
         HStack(spacing: PsycheSpacing.sm) {
-            PsycheIconView(systemName: "wrench.and.screwdriver", size: 13, fallbackWeight: .medium)
+            PsycheIconView(systemName: "wrench.and.screwdriver", size: 13)
                 .foregroundStyle(PsycheColors.iconAccent)
             Text(verbatim: request.toolName)
                 .font(PsycheTypography.code)

@@ -203,8 +203,8 @@ struct BotAPISettingsView: View {
                 }
                 .settingsNovaListCardRow()
             } else if let bot {
-                Picker(
-                    "Bot",
+                SettingsMenuPicker(
+                    "Bot", value: Text(verbatim: bot.name),
                     selection: Binding(
                         get: { bot.id },
                         set: { newValue in
@@ -217,7 +217,6 @@ struct BotAPISettingsView: View {
                         Text(candidate.name).tag(candidate.id)
                     }
                 }
-                .pickerStyle(.menu)
                 .settingsNovaListCardRow()
 
                 if endpoints.isEmpty {

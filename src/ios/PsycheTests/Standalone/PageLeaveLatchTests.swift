@@ -113,7 +113,7 @@ try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: t
 let mainFile = tmp.appendingPathComponent("main.swift")
 try? harness.write(to: mainFile, atomically: true, encoding: .utf8)
 let exe = tmp.appendingPathComponent("t").path
-let (cs, cout) = run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5", mainFile.path, "-o", exe])
+let (cs, cout) = run("/usr/bin/env", ["swiftc", "-swift-version", "5", mainFile.path, "-o", exe])
 guard cs == 0 else { print("❌ compile failed\n\(cout)"); exit(1) }
 let (_, rout) = run(exe, [])
 var r: [String: String] = [:]
@@ -136,11 +136,17 @@ check("new/quick-back/new/wait x3: only the waited pages focus", r["alternating"
 check("after onDisappear still refused", r["afterOnDisappear"] == "false")
 
 print("\n2. Wiring")
-let controller = between(hookFile, "final class Controller: UIViewController {", "// BEGIN PageLeaveLatch") ?? ""
+let controller = between(hookFile, "final class Controller: UIViewController, UIGestureRecognizerDelegate {", "// BEGIN PageLeaveLatch") ?? ""
 check("hook controller calls onWillAppear from viewWillAppear",
       controller.contains("override func viewWillAppear(_ animated: Bool) {\n            super.viewWillAppear(animated)\n            onWillAppear()"))
 check("hook action still runs only for committed leaves (cancelled swipe skipped)",
       controller.contains("guard !context.isCancelled else { return }\n                self?.action()"))
+check("the hidden navigation bar keeps the system edge swipe scoped to the chat page",
+      controller.contains("nav.interactivePopGestureRecognizer")
+      && controller.contains("nav.viewControllers.count > 1")
+      && controller.contains("return view.isDescendant(of: page)")
+      && controller.contains("gesture.delegate = previousDelegate")
+      && controller.contains("gesture.isEnabled = previouslyEnabled"))
 check("hook refreshes both closures on update",
       hookFile.contains("controller.action = action\n        controller.onWillAppear = onWillAppear"))
 check("chat latches leaving first, then releases focus as before (8bb07702c kept)",
@@ -149,11 +155,11 @@ check("chat latches leaving first, then releases focus as before (8bb07702c kept
 check("hook closures capture the latch, not the view",
       chat.contains("}, onWillAppear: { [pageLeaveLatch] in\n            pageLeaveLatch.markAppeared()"))
 check("onAppear clears the latch too",
-      chat.contains("isChatViewVisible = true\n            pageLeaveLatch.markAppeared()"))
+      chat.contains("isChatViewVisible = true\n        pageLeaveLatch.markAppeared()"))
 check("draft 0.6 s autofocus uses the guard",
-      chat.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {\n                    guard composerFocusLossRevision == focusRevision,\n                          !hasOverlayPresented, canRunDelayedComposerFocus(\"draft\") else { return }"))
+      chat.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {\n                guard composerFocusLossRevision == focusRevision,\n                      !hasOverlayPresented, canRunDelayedComposerFocus(\"draft\") else { return }"))
 check("after-reply 1.5 s autofocus uses the guard",
-      chat.contains("guard composerFocusLossRevision == focusRevision,\n                              !hasOverlayPresented, canRunDelayedComposerFocus(\"after-reply\") else { return }"))
+      chat.contains("guard composerFocusLossRevision == focusRevision,\n                          !hasOverlayPresented, canRunDelayedComposerFocus(\"after-reply\") else { return }"))
 check("share 0.3 s and transfer 0.6 s use the guard",
       share.contains("guard self.canRunDelayedComposerFocus(\"share\") else { return }")
       && share.contains("guard self.canRunDelayedComposerFocus(\"transfer\") else { return }"))

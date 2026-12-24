@@ -240,16 +240,11 @@ struct AppearanceSettingsView: View {
 
     private var themeSection: some View {
         PsycheSettingsNovaSection {
-            Menu {
-                Picker("Appearance", selection: $appearanceMode) {
-                    Text("System").tag(0)
-                    Text("Light").tag(1)
-                    Text("Dark").tag(2)
-                }
-            } label: {
-                SettingsNovaPickerLabel(title: "Appearance", value: Text(appearanceLabel))
+            SettingsMenuPicker("Appearance", value: Text(appearanceLabel), selection: $appearanceMode) {
+                Text("System").tag(0)
+                Text("Light").tag(1)
+                Text("Dark").tag(2)
             }
-            .buttonStyle(PsychePressableButtonStyle())
 
             if UIApplication.shared.supportsAlternateIcons {
                 PsycheSettingsNovaDivider()
@@ -274,25 +269,14 @@ struct AppearanceSettingsView: View {
 
     private var appIconPicker: some View {
         let current = iconOptions.first { $0.id == appIconMode } ?? iconOptions[0]
-        return Menu {
-            Picker("App Icon", selection: Binding(get: { appIconMode }, set: changeAppIcon)) {
-                ForEach(iconOptions) { option in
-                    Text(LocalizedStringKey(option.title)).tag(option.id)
-                }
-            }
-        } label: {
-            PsycheSettingsNovaRowContent(title: "App Icon", subtitle: nil, systemImage: nil, tint: nil, showsDisclosure: false) {
-                PsycheAppIconPreview()
-                    .frame(width: 28, height: 28)
-                    .clipShape(RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous))
-                    .accessibilityHidden(true)
-                Text(LocalizedStringKey(current.title))
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
+        return SettingsMenuPicker(
+            "App Icon", value: Text(LocalizedStringKey(current.title)),
+            selection: Binding(get: { appIconMode }, set: changeAppIcon), showsAppIcon: true
+        ) {
+            ForEach(iconOptions) { option in
+                Text(LocalizedStringKey(option.title)).tag(option.id)
             }
         }
-        .buttonStyle(PsychePressableButtonStyle())
     }
 
     private func changeAppIcon(_ id: Int) {
@@ -312,24 +296,18 @@ struct AppearanceSettingsView: View {
     }
 
     private var languagePicker: some View {
-        Menu {
-            Picker("Language", selection: Binding(get: { appLanguage }, set: changeLanguage)) {
-                ForEach(supportedLanguages) { lang in
-                    if lang.flag.isEmpty {
-                        Text("System").tag(lang.id)
-                    } else {
-                        Text("\(lang.flag) \(lang.name)").tag(lang.id)
-                    }
+        SettingsMenuPicker(
+            "App Language", value: Text(verbatim: languageLabel),
+            selection: Binding(get: { appLanguage }, set: changeLanguage)
+        ) {
+            ForEach(supportedLanguages) { lang in
+                if lang.flag.isEmpty {
+                    Text("System").tag(lang.id)
+                } else {
+                    Text("\(lang.flag) \(lang.name)").tag(lang.id)
                 }
             }
-        } label: {
-            PsycheSettingsNovaRowContent(title: "App Language", subtitle: nil, systemImage: nil, tint: nil) {
-                Text(verbatim: languageLabel)
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-            }
         }
-        .buttonStyle(PsychePressableButtonStyle())
     }
 
     private var languageLabel: String {
@@ -404,17 +382,7 @@ struct AppearanceSettingsView: View {
     ) -> some View {
         control()
             .tint(.green)
-        .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
-    }
-
-    /// UserDefaults-backed binding (not @AppStorage: the key is read at
-    /// title-generation time in AIChatViewModel, so a plain defaults write is
-    /// the single source of truth).
-    private var autoGroupingBinding: Binding<Bool> {
-        Binding(
-            get: { UserDefaults.standard.bool(forKey: "autoGroupingEnabled") },
-            set: { UserDefaults.standard.set($0, forKey: "autoGroupingEnabled") }
-        )
+            .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
     }
 }
 
@@ -451,23 +419,14 @@ struct SettingsKeepAwakeSection: View {
                     .tint(.green)
                     .settingsNovaControlRow()
                 if keepScreenAwakeDuringTasks {
-                    Picker(AppLocalized("Screen Saver"), selection: $alwaysOnIdleSeconds) {
+                    SettingsMenuPicker(
+                        "Screen Saver", value: Text(Self.screenSaverLabel(alwaysOnIdleSeconds)),
+                        selection: $alwaysOnIdleSeconds
+                    ) {
                         ForEach(screenSaverChoices, id: \.self) { seconds in
                             Text(Self.screenSaverLabel(seconds)).tag(seconds)
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .tint(PsycheColors.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .overlay(alignment: .leading) {
-                        Text(AppLocalized("Screen Saver"))
-                            .font(PsycheTypography.bodyLarge)
-                            .foregroundStyle(PsycheColors.textPrimary)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    .settingsNovaControlRow()
                     .overlay(alignment: .top) {
                         PsycheSettingsNovaDivider()
                     }

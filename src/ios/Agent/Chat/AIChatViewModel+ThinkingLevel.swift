@@ -26,7 +26,8 @@ extension AIChatViewModel {
 
     var currentThinkingLevel: ThinkingLevel {
         let stored: ThinkingLevel = {
-            if let sid = sessionId, let cfg = ProviderConfigStore.shared.inferenceConfig(for: sid) {
+            if let sid = sessionId, let cfg = ProviderConfigStore.shared.inferenceConfig(for: sid),
+               cfg.inheritsThinkingLevel != true {
                 return cfg.thinkingLevel
             }
             return pendingThinkingLevel ?? activeBotProfile?.thinkingLevelOverride ?? .off
@@ -45,13 +46,11 @@ extension AIChatViewModel {
         return levels.last(where: { $0 <= clamped }) ?? levels[0]
     }
 
-    @discardableResult
-    func flushPendingThinkingLevel() -> Bool {
-        guard let pending = pendingThinkingLevel, let sid = sessionId else { return false }
+    func flushPendingThinkingLevel() {
+        guard let pending = pendingThinkingLevel, let sid = sessionId else { return }
         var cfg = ProviderConfigStore.shared.inferenceConfig(for: sid) ?? SessionInferenceConfig()
         cfg.thinkingLevel = pending
         ProviderConfigStore.shared.setInferenceConfig(cfg, for: sid)
         pendingThinkingLevel = nil
-        return true
     }
 }

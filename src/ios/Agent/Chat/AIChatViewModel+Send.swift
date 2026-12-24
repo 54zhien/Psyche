@@ -674,6 +674,17 @@ extension AIChatViewModel {
     func retry() {
         settlePendingStop(before: "retry")  // [T-stop-cleanup-before-new-turn]
         guard !isProcessing else { return }
+        if let target = modelRetryMessageID {
+            guard let tail = messages.last, tail.id == target, !tail.isQueued else { return }
+            if tail.role == .user {
+                // The prompt and attachments have already been persisted.
+                // Reuse their history entry, including a merged queue drain.
+                guard let history = agentHistory.last, history.role == .user,
+                      tail.historyAnchorId == history.anchorId else { return }
+                resumeUnansweredUserTurn()
+                return
+            }
+        }
         guard let lastMsg = messages.last, lastMsg.role == .assistant else { return }
 
         // [T-ios-retry-keyboard] This turn exists because the user re-sent an

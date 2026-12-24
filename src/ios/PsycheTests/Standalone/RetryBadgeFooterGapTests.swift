@@ -46,26 +46,12 @@ func between(_ s: String, _ a: String, _ b: String) -> String? {
     return String(s[r1.upperBound..<r2.lowerBound])
 }
 
-print("1. A marker on the indicator's own line adds no height")
-do {
-    // Footer: VStack(spacing: 8) { typing row } + .padding(.vertical, 2).
-    let typingLine: Double = 18, pad: Double = 2
-    let markerHeight: Double = 11 + 2 * 2          // 11pt glyph + 2pt vertical padding
-    let before = typingLine + 2 * pad
-    let after = max(typingLine, markerHeight) + 2 * pad
-    check("indicator-only footer ≈ 22pt", before == 22)
-    check("with the marker beside it, still 22pt (no overflow, no shift)", after == before)
-    let oldBadgeRow = typingLine + 8 + 22 + 2 * pad
-    check("the old badge row made it 52pt - the overflow that shifted the indicator", oldBadgeRow == 52)
-}
-
-print("\n2. Wiring")
 let list = messageListV3Source()
-let legacy = source("Views/Chat/ChatMessageViews.swift")
-check("no \"↻ N\" badge in the V3 footer or the legacy footer",
-      !list.contains("streamInterruptBadge") && !legacy.contains("streamInterruptBadge"))
-check("no footer row depends on streamInterruptCount any more",
-      !list.contains("streamInterruptCount") && !legacy.contains("streamInterruptCount > 0"))
+let blockView = source("Views/Chat/AssistantBlockView.swift")
+check("the live indicator is sized like the chat avatar",
+      blockView.contains("size: BotBubbleMetrics.avatarSize, botID: botID, activity: .thinking, live: true"))
+check("stream interruptions no longer add a separate row",
+      !list.contains("streamInterruptBadge") && !list.contains("streamInterruptCount"))
 let shape = between(list, "struct FooterHeightShape: Equatable {", "\n        }\n") ?? ""
 check("FooterHeightShape no longer carries the badge field",
       !shape.isEmpty && !shape.contains("showsInterruptBadge"))
@@ -83,7 +69,7 @@ check("the details sheet hangs off the footer's zero-size overlay (no self-sizin
       && overlay.contains("RetryLogSheet(key: retryLogKey)"))
 check("the footer is handed the conversation's retry-log key",
       list.contains("retryLogKey: vm.retryLogKey"))
-check("the iOS countdown pill and red error box are untouched",
+check("automatic retries still report their countdown",
       list.contains("Text(\"Retry in \\(bridge.autoRetryCountdown)s (\\(bridge.autoRetryAttempt)/\\(AIChatViewModel.retryDelays.count))\")"))
 
 print(failures == 0 ? "\n✅ ALL PASSED" : "\n❌ \(failures) FAILED")

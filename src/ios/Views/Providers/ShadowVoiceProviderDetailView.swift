@@ -33,7 +33,7 @@ struct ShadowVoiceProviderDetailView: View {
                             .foregroundStyle(PsycheColors.textPrimary)
                     }
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
                 if let base = instance?.effectiveCustomBaseURL {
                     LabeledContent {
                         Text(base)
@@ -49,7 +49,7 @@ struct ShadowVoiceProviderDetailView: View {
                                 .foregroundStyle(PsycheColors.textPrimary)
                         }
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 }
             } footer: {
                 Text("This voice service shares the API key and endpoint of its provider. To change them, edit that provider.",
@@ -60,7 +60,7 @@ struct ShadowVoiceProviderDetailView: View {
                 Section {
                     ForEach(asr) { entry in
                         modelRow(entry, systemImage: "waveform.and.mic", tint: .purple)
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                     }
                 } header: {
                     Text(AppLocalized("Speech to Text", comment: "ASR section"))
@@ -72,7 +72,7 @@ struct ShadowVoiceProviderDetailView: View {
                 Section {
                     ForEach(tts) { entry in
                         modelRow(entry, systemImage: "speaker.wave.2.fill", tint: .green)
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                     }
                 } header: {
                     Text(AppLocalized("Text to Speech", comment: "TTS section"))
@@ -89,7 +89,7 @@ struct ShadowVoiceProviderDetailView: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             } footer: {
                 Text("Turn off to hide this voice service. The provider's text models are unaffected.",
                      comment: "Shadow voice toggle note")

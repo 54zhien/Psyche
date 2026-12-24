@@ -38,23 +38,14 @@ extension OpenAIAgentProvider {
     /// (MiMo-2.5/Pro → 400 literal_error; Agnes → 422 unknown variant).
     static func reasoningEffort(for model: LLMModel, level: ThinkingLevel = .medium) -> String? {
         guard model.supportsReasoning ?? false else { return nil }
-        return switch level {
-        case .off: nil
-        case .low: "low"
-        case .medium: "medium"
-        case .high: "high"
-        case .xhigh: "xhigh"
-        // [T-ios-ultra-effort-clamp] Ultra is a CLIENT-SIDE "Max + multi-agent
-        // orchestration" toggle, not a server reasoning-effort tier. The wire
-        // `reasoning.effort` field tops out at "max": ChatGPT/Codex compact
-        // endpoints reject a literal "ultra" (400 invalid effort / silently
-        // ignored), and CLIProxyAPI / sub2api both send "max" for Ultra (their
-        // forwarding registries list levels only up to "max"; the "ultra" entry
-        // is display-manifest-only and never enters the request body). So clamp
-        // ultra → "max" here. If/when we implement the orchestration layer it
-        // stays a local behavior; the effort string never becomes "ultra".
-        case .max, .ultra: "max"
-        }
+        guard level.isEnabled else { return nil }
+        let authoritative = model.effortDeclarationIsAuthoritative == true
+        let requested = wireEffort(for: level, declared: model.reasoningEffortValues,
+                                   authoritative: authoritative)
+        // Existing sessions can carry an old tier after switching providers.
+        guard authoritative else { return requested }
+        guard model.declaresNoEffortTiers != true else { return nil }
+        return clampEffort(requested, to: model.reasoningEffortValues)
     }
 
     /// Inject provider-specific thinking parameters into the Chat Completions request body.
@@ -153,10 +144,12 @@ extension OpenAIAgentProvider {
     /// `.off` maps to "low" so callers can use this unconditionally — every
     /// caller guards on `level.isEnabled` first, and the OFF wire value is
     /// chosen separately by `explicitOffEffort`.
-    /// [T-ios-ultra-effort-clamp] `.ultra` is a client-side orchestration
-    /// concept; on the wire it tops out at "max".
-    static func wireEffort(for level: ThinkingLevel) -> String {
-        switch level {
+    /// Legacy and undeclared endpoints only accept Max. Ultra requires
+    /// a positive declaration for this provider, never a family-name guess.
+    static func wireEffort(for level: ThinkingLevel, declared: [String]? = nil,
+                           authoritative: Bool = false) -> String {
+        if level == .ultra, authoritative, declared?.contains("ultra") == true { return "ultra" }
+        return switch level {
         case .off, .low: "low"
         case .medium: "medium"
         case .high: "high"
@@ -186,7 +179,7 @@ extension OpenAIAgentProvider {
         // Canonical weakest → strongest ladder. Anything the catalog lists that
         // isn't on this ladder (unknown future tier) is ignored for ordering
         // purposes but still honored by the exact-match check above.
-        let ladder = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+        let ladder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
         guard let want = ladder.firstIndex(of: effort) else { return effort }
         let declared = values.compactMap { v in ladder.firstIndex(of: v).map { ($0, v) } }
             .sorted { $0.0 < $1.0 }

@@ -162,7 +162,7 @@ do {
         check("user bubbles are excluded from the cell-level inset",
               cell.contains("message.agentCallback != nil ?"))
         let views = codeOnly(source("Views/Chat/ChatMessageViews.swift"))
-        check("…and userRow still pads itself", views.contains(".padding(.horizontal, 16)"))
+        check("…and userRow still pads itself", views.contains(".padding(.horizontal, BotBubbleMetrics.rowMargin)"))
 
         // The leading alignment from the earlier half-fix must survive — without
         // it the card would sit centred in the column again. Scoped to this

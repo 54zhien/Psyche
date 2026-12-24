@@ -563,7 +563,7 @@ enum ThinkingRuleResolver {
         case .reasoningEffortNested:
             // OpenRouter: omit entirely when off.
             guard ctx.level.isEnabled else { return (nil, nil) }
-            let effort = OpenAIAgentProvider.wireEffort(for: ctx.level)
+            let effort = Self.requestedEffort(ctx)
             body["reasoning"] = ["effort": effort]
             return (effort, effort)
 
@@ -646,14 +646,14 @@ enum ThinkingRuleResolver {
                 }
                 return (nil, nil)
             }
-            let requested = OpenAIAgentProvider.wireEffort(for: ctx.level)
+            let requested = Self.requestedEffort(ctx)
             let clamped = OpenAIAgentProvider.clampEffort(requested, to: ctx.declaredEffortValues)
             body["reasoning_effort"] = clamped
             return (requested, clamped)
 
         case .deepSeekSibling:
             if ctx.level.isEnabled {
-                let requested = OpenAIAgentProvider.wireEffort(for: ctx.level)
+                let requested = Self.requestedEffort(ctx)
                 let clamped = OpenAIAgentProvider.clampEffort(requested, to: ctx.declaredEffortValues)
                 body["thinking"] = ["type": "enabled"]
                 body["reasoning_effort"] = clamped
@@ -950,13 +950,20 @@ enum ThinkingRuleResolver {
     /// Rebuilding the minimal model it reads keeps the resolver decoupled from LLMModel's
     /// full surface without duplicating the tier-selection logic.
     private static func modelShim(_ ctx: ThinkingResolveContext) -> LLMModel {
-        LLMModel(
+        var model = LLMModel(
             id: ctx.modelId,
             displayName: ctx.modelId,
             provider: "resolver",
             supportsReasoning: ctx.supportsReasoning,
             reasoningEffortValues: ctx.declaredEffortValues
         )
+        model.effortDeclarationIsAuthoritative = ctx.effortDeclarationIsAuthoritative
+        return model
+    }
+
+    private static func requestedEffort(_ ctx: ThinkingResolveContext) -> String {
+        OpenAIAgentProvider.wireEffort(for: ctx.level, declared: ctx.declaredEffortValues,
+                                      authoritative: ctx.effortDeclarationIsAuthoritative)
     }
 
     /// [T-thinking-rules-phase2] The built-in rules as the UI should DISPLAY them.

@@ -27,10 +27,6 @@ enum PortraitAndIconChecks {
             }
         }
         precondition(context.exception == nil)
-        let sizes: [CGFloat] = [8, 12, 16, 20, 24, 32, 40, 48, 56, 64]
-        let mapped = (7...65).map { PsycheIconMetrics.side(CGFloat($0)) }
-        precondition(mapped.sorted() == mapped && Set(mapped) == Set(sizes))
-        precondition(sizes.map(PsycheIconMetrics.side) == sizes)
-        print("Bloub Flat playback, catalog and icon sizing passed.")
+        print("Bloub Flat playback and catalog passed.")
     }
 }

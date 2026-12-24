@@ -764,16 +764,6 @@ extension AIChatViewModel {
         let mountElapsed = (CFAbsoluteTimeGetCurrent() - mountStart) * 1000
         logger.info("🔍MOUNT loadSession Phase4 done in \(String(format: "%.1f", mountElapsed))ms")
 
-        if let session = await ChatStore.shared.getSession(sessionId) {
-            if session.title != nil {
-                titleGenAttempts = 3 // max out so no more attempts
-            }
-            cachedSessionModelId = session.modelId
-        }
-
-        // Only seed an unbound session from an explicitly configured model.
-        ensureSessionBindingFromDefaults(sessionId: sessionId)
-
         // Detect interrupted agent loop:
         // Case A: last history entry is user with all toolResult parts → tools completed, next model call never happened
         // Case B: last history entry is assistant with toolUse parts → model called tools, but they never executed

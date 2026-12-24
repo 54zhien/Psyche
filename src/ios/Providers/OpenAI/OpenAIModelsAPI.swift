@@ -293,6 +293,30 @@ enum OpenAIModelsAPI {
     }
     // END codexCatalogVisibility
 
+    /// Codex returns objects with an effort field. Compatible endpoints can
+    /// also return a list of strings. Preserve gaps and explicit off tiers.
+    static func applyReasoningMetadata(_ item: [String: Any], to model: inout LLMModel) {
+        let raw = (item["supported_reasoning_levels"] as? [Any])
+            ?? (item["reasoning_effort"] as? [Any])
+            ?? (item["supported_reasoning_efforts"] as? [Any])
+        if let supported = codexCatalogSupportsReasoning(item) {
+            model.supportsReasoning = supported
+            model.reasoningReportedByEndpoint = true
+        }
+        guard let raw else { return }
+        let tiers = raw.compactMap { value -> String? in
+            let fields = value as? [String: Any]
+            let level = (value as? String) ?? (fields?["effort"] as? String) ?? (fields?["level"] as? String)
+            return level?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }.filter { !$0.isEmpty }
+        guard !tiers.isEmpty || raw.isEmpty else { return }
+        model.reasoningReportedByEndpoint = true
+        model.effortDeclarationIsAuthoritative = true
+        model.reasoningEffortValues = tiers
+        model.declaresNoEffortTiers = tiers.isEmpty
+        if !tiers.isEmpty && model.supportsReasoning == nil { model.supportsReasoning = true }
+    }
+
     /// Map the Codex catalogue onto `LLMModel`.
     ///
     /// Tolerant of shape: the payload has been seen as a bare array and as an
@@ -344,9 +368,7 @@ enum OpenAIModelsAPI {
             // left the flag nil for every discovered model, and for an id
             // models.dev does not know yet (gpt-6.1-sol) it stayed nil — which
             // collapses every thinking level to the Codex fallback effort "low".
-            if let reasoning = codexCatalogSupportsReasoning(item) {
-                model.supportsReasoning = reasoning
-            }
+            applyReasoningMetadata(item, to: &model)
             return model
         }
     }
@@ -462,6 +484,7 @@ enum OpenAIModelsAPI {
             // [Psyche#438] A gateway that reports its own limits is the
             // authority on them; `enrichModels` below and every later
             // re-enrichment only fill what it left out (see applyDevData).
+            applyReasoningMetadata(item, to: &model)
             let limits = ModelListParsing.reportedLimits(of: item)
             if limits.context != nil || limits.output != nil {
                 model.contextWindow = limits.context

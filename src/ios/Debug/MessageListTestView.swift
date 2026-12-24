@@ -721,7 +721,7 @@ struct MessageListTestView: View {
                 }
 
                 Button { simulator.loadAllInstantly() } label: {
-                    PsycheIconView(systemName: "forward.end.fill", size: 13, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: "forward.end.fill", size: 13)
                 }
                 .accessibilityIdentifier("loadAllButton")
                 .font(.caption.weight(.semibold))
@@ -742,7 +742,7 @@ struct MessageListTestView: View {
                 Button {
                     simulator.vm.forceScrollToBottom.send()
                 } label: {
-                    PsycheIconView(systemName: "arrow.down.to.line", size: 13, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: "arrow.down.to.line", size: 13)
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Color.orange.opacity(0.15)).clipShape(Capsule())
                 }

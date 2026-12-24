@@ -514,10 +514,9 @@ func source(_ rel: String) -> String {
     return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
 }
 let vmSrc = chatViewModelSource()
-let fb = source("Agent/Chat/AIChatViewModel+Fallback.swift")
 let store = chatStoreSource()
 let persist = source("Agent/Chat/AIChatViewModel+Persistence.swift")
-if vmSrc.isEmpty || fb.isEmpty || store.isEmpty || persist.isEmpty {
+if vmSrc.isEmpty || store.isEmpty || persist.isEmpty {
     print("  ⏭  a source is not readable"); failures += 1
 } else {
     func count(_ needle: String, in s: String) -> Int { s.components(separatedBy: needle).count - 1 }
@@ -546,8 +545,8 @@ if vmSrc.isEmpty || fb.isEmpty || store.isEmpty || persist.isEmpty {
           vmSrc.contains("Self.clearUncommittedStreamTail(lastMsg, committedBlockCount: committedBlockCount)"))
     check("no blind removeSubrange(committedBlockCount...) remains on the retry/resume paths",
           !vmSrc.contains("lastMsg.blocks.removeSubrange(committedBlockCount...)"))
-    check("the mid-stream catch uses the helper", count("Self.clearUncommittedStreamTail(messages[msgIdx], committedBlockCount: committedBlockCount)", in: vmSrc) >= 2)
-    check("the fallback-until-content loop uses the helper", fb.contains("clearUncommittedStreamTail("))
+    check("the mid-stream catch clears only the uncommitted tail before counting the interruption",
+          vmSrc.contains("Self.clearUncommittedStreamTail(messages[msgIdx], committedBlockCount: committedBlockCount)\n                    messages[msgIdx].streamInterruptCount += 1"))
     // Stop keeps blocks
     check("Stop marks in-flight tools cancelled rather than removing them (Case 1)",
           vmSrc.contains("case .streaming, .running:\n                            block.toolStatus = .cancelled"))

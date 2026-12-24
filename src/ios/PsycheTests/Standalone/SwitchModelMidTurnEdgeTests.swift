@@ -120,7 +120,7 @@ let vm = chatViewModelSource()
 let fb = source("Agent/Chat/AIChatViewModel+Fallback.swift")
 let factory = source("Agent/Chat/AIChatViewModel+ProviderFactory.swift")
 let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
-let picker = source("Views/Providers/SessionModelPicker.swift")
+let picker = source("Views/Chat/AIChatView/ModelPicker/ComposerModelPickerSheet.swift")
 
 guard !vm.isEmpty, !fb.isEmpty, !factory.isEmpty, !store.isEmpty, !picker.isEmpty else {
     print("  ❌ shipping sources not found — run from src/ios/PsycheTests/Standalone")
@@ -129,12 +129,12 @@ guard !vm.isEmpty, !fb.isEmpty, !factory.isEmpty, !store.isEmpty, !picker.isEmpt
 
 print("\n▶️  A. source: turn-start reset happens before the entry is resolved")
 if let core = body(of: "private func runAgentLoopCore(", in: vm).map(code) {
-    let resolveAt = offset("guard let entry = resolveCurrentEntry() else", in: core)
+    let resolveAt = offset("switch resolveChatModel()", in: core)
     let resetAt = offset("pendingModelSwitch = false", in: core)
     check("runAgentLoopCore resolves the entry", resolveAt != nil)
     check("runAgentLoopCore resets pendingModelSwitch", resetAt != nil)
     if let r = resolveAt, let z = resetAt {
-        check("reset precedes resolveCurrentEntry (else a switch during `await makeAgentProvider` is dropped)", z < r)
+        check("reset precedes model resolution (else a switch during `await makeAgentProvider` is dropped)", z < r)
     }
 } else { check("runAgentLoopCore found", false) }
 check("retries never overwrite a user selection", !code(fb).contains("setBinding("))

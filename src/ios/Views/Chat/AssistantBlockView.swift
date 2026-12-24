@@ -717,53 +717,10 @@ struct TypingIndicator: View {
     var botID: String? = nil
 
     var body: some View {
-        BloubAvatar(name: "", size: 48, botID: botID, activity: .thinking, live: true)
-            .frame(width: 36, height: 20)
+        BloubAvatar(name: "", size: BotBubbleMetrics.avatarSize, botID: botID, activity: .thinking, live: true)
             .accessibilityElement(children: .ignore)
             .accessibilityHidden(false)
             .accessibilityLabel(Text("Waiting for reply"))
-    }
-}
-
-// MARK: - Thinking Level Sheet
-
-struct ThinkingLevelSheetView: View {
-    let currentLevel: ThinkingLevel
-    let availableLevels: [ThinkingLevel]
-    let onSelect: (ThinkingLevel) -> Void
-
-    var body: some View {
-        NavigationStack {
-            List {
-                thinkingRow(level: .off, isSelected: !currentLevel.isEnabled)
-                Section {
-                    ForEach(availableLevels, id: \.self) { level in
-                        thinkingRow(level: level, isSelected: currentLevel == level)
-                    }
-                }
-            }
-            .navigationTitle(AppLocalized("Thinking Intensity"))
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private func thinkingRow(level: ThinkingLevel, isSelected: Bool) -> some View {
-        Button {
-            onSelect(level)
-        } label: {
-            HStack {
-                PsycheIconView(.thinking, size: 16)
-                    .opacity(level == .off ? 0.4 : 1.0)
-                Text(level.displayName)
-                    .foregroundStyle(.primary)
-                Spacer()
-                if isSelected {
-                    PsycheIconView(systemName: "checkmark")
-                        .foregroundStyle(.blue)
-                        .fontWeight(.semibold)
-                }
-            }
-        }
     }
 }
 

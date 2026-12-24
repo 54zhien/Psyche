@@ -12,8 +12,11 @@ tests = out / "Tests"
 tests.mkdir(exist_ok=True)
 shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
 for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
-             "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics"]:
+             "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics",
+             "DesignSystem/PsycheIcons", "DesignSystem/PsycheKeylineIcons"]:
     shutil.copy(views / (part + ".swift"), app)
+
+shutil.copytree(ios / "Assets.xcassets", app / "Assets.xcassets", dirs_exist_ok=True)
 
 home = (views / "ContentView/HomeBotListView.swift").read_text()
 surfaces = (views / "DesignSystem/PsycheSurfaces.swift").read_text()

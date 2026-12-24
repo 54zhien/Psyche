@@ -1,125 +1,12 @@
-//
-//  ChatToolbarHost.swift
-//  Psyche - chat page (AIChatView)
-//
-//  The chat page's toolbar, kept stable while a reply streams: the DEBUG
-//  NavbarEvalStats counters, EquatableByValue, the NavTitleKey /
-//  ChatToolbarKey display keys, ChatToolbarHost (hosts the whole toolbar behind
-//  an equatable gate), ChatTrailingMenu (the native "..." menu) and
-//  ChatTrailingMenuButton (the UIKit menu) and ChatNavMenuBarItemInstaller
-//  (puts that menu on the navigation item as a real bar button).
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
-//
-
-import AVFoundation
-import AVKit
-import Combine
-import GameController
-import PhotosUI
-import QuickLook
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
-import WebKit
 
-// MARK: - Chat Trailing "…" Menu
-
-/// [T-ios-trailing-menu-streaming-stability] The chat page's "…" menu,
-/// extracted from AIChatView into an Equatable child so an OPEN menu stays
-/// stable during streaming. AIChatView.body re-evaluates on every streaming
-/// tick (the whole view observes the view model); with the Menu declared
-/// inline, each tick pushed rebuilt menu content into the presented UIMenu,
-/// which could reshuffle/reset it right as the user tapped — the reported
-/// mis-taps on menu items mid-stream.
-///
-/// `.equatable()` at the call site makes SwiftUI diff with `==` below, which
-/// compares ONLY the values that change what the menu displays — none of
-/// which mutate during a stream — so streaming ticks stop invalidating this
-/// subtree entirely. Action closures are recreated by every parent body pass
-/// but never change behavior, so they're deliberately excluded from `==`.
-/// [T-ios-navbar-principal-streaming-stability] Generic value-keyed equatable
-/// wrapper. SwiftUI skips re-evaluating `content` while `key` compares equal —
-/// the same guard ChatTrailingMenu gets from its custom `==`, made reusable
-/// for views (like the navbar titleView) that are too entangled with local
-/// @State/onChange plumbing to extract wholesale. The content closure is
-/// recreated every parent pass but is excluded from equality, exactly like
-/// ChatTrailingMenu's action closures. Internal @State / onReceive updates
-/// inside `content` still fire on their own — only parent-driven invalidation
-/// is gated. Anything the content READS from the parent/vm must therefore be
-/// represented in `key`, or its changes will not render.
-#if DEBUG
-/// [T-ios-navbar-principal-streaming-stability] Eval counters proving (or
-/// disproving) that the toolbar equatable gates actually hold during
-/// streaming. toolbarPass ≈ one per streaming tick (counted in navTitleKey,
-/// which the toolbar builder computes every pass); titleEval / menuEval
-/// should stay ~1 while a stream runs IF the gates work. Grep: [NavbarEval].
-enum NavbarEvalStats {
-    static var toolbarPass = 0
-    static var titleEval = 0
-    static var menuEval = 0
-    static let logger = AppLogger(category: "NavbarEval")
-}
-#endif
-
+/// Keep the portrait and glass surface stable while tokens stream.
 struct EquatableByValue<Key: Equatable, Content: View>: View, Equatable {
     let key: Key
     @ViewBuilder let content: () -> Content
-
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
-
-    @ViewBuilder
-    var body: some View {
-        #if DEBUG
-        let _ = {
-            NavbarEvalStats.titleEval += 1
-            NavbarEvalStats.logger.info("[NavbarEval] titleEval=\(NavbarEvalStats.titleEval) (toolbarPass=\(NavbarEvalStats.toolbarPass))")
-        }()
-        #endif
-        content()
-    }
-}
-
-/// [T-ios-navbar-principal-streaming-stability] Every display input the navbar
-/// principal titleView renders, snapshotted as an Equatable key. While this is
-/// unchanged (the entire streaming case), SwiftUI proves the principal toolbar
-/// item unchanged and does NOT re-push the navigation bar's item set — which
-/// was what kept rebuilding the OPEN "..." UIMenu each token even after
-/// 59b31441 equatable-guarded the trailing menu itself: the guard covered the
-/// trailing subtree, but the un-guarded principal item invalidated the whole
-/// bar every tick, and UIKit refreshes the presented menu when bar items are
-/// re-set (items shifting under the user's finger → mis-taps).
-struct NavTitleKey: Equatable {
-    let sessionTitle: String?
-    let canEditTitle: Bool
-    let soulName: String
-    /// WP-5: identity shown instead of the plain session title when this chat
-    /// belongs to a Bot. Nil for legacy standalone sessions.
-    let botName: String?
-    let botActivity: BloubActivity
-    let botSegmentIndex: Int?
-    let modelName: String
-    /// [T-codex-fast-mode] Bolt badge before the model name while a faster tier
-    /// applies. [T-codex-speed-tier] Tier, so Fast and Ultrafast differ.
-    let speedBadge: SpeedTier
-    let resolvedText: String?
-    let hasBinding: Bool
-    let hasProviders: Bool
-    let showThinkingBadge: Bool
-    let thinkingLevelName: String
-    let fallbackTrigger: Int
-    /// The fallback-pulse @State lives on AIChatView but is RENDERED inside
-    /// the gated titleView — each discrete set (6 over ~1.75s) must pierce
-    /// the gate or the red pulse freezes at its first frame.
-    let fallbackPulse: Double
-    /// [T-ios-navtitle-blur-stuck-after-unlock] Face ID lock state — the
-    /// title's `.blur(radius: titleIsVisuallyLocked ? 8 : 0)` renders inside
-    /// the gated toolbar content, so the unlock transition must pierce the
-    /// gate too. Without this field the chat body unblurred on unlock while
-    /// the navbar title stayed frozen at blur 8 (user report 2026-07-24).
-    let titleLocked: Bool
-    let modelInstanceId: String?
-    let modelId: String?
+    var body: some View { content() }
 }
 
 struct ChatTrailingMenuButton: UIViewRepresentable {
@@ -206,33 +93,8 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
-    /// [T-chat-statusbar-scrolltotop-mistap] A UIButton whose TOUCH area is
-    /// padded out to the 44x44pt HIG minimum while its LAYOUT size stays the
-    /// bare icon.
-    ///
-    /// The two have to differ here. `sizeThatFits` deliberately reports
-    /// `intrinsicContentSize` so the toolbar proposes an icon-sized footprint
-    /// and wraps the button in the same round glass as any other toolbar icon
-    /// — returning anything larger brings back the stretched-capsule
-    /// regression of 2026-07-17. But that leaves a genuinely tiny target: the
-    /// `ellipsis` glyph at 14pt is a very short symbol, and a `.system` button
-    /// built with `setImage` carries no UIButtonConfiguration padding, so the
-    /// hittable box is roughly the glyph itself.
-    ///
-    /// Overriding `point(inside:)` grows only the hit test. Nothing about
-    /// layout, the glass chrome, or the menu anchor changes.
-    final class HitPaddedButton: UIButton {
-        static let minimumTouchSize: CGFloat = 44
-
-        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-            let dx = min(0, (bounds.width - Self.minimumTouchSize) / 2)
-            let dy = min(0, (bounds.height - Self.minimumTouchSize) / 2)
-            return bounds.insetBy(dx: dx, dy: dy).contains(point)
-        }
-    }
-
     func makeUIView(context: Context) -> UIButton {
-        let button = HitPaddedButton(type: .system)
+        let button = UIButton(type: .system)
         let ellipsisImage = PsycheIcon.ellipsis.uiImage(pointSize: PsycheIconMetrics.action) ?? UIImage()
         button.setImage(ellipsisImage, for: .normal)
         button.tintColor = UIColor(ChatColors.primaryText)
@@ -243,14 +105,6 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         return button
     }
 
-    /// Report the button's intrinsic size so the toolbar proposes an
-    /// icon-sized footprint and the system wraps it in the same round glass
-    /// as a plain toolbar icon (a representable otherwise accepts the full
-    /// proposed width -> stretched capsule, the 2026-07-17 regression).
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
-        uiView.intrinsicContentSize
-    }
-
     func updateUIView(_ button: UIButton, context: Context) {
         // Closures capture view state -- refresh them every pass so actions
         // always see the latest values (excluded from the rebuild decision,
@@ -259,13 +113,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         guard context.coordinator.lastKey != key else { return }
         context.coordinator.lastKey = key
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
-        #if DEBUG
-        NavbarEvalStats.menuEval += 1
-        NavbarEvalStats.logger.info("[NavbarEval] uikitMenuRebuild=\(NavbarEvalStats.menuEval) (toolbarPass=\(NavbarEvalStats.toolbarPass))")
-        #endif
     }
 
-    private static let menuIconPointSize = PsycheIconMetrics.action
+    private static let menuIconPointSize = PsycheIconMetrics.menu
 
     fileprivate static func buildMenu(key: Key, coordinator: Coordinator) -> UIMenu {
         var groups: [UIMenuElement] = []

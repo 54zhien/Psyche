@@ -6,6 +6,7 @@ import SwiftUI
 struct MessageContextMenuPreview: View {
     let text: String
     var isUserMessage = false
+    var neighbors = BubbleNeighbors()
 
     /// [T-ios-usermsg-preview-adaptive-width] Width is now a CAP, not a fixed
     /// size. A short user bubble ("ok") previously lifted into a full 360pt
@@ -80,37 +81,27 @@ struct MessageContextMenuPreview: View {
             width: contentSize.width > 0 ? min(max(contentSize.width, 60), maxCardWidth) : maxCardWidth,
             height: contentSize.height > 0 ? min(contentSize.height, maxCardHeight) : maxCardHeight
         )
-        .modifier(ContextMenuPreviewSurface(isUserMessage: isUserMessage))
+        .modifier(ContextMenuPreviewSurface(isUserMessage: isUserMessage, neighbors: neighbors))
     }
 }
 
-private var chatBubbleShape: RoundedRectangle {
-    RoundedRectangle(cornerRadius: 20, style: .continuous)
-}
-
-enum UserMessageBubbleMetrics {
-    static let horizontalPadding: CGFloat = 14
-    static let verticalPadding: CGFloat = 9
-}
-
-/// The preview is composited over an opaque floor, including queued bubbles.
+/// Keep the preview opaque while matching the lifted bubble's corner radii.
 private struct ContextMenuPreviewSurface: ViewModifier {
     let isUserMessage: Bool
+    let neighbors: BubbleNeighbors
 
     func body(content: Content) -> some View {
+        let shape = ChatBubbleShape(side: isUserMessage ? .outgoing : .incoming, neighbors: neighbors)
         if isUserMessage {
             content
-                .modifier(UserBubbleSurface())
-                .background(chatBubbleShape.fill(PsycheColors.bgCanvas))
-                .clipShape(chatBubbleShape)
+                .modifier(UserBubbleSurface(neighbors: neighbors))
+                .background(PsycheColors.bgCanvas)
+                .clipShape(shape)
         } else {
             content
-                .background(chatBubbleShape.fill(PsycheColors.bgPrimary))
-                .clipShape(chatBubbleShape)
-                .overlay {
-                    chatBubbleShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                        .allowsHitTesting(false)
-                }
+                .background(PsycheColors.bgSecondary)
+                .background(PsycheColors.bgCanvas)
+                .clipShape(shape)
         }
     }
 }
@@ -139,49 +130,24 @@ private struct PreviewContentSizeKey: PreferenceKey {
 
 struct ChatMessageRow: View {
     @ObservedObject var message: ChatMessage
-    /// Only the actively streaming message needs vm access (for typing indicator & stop button).
-    let isActiveMessage: Bool
-    var commandStartTime: Date?
-    var onStop: (() -> Void)?
     var onRetry: (() -> Void)?
     var onEdit: (() -> Void)?
     /// [T-ios-delete-from-message] Delete this user message and everything
     /// after it. Only set for non-queued user bubbles when idle.
     var onDeleteFrom: (() -> Void)?
     var onWithdraw: (() -> Void)?
-    var autoRetryAttempt: Int = 0
-    var autoRetryCountdown: Int = 0
-    var canResume: Bool = false
-    var onResume: (() -> Void)?
     var onCompact: (() -> Void)?
     var onShareMessages: (() -> Void)?
-    /// Read this whole reply aloud from the start (clears any in-progress TTS).
-    /// Wired from AIChatView (which owns the view model). Disabled while the
-    /// message is still streaming to avoid fighting the live streaming TTS.
-    var onReadAloud: (() -> Void)?
     /// When set, presents the compact summary sheet outside the cell tree (V3).
     /// Falls back to a local .sheet when nil (non-V3 / standalone usage).
     var onShowCompactSummary: ((String) -> Void)?
     /// Triggers AIChatViewModel.revertCompact(). Wired from AIChatView so the
     /// row + sheet stay free of view-model imports.
     var onRevertCompact: (() -> Void)?
-    var browserPool: BrowserTabPool?
-    var toolSnapshots: [ToolSnapshotItem] = []
     var bubbleNeighbors = BubbleNeighbors()
-    @State private var showUsage = false
     @State private var showCompactSummary = false
     /// [T-ios-delete-from-message] Confirmation gate for the suffix delete.
     @State private var showDeleteFromConfirm = false
-    /// Two-phase token usage reveal: space expands first, then content fades in.
-    @State private var usageContentVisible = false
-    /// Row frame in window coordinates — used to gate token-usage tap to bottom zone.
-    @State private var rowFrameInWindow: CGRect = .zero
-    private let usageTapLogger = AppLogger(category: "UsageTap")
-    /// ID of the block currently highlighted after a copy action.
-    @State private var highlightedBlockId: UUID?
-    /// The tool block whose detail sheet is currently presented.
-    /// Lifted out of ToolCapsuleView so ForEach item changes don't reset it.
-    @State private var detailBlock: AssistantBlock?
     /// [T-in-chat-search] Highlights and the "Search in Chat" opener; nil
     /// outside the message list.
     @Environment(\.chatSearchHighlights) private var searchHighlights
@@ -189,57 +155,6 @@ struct ChatMessageRow: View {
     /// [T-in-chat-search] Key of this message's text for the search.
     private func searchKey(_ field: ChatSearchField = .body) -> ChatSearchUnitKey {
         ChatSearchUnitKey(messageId: message.id, blockId: nil, field: field)
-    }
-
-    /// All text block contents joined, for "Copy All".
-    private var fullReplyText: String {
-        message.blocks
-            .filter { if case .text = $0.kind { return true }; return false }
-            .map(\.content)
-            .joined(separator: "\n\n")
-    }
-
-    /// Full message including tool calls and their results, for clipboard export.
-    private var fullMessageText: String {
-        var parts: [String] = []
-        for block in message.blocks {
-            switch block.kind {
-            case .text:
-                if !block.content.isEmpty { parts.append(block.content) }
-            case .shellTool(let command):
-                let cmd = command.isEmpty ? block.toolDescription : command
-                var s = "$ \(cmd)"
-                if !block.content.isEmpty {
-                    // content is "$ cmd\noutput…", strip the command line
-                    let output = block.content.hasPrefix("$ ") ?
-                        String(block.content.drop(while: { $0 != "\n" }).dropFirst()) : block.content
-                    if !output.isEmpty { s += "\n\(output)" }
-                }
-                parts.append(s)
-            case .fileReadTool(let path):
-                parts.append("Read: \(path)\n\(block.content)")
-            case .fileWriteTool(let path):
-                parts.append("Write: \(path)\n\(block.content)")
-            case .fileEditTool(let path):
-                parts.append("Edit: \(path)\n\(block.content)")
-            case .browserTool(let action):
-                parts.append("Browser: \(action)\n\(block.content)")
-            case .readImageTool(let path):
-                parts.append("Image: \(path)")
-            case .memoryTool(let action):
-                parts.append("Memory: \(action)\n\(block.content)")
-            case .delegateTool(let title):
-                parts.append("Agent: \(title)\n\(block.content)")
-            case .userAskTool:
-                // [T-user-ask] Copy the questions and the result, not the UI.
-                parts.append("Asked: \(UserAskCardModel.questionsSummary(block))\n\(block.content)")
-            case .thinking:
-                continue
-            case .info:
-                if !block.content.isEmpty { parts.append(block.content) }
-            }
-        }
-        return parts.joined(separator: "\n\n")
     }
 
     var body: some View {
@@ -268,8 +183,8 @@ struct ChatMessageRow: View {
                     .opacity(message.isCompactedHistory ? 0.5 : 1.0)
             }
         case .assistant:
-            assistantRow
-                .opacity(message.isCompactedHistory ? 0.5 : 1.0)
+            // Replies are rendered block by block in the list and export.
+            EmptyView()
         case .compactDivider:
             compactDividerRow
         case .systemInfo:
@@ -366,109 +281,103 @@ struct ChatMessageRow: View {
     }
 
     private var userRow: some View {
-        HStack {
-            Spacer(minLength: 60)
+        VStack(alignment: .trailing, spacing: 6) {
+            if !message.attachments.isEmpty {
+                UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
+            } else if !message.inputAttachments.isEmpty {
+                QueuedAttachmentPreview(attachments: message.inputAttachments)
+            }
 
-            VStack(alignment: .trailing, spacing: 6) {
-                // User-attached files above the text bubble
-                if !message.attachments.isEmpty {
-                    UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
-                } else if !message.inputAttachments.isEmpty {
-                    // Queued message: show previews from cache before queue drain
-                    QueuedAttachmentPreview(attachments: message.inputAttachments)
-                }
-
-                if !userDisplayText.isEmpty {
-                    HStack(spacing: 6) {
-                        SearchHighlightText(userDisplayText, key: searchKey())
+            let text = userDisplayText
+            if !text.isEmpty {
+                HStack(spacing: UserMessageBubbleMetrics.withdrawSpacing) {
+                    // A queued message keeps the same right edge as sent messages.
+                    if message.isQueued, let onWithdraw {
+                        Button(action: onWithdraw) {
+                            PsycheIconView(.closeCircleFilled, size: UserMessageBubbleMetrics.withdrawSize)
+                                .foregroundStyle(PsycheColors.statusErrorText)
+                        }
+                        .accessibilityLabel(Text("Remove queued message"))
+                    }
+                    BubbleTextLayout {
+                        SearchHighlightText(text, key: searchKey())
                             .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
-                            .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
-                            .modifier(UserBubbleSurface())
-
-                        if message.isQueued {
-                            if let onWithdraw {
-                                Button {
-                                    onWithdraw()
-                                } label: {
-                                    PsycheIconView(.closeCircleFilled, size: 22)
-                                        .foregroundStyle(PsycheColors.statusErrorText)
-                                }
-                                .accessibilityLabel(Text("Remove queued message"))
-                            }
-                        }
                     }
+                    .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
+                    .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
+                    .modifier(UserBubbleSurface(neighbors: bubbleNeighbors))
                 }
-            }
-            .modifier(PsycheOpenURLHandler())
-            .contentShape(Rectangle())
-            // The hit area stays rectangular. The lift follows the bubble's shape.
-            .contentShape(.contextMenuPreview, ChatBubbleShape())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = message.content
-                } label: {
-                    PsycheLabel("Copy", icon: .copy)
-                }
-                if let onEdit {
-                    Button {
-                        onEdit()
-                    } label: {
-                        PsycheLabel("Edit", icon: .pencilLine)
-                    }
-                }
-                if let onRetry {
-                    Button {
-                        onRetry()
-                    } label: {
-                        PsycheLabel("Retry", icon: .restore)
-                    }
-                }
-                // [T-multi-select-share] Copy / Edit / Retry, a divider, then Share
-                // Chat… on its own; the destructive items stay last.
-                if let onShareMessages {
-                    Divider()
-                    Button {
-                        onShareMessages()
-                    } label: {
-                        PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
-                    }
-                }
-                // [T-in-chat-search]
-                if let open = searchHighlights?.openSearch {
-                    if onShareMessages == nil { Divider() }
-                    Button {
-                        open(nil)
-                    } label: {
-                        PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
-                    }
-                }
-                if onDeleteFrom != nil || onCompact != nil {
-                    Divider()
-                }
-                if onDeleteFrom != nil {
-                    Button(role: .destructive) {
-                        showDeleteFromConfirm = true
-                    } label: {
-                        PsycheLabel("Delete From Here", icon: .trash)
-                    }
-                }
-                if let onCompact {
-                    Button(role: .destructive) {
-                        onCompact()
-                    } label: {
-                        PsycheLabel("Compact Above", icon: .collapse)
-                    }
-                }
-            } preview: {
-                // [T-ios-longpress-menu-preview-background] Opaque card so the
-                // long-press preview isn't transparent (see MessageContextMenuPreview).
-                MessageContextMenuPreview(text: message.content, isUserMessage: true)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 1)
+        .modifier(PsycheOpenURLHandler())
+        .contentShape(Rectangle())
+        // The hit area stays rectangular. The lift follows the bubble's shape.
+        .contentShape(.contextMenuPreview, ChatBubbleShape(side: .outgoing, neighbors: bubbleNeighbors))
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = message.content
+            } label: {
+                PsycheLabel("Copy", icon: .copy)
+            }
+            if let onEdit {
+                Button {
+                    onEdit()
+                } label: {
+                    PsycheLabel("Edit", icon: .pencilLine)
+                }
+            }
+            if let onRetry {
+                Button {
+                    onRetry()
+                } label: {
+                    PsycheLabel("Retry", icon: .restore)
+                }
+            }
+            // [T-multi-select-share] Copy / Edit / Retry, a divider, then Share
+            // Chat… on its own; the destructive items stay last.
+            if let onShareMessages {
+                Divider()
+                Button {
+                    onShareMessages()
+                } label: {
+                    PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
+                }
+            }
+            // [T-in-chat-search]
+            if let open = searchHighlights?.openSearch {
+                if onShareMessages == nil { Divider() }
+                Button {
+                    open(nil)
+                } label: {
+                    PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
+                }
+            }
+            if onDeleteFrom != nil || onCompact != nil {
+                Divider()
+            }
+            if onDeleteFrom != nil {
+                Button(role: .destructive) {
+                    showDeleteFromConfirm = true
+                } label: {
+                    PsycheLabel("Delete From Here", icon: .trash)
+                }
+            }
+            if let onCompact {
+                Button(role: .destructive) {
+                    onCompact()
+                } label: {
+                    PsycheLabel("Compact Above", icon: .collapse)
+                }
+            }
+        } preview: {
+            // [T-ios-longpress-menu-preview-background] Opaque card so the
+            // long-press preview isn't transparent (see MessageContextMenuPreview).
+            MessageContextMenuPreview(text: userDisplayText, isUserMessage: true, neighbors: bubbleNeighbors)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, UserMessageBubbleMetrics.leading)
+        .padding(.horizontal, BotBubbleMetrics.rowMargin)
         // [T-ios-delete-from-message] Suffix deletion is irreversible and takes
         // the following replies with it, so it gets an explicit confirmation
         // rather than firing straight off the menu.
@@ -482,365 +391,6 @@ struct ChatMessageRow: View {
         }
     }
 
-    // MARK: Assistant Row
-
-    private var assistantRow: some View {
-        VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
-            // Assistant label
-            HStack(spacing: PsycheSpacing.xsPlus) {
-                BloubAvatar(
-                    name: SoulStore.cachedMetadata.name.isEmpty ? "Psyche" : SoulStore.cachedMetadata.name,
-                    size: 34, botID: BotProfile.defaultMainId
-                )
-                .accessibilityHidden(true)
-                AssistantSoulName()
-                    .font(PsycheTypography.titleMedium)
-                    .foregroundStyle(PsycheColors.textPrimary)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.top, PsycheSpacing.xs)
-
-            ForEach(message.blocks) { block in
-                AssistantBlockView(
-                    block: block,
-                    message: message,
-                    isActiveMessage: isActiveMessage,
-                    commandStartTime: commandStartTime,
-                    onStop: onStop,
-                    onTapBlank: message.usage != nil ? { windowPoint in
-                        // Only respond to taps in the bottom 100pt of the message row
-                        let bottomZoneTop = rowFrameInWindow.maxY - 100
-                        let inZone = windowPoint.y >= bottomZoneTop
-                        usageTapLogger.debug("[usageTap] windowPt=\(String(format: "%.0f,%.0f", windowPoint.x, windowPoint.y)) rowBottom=\(String(format: "%.0f", rowFrameInWindow.maxY)) zoneTop=\(String(format: "%.0f", bottomZoneTop)) inZone=\(inZone) showUsage=\(showUsage)")
-                        guard inZone else { return }
-
-                        if showUsage {
-                            withAnimation(.easeInOut(duration: 0.15)) { usageContentVisible = false }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                showUsage = false
-                            }
-                        } else {
-                            showUsage = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                withAnimation(.easeInOut(duration: 0.2)) { usageContentVisible = true }
-                            }
-                        }
-                    } : nil,
-                    onShareMessages: onShareMessages,
-                    browserPool: browserPool,
-                    toolSnapshots: toolSnapshots,
-                    highlightedBlockId: $highlightedBlockId,
-                    detailBlock: $detailBlock
-                )
-            }
-
-            // Typing indicator — "request out, nothing back yet", evaluated per
-            // ROUND. See `ChatMessage.shouldShowTypingIndicator`.
-            if isActiveMessage && message.shouldShowTypingIndicator {
-                TypingIndicator()
-            }
-
-            // Inline error + retry
-            if let error = message.error {
-                inlineError(error)
-            }
-
-            // Resume banner for interrupted sessions
-            if canResume && message.error == nil {
-                resumeBanner
-            }
-
-            // Token usage — two-phase reveal: space expands first, then content fades in
-            // [T-retry-log-sheet] The "↻ N" interrupt badge is gone (in step
-            // with BridgedAssistantFooterV3): retries show as a marker in the
-            // typing row, only while one is under way.
-            if showUsage {
-                HStack(spacing: 6) {
-                    if let usage = message.usage {
-                        usageCapsule(usage)
-                            .opacity(usageContentVisible ? 1 : 0)
-                            .accessibilityHidden(!usageContentVisible)
-                    }
-                    Spacer()
-                    // [T-usage-capsule-time] Right-aligned, outside the
-                    // capsule. Kept byte-for-byte in step with the SAME row in
-                    // BridgedAssistantFooterV3 (CollectionViewMessageListV3),
-                    // which is the copy an ASSISTANT reply actually renders —
-                    // this one only ever draws user / compactDivider /
-                    // systemInfo rows. Editing one without the other is how
-                    // the clock shipped twice without ever being on screen.
-                    if showUsage, let completedAt = message.completedAt {
-                        Text(Self.completedAtFormatter.string(from: completedAt))
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(PsycheColors.textSecondary)
-                            .opacity(usageContentVisible ? 1 : 0)
-                            .accessibilityHidden(!usageContentVisible)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        // [T-ios-geometry-observer-crash] THE crasher from the v1.8b13 IPS:
-        // onChange(of: geo.frame(in: .global)) wrote state inside the
-        // geometry-observer path and tripped the async renderer
-        // (ViewGraphGeometryObservers.needsUpdate SIGTRAP). onGeometryChange
-        // measures the same row bounds the background GeometryReader did,
-        // and its initial fire covers the old onAppear seed.
-        .onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .global)
-        } action: { rowFrameInWindow = $0 }
-        .background {
-            // Context menu on the background layer so it only fires on
-            // blank areas — UITextView link taps in the foreground take priority.
-            Color.clear
-                .contentShape(Rectangle())
-                .contextMenu {
-                    // [T-ios-msg-contextmenu-recursion-crash] Gate the eager menu
-                    // tree behind an Equatable key so the cell body churn during
-                    // `gh`/shell streaming output doesn't rebuild + re-diff the
-                    // whole menu subtree every frame — the deep ContextMenuModifier
-                    // / UnwrapConditional recursion that blew the update stack into
-                    // unmapped heap (incident 98E8805F). Copy actions read
-                    // `fullReplyText` lazily at TAP time, so the menu structure
-                    // only needs rebuilding when the key changes: which optional
-                    // actions exist + the streaming-disabled state.
-                    EquatableMenuGate(key: AssistantMenuKey(
-                        messageId: message.id,
-                        hasReadAloud: onReadAloud != nil,
-                        hasShareMessages: onShareMessages != nil,
-                        hasCompact: onCompact != nil,
-                        isActive: isActiveMessage,
-                        hasSearchInChat: searchHighlights?.openSearch != nil
-                    )) {
-                        Button {
-                            UIPasteboard.general.string = fullReplyText
-                        } label: {
-                            PsycheLabel("Copy All", icon: .copy)
-                        }
-                        Button {
-                            UIPasteboard.general.string = fullReplyText
-                        } label: {
-                            PsycheLabel(AppLocalized("Copy as Markdown"), icon: .quote)
-                        }
-                        if let onReadAloud {
-                            Button {
-                                onReadAloud()
-                            } label: {
-                                PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
-                            }
-                            // Greyed out while streaming so it can't clash with the
-                            // live streaming TTS of the same reply.
-                            .disabled(isActiveMessage)
-                        }
-                        if let onShareMessages {
-                            Button {
-                                onShareMessages()
-                            } label: {
-                                PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
-                            }
-                        }
-                        // [T-in-chat-search]
-                        if let open = searchHighlights?.openSearch {
-                            Button {
-                                open(nil)
-                            } label: {
-                                PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
-                            }
-                        }
-                        if let onCompact {
-                            Divider()
-                            Button(role: .destructive) {
-                                onCompact()
-                            } label: {
-                                PsycheLabel("Compact Above", icon: .collapse)
-                            }
-                        }
-                    }
-                    .equatable()
-                } preview: {
-                    // [T-ios-longpress-menu-preview-background] Opaque card for
-                    // this Color.clear-attached contextMenu (see
-                    // MessageContextMenuPreview).
-                    MessageContextMenuPreview(text: fullReplyText)
-                }
-        }
-        .sheet(item: $detailBlock) { block in
-            // [T-agent-tool-sheet-unified] The agent block takes the same
-            // live sheet as every other tool.
-            ToolLiveSheet(toolBlocks: message.blocks.filter { $0.toolStatus != nil },
-                          initialIdx: message.blocks.filter({ $0.toolStatus != nil }).firstIndex(where: { $0.id == block.id }) ?? 0,
-                          toolSnapshots: toolSnapshots, browserPool: browserPool)
-        }
-    }
-
-    /// [T-usage-capsule-time] 24-hour HH:mm for the capsule's completion clock.
-    ///
-    /// `en_US_POSIX` is not cosmetic: a bare `dateFormat = "HH:mm"` is still
-    /// resolved against the device locale, and a region on a 12-hour clock
-    /// renders it as 12-hour — so on those devices "22:30" would come out
-    /// "10:30" with no AM/PM to tell them apart. Pinning the locale is what
-    /// makes 24-hour actually mean 24-hour.
-    ///
-    /// Static because a DateFormatter is expensive to build and this runs per
-    /// message per render pass.
-    private static let completedAtFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"
-        return f
-    }()
-
-    @ViewBuilder
-    private func usageCapsule(_ usage: TokenUsage) -> some View {
-        HStack(spacing: 4) {
-            PsycheIconView(.speedometer, size: 10)
-            Text(usageSummary(usage))
-                .font(.system(size: 10, design: .monospaced))
-        }
-        .foregroundStyle(PsycheColors.textSecondary)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(PsycheColors.bgUserBubble)
-        .clipShape(Capsule())
-        .transition(.opacity.combined(with: .scale(scale: 0.8)))
-    }
-
-    private func usageSummary(_ u: TokenUsage) -> String {
-        var parts: [String] = []
-        if u.latestContextTokens > 0 {
-            parts.append("ctx:\(formatTokenCount(u.latestContextTokens))")
-        }
-        parts.append("in:\(formatTokenCount(u.inputTokens))")
-        parts.append("out:\(formatTokenCount(u.outputTokens))")
-        if u.cacheReadTokens > 0 {
-            parts.append("cache:\(formatTokenCount(u.cacheReadTokens))")
-        }
-        if u.cacheCreationTokens > 0 {
-            parts.append("+cache:\(formatTokenCount(u.cacheCreationTokens))")
-        }
-        return parts.joined(separator: " ")
-    }
-
-    /// [T-ios-context-usage-hint] Shared with the composer usage line; see
-    /// TokenCountFormatter.
-    private func formatTokenCount(_ count: Int) -> String {
-        TokenCountFormatter.short(count)
-    }
-
-    @ViewBuilder
-    private func inlineError(_ error: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 6) {
-                PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                // [T-error-detail-visible issue #368] Was lineLimit(2), which
-                // could not show the reason at all: a group failure composes one
-                // "⚠️ <model> (<instance>): <reason>" line per attempted entry and
-                // appends the real upstream description LAST
-                // (groupExhaustedError, AIChatViewModel+Fallback.swift). Two lines
-                // were spent on trail lines, so an upstream 400 such as
-                // "reasoning_text … must be passed back" was always clipped —
-                // measured on-simulator at 280pt and 340pt, where even a
-                // single-entry trail cut the sentence mid-phrase.
-                //
-                // 8 lines fits a 3-4 entry trail plus the description at .caption.
-                // Not tap-to-expand: these rows live in a self-sizing collection
-                // view whose layout caches heights, so growing a cell in place
-                // needs an explicit invalidateHeight round trip (see the
-                // stale-height family in CollectionViewMessageListV3). A static
-                // limit is measured correctly at first layout and cannot desync.
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    PsycheLabel(AppLocalized("Copy Error"), icon: .copy)
-                }
-            }
-
-            Spacer()
-
-            if autoRetryAttempt > 0 {
-                Text("Retry in \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12))
-                    .clipShape(Capsule())
-            } else if let onRetry {
-                Button(action: onRetry) {
-                    HStack(spacing: 4) {
-                        PsycheIconView(systemName: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                        Text("Retry")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15))
-                    .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
-
-    private var resumeBanner: some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 6) {
-                PsycheIconView(systemName: "pause.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                Text("Interrupted — tap Resume to continue")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            if let onResume {
-                Button(action: onResume) {
-                    HStack(spacing: 4) {
-                        PsycheIconView(systemName: "play.fill")
-                            .font(.caption.weight(.semibold))
-                        Text("Resume")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.orange)
-                    .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
-
-    // [T-ios-typing-indicator-scope] The local `hasVisibleContent` that used to
-    // live here is gone: the typing indicator's predicate now has exactly one
-    // definition, `ChatMessage.shouldShowTypingIndicator`. Keeping a private
-    // copy per view is what let the four call sites drift apart in the first
-    // place.
 }
 
 // MARK: - Bot Handoff Card
@@ -986,7 +536,7 @@ struct BotHandoffCardView: View {
             HStack(spacing: 8) {
                 ZStack {
                     Circle().fill(accent.opacity(0.15))
-                    PsycheIconView(systemName: iconName, size: 11, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: iconName, size: 11)
                         .foregroundStyle(accent)
                 }
                 .frame(width: BotHandoffCardMetrics.headerRowHeight,
@@ -1036,8 +586,7 @@ struct BotHandoffCardView: View {
                          : AppLocalized("View full delegation"))
                         .font(.system(size: 12.5, weight: .semibold))
                     PsycheIconView(systemName: isExpanded ? "chevron.up" : "chevron.down",
-                                   size: 9,
-                                   fallbackWeight: .semibold)
+                                   size: 9)
                 }
                 .foregroundStyle(accent)
                 .padding(.vertical, 4)

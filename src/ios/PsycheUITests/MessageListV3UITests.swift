@@ -441,8 +441,8 @@ final class MessageListV3UITests: XCTestCase {
         XCTAssertTrue(cv.exists)
         XCTAssertGreaterThan(cv.cells.count, 0)
 
-        let headers = app.descendants(matching: .any).matching(identifier: "assistantHeader").count
-        XCTAssertGreaterThanOrEqual(headers, 2, "Should have multiple assistant headers")
+        let avatars = app.descendants(matching: .any).matching(identifier: "assistantAvatar").count
+        XCTAssertGreaterThan(avatars, 0, "The final visible bubble of a reply should show the bot avatar")
         let userMsgs = app.descendants(matching: .any).matching(identifier: "userMessage").count
         XCTAssertGreaterThanOrEqual(userMsgs, 1, "Should have user messages")
         let textBlocks = app.descendants(matching: .any).matching(identifier: "assistantTextBlock").count

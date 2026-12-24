@@ -680,7 +680,7 @@ private struct UserAskPendingCard: View {
                 RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
                     .fill(PsycheColors.bgListIcon)
                     .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
-                PsycheIconView(systemName: q.type == .confirm ? "exclamationmark.shield.fill" : "questionmark.bubble.fill", size: 13, fallbackWeight: .semibold)
+                PsycheIconView(systemName: q.type == .confirm ? "exclamationmark.shield.fill" : "questionmark.bubble.fill", size: 13)
                     .foregroundStyle(tint)
             }
             .accessibilityHidden(true)
@@ -1141,7 +1141,7 @@ private struct UserAskResolvedCard: View {
                         RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
                             .fill(PsycheColors.bgListIcon)
                             .frame(width: 34, height: 34)
-                        PsycheIconView(systemName: glyph, size: 13, fallbackWeight: .bold)
+                        PsycheIconView(systemName: glyph, size: 13)
                             .foregroundStyle(tint)
                     }
                     .accessibilityHidden(true)
@@ -1180,7 +1180,7 @@ private struct UserAskResolvedCard: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    PsycheIconView(systemName: block.isAnswerExpanded ? "chevron.up" : "chevron.down", size: 11, fallbackWeight: .semibold)
+                    PsycheIconView(systemName: block.isAnswerExpanded ? "chevron.up" : "chevron.down", size: 11)
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
                 .contentShape(Rectangle())

@@ -281,11 +281,11 @@ check("the layout pass asks MessageRowGap for every gap and tracks the withheld 
       && prepare.contains("var gapWithheld = false")
       && !code(prepare).contains("y += itemSpacing"))
 check("a footer in a streaming range never hugs (the second rule that keeps the gap)",
-      prepare.contains("&& (footerHugByIndex[i + 1] ?? true)\n                && !isStreamingCell(i + 1)"))
+      prepare.contains("&& (withLayoutCacheLock { footerHugByIndex[i + 1] ?? true })\n                && !isStreamingCell(i + 1)"))
 
 let tailFn = block(estimation, "        static func liveTailMessage(in messages: [ChatMessage]) -> ChatMessage? {")
-check("the list's live tail is LiveTail over isQueued",
-      tailFn.contains("LiveTail.index(in: messages, isQueuedCandidate: { $0.isQueued }).map { messages[$0] }"))
+check("the live tail skips queued messages and pending history entries",
+      tailFn.contains("LiveTail.index(in: messages, isQueuedCandidate: { $0.isQueued || $0.awaitingHistoryEntry }).map { messages[$0] }"))
 let liveFn = block(estimation, "        static func liveAssistantMessageIds(messages: [ChatMessage], isProcessing: Bool) -> Set<UUID> {")
 check("live message ids start from the live tail, not messages.last",
       liveFn.contains("let tail = liveTailMessage(in: messages)")

@@ -156,7 +156,7 @@ struct HomeSettingsChrome: ViewModifier {
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.action) }
                         .accessibilityLabel(Text("Close"))
                         .accessibilityIdentifier("settings.close")
                 }

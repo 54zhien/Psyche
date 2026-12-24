@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <defs>
-    <linearGradient id="fg_aud" x1="5" y1="3" x2="19" y2="21" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#A78BFA"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient>
-  </defs>
-  <path d="M7.4 2.6H13.8C14.7 2.6 15.3 2.9 15.9 3.5L18.7 6.3C19.3 6.9 19.6 7.5 19.6 8.4V18.4A3.0 3.0 0 0 1 16.6 21.4H7.4A3.0 3.0 0 0 1 4.4 18.4V5.6A3.0 3.0 0 0 1 7.4 2.6Z" fill="#F8FAFC" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.05"/>
-  <path d="M14.2 2.7V6.0A2.0 2.0 0 0 0 16.2 8.0H19.5C19.3 7.2 19.0 6.7 18.5 6.2L15.9 3.6C15.4 3.1 14.9 2.8 14.2 2.7Z" fill="url(#fg_aud)" fill-opacity="0.28"/>
-  <path d="M8.0 13.4V15.4 M10.6 11.4V17.4 M13.4 12.6V16.2 M16.0 13.6V15.2" stroke="url(#fg_aud)" stroke-width="1.85" stroke-linecap="round"/>
-</svg>

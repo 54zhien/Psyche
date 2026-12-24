@@ -482,6 +482,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 guard let botId = self.activeBotId else { return }
                 let previousProfile = self.activeBotProfile
                 let refreshedProfile = BotStore.shared.bot(id: botId)
+                let modelChanged = previousProfile?.modelIdOverride != refreshedProfile?.modelIdOverride
+                let levelChanged = previousProfile?.thinkingLevelOverride != refreshedProfile?.thinkingLevelOverride
+                let priorEntry = modelChanged ? self.resolveCurrentEntry()?.id : nil
                 self.activeBotProfile = refreshedProfile
                 // A pending approval was classified against the old profile.
                 // Dismiss it when this Bot actually changed so a stale policy
@@ -495,6 +498,13 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                         botId: bot.id,
                         isPrivate: bot.isPrivate
                     )
+                }
+                if let sid = self.sessionId, refreshedProfile != nil, self.helperConfig == nil,
+                   modelChanged || levelChanged {
+                    if modelChanged, priorEntry != self.resolveCurrentEntry()?.id {
+                        self.cancelWorkBoundToPreviousModel(reason: "Bot model changed")
+                    }
+                    await self.applySessionDefaults(for: sid, savedModelId: self.cachedSessionModelId)
                 }
             }
         }
@@ -1134,7 +1144,12 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// only ever changes alongside isLoadingSession, whose publish already
     /// re-evaluates the view.
     var hasCompletedInitialLoad = false
-    @Published var errorMessage: String?
+    // Configuration failures belong to the unanswered turn, not to a new
+    // assistant row. Other error writers automatically retire this target.
+    var modelRetryMessageID: UUID?
+    @Published var errorMessage: String? {
+        didSet { modelRetryMessageID = nil }
+    }
 
     /// [T-ios-retry-keyboard] Marks the in-flight turn as one the user started
     /// by tapping Retry / Resume on an EXISTING failed message, rather than by
@@ -1663,10 +1678,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// In memory only; an empty cache (new VM, relaunch) simply rebuilds on the
     /// next scan. See `OffloadScanCache`.
     let offloadScanCache = OffloadScanCache()
-    /// The session's persisted model id (from ChatStore.getSession). Cached at
-    /// loadSession time so resolveCurrentEntry can fall back to it without an
-    /// async hop to the actor. Empty string means "not yet loaded" — treat as
-    /// no fallback.
+    /// Last known wire model ID, used to skip redundant session writes.
+    /// Provider resolution always uses the live binding and Bot defaults.
     var cachedSessionModelId: String = ""
     /// The ModelEntry used in the current/last agent loop, for rebuilding the provider.
     var keepAliveEntry: ModelEntry?

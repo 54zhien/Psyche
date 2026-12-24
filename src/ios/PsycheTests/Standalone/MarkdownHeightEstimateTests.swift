@@ -11,7 +11,7 @@
 // 1. compiles the shipping MarkdownHeightEstimate with the real
 //    TableColumnPlanner and checks it against the renderer's layout rules on
 //    synthetic text (no user content in fixtures);
-// 2. pins the wiring: learned header estimate, the cross-load memo used as an
+// 2. pins the wiring: bubble width and the cross-load memo used as an
 //    estimate only (never a seed), and the cache-clearing rules.
 //
 // Run: swift MarkdownHeightEstimateTests.swift   (needs swiftc)
@@ -149,7 +149,7 @@ try tests.write(to: tmp.appendingPathComponent("main.swift"), atomically: true, 
 let bin = tmp.appendingPathComponent("t")
 
 print("1. MarkdownHeightEstimate (shipping block + real TableColumnPlanner)")
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", "-suppress-warnings"]
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc", "-suppress-warnings"]
                         + ["planner.swift", "estimate.swift", "main.swift"].map { tmp.appendingPathComponent($0).path }
                         + ["-o", bin.path])
 check("estimate + planner compile standalone", cc == 0)
@@ -160,26 +160,19 @@ for line in out.split(separator: "\n") where line.hasPrefix("RESULT") {
 }
 
 print("\n2. Wiring")
-check("estimateTextBlockHeight follows the renderer basis (16.5 x scale, width - 32) through MarkdownHeightEstimate",
+check("estimateTextBlockHeight follows the renderer basis (16.5 x scale, bubble text width) through MarkdownHeightEstimate",
       listSrc.contains("let base = FontSettings.shared.scaledMessage(16.5)")
-      && listSrc.contains("let textWidth = max(width - 32, 100)")
-      && listSrc.contains("return estimate.height(of: content)"))
+      && listSrc.contains("let textWidth = BotBubbleMetrics.textWidth(width)")
+      && listSrc.contains("estimate.height(of: content) - 12 + 2 * BotBubbleMetrics.vertical"))
 check("the old half-em line model is gone", !listSrc.contains("let cpl = tw / (scale * 0.5)"))
 check("line heights come from the real fonts (system, PingFang), cached per size",
       listSrc.contains("let latin = UIFont.systemFont(ofSize: size).lineHeight")
       && listSrc.contains("UIFont(name: \"PingFangSC-Regular\", size: size)?.lineHeight"))
-check("header seed: learned height, else the formula (no fixed 30 / 28)",
-      listSrc.contains("layout.setEstimatedHeight(layout.headerEstimate(width: cvWidth), at: i)")
-      && listSrc.contains("return AssistantHeaderMetrics.formulaHeight()")
-      && !listSrc.contains("layout.setEstimatedHeight(30, at: i)"))
-check("header formula mirrors the view: icon 22 vs semibold body line, + top padding 4",
-      layoutSrc.contains("return ceil(max(22, name.lineHeight)) + 4")
-      && listSrc.contains("size: 22,") && listSrc.contains(".padding(.top, 4)"))
-check("a measured header teaches the estimate, keyed by width and font size",
-      layoutSrc.contains("learnedHeaderHeight = (height, boundsWidth, AssistantHeaderMetrics.fontKey())")
-      && layoutSrc.contains("learned.font == AssistantHeaderMetrics.fontKey()"))
+check("one avatar column per bubble replaces the standalone heading",
+      listSrc.contains(".modifier(BotBubbleColumn(neighbors: neighbors)")
+      && listSrc.contains("BridgedAssistantAvatarV3(name: botName"))
 check("cross-load memo is written from real self-sizes, via the content-hash link",
-      layoutSrc.contains("if let stable = stableHeightKeyByContentKey[baseKey] {")
+      layoutSrc.contains("stableKey = stableHeightKeyByContentKey[Self.stripRenderQualifier(key)]")
       && layoutSrc.contains("CrossLoadHeightMemo.shared.record(stable, width: boundsWidth, height: height)"))
 check("…and read as PRECALC (an estimate), never as a seed that skips measuring",
       listSrc.contains("if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) {\n                        layout.setPrecalcHeight(remembered, at: i)")
@@ -199,9 +192,8 @@ check("memo key carries width and message font size; bounded; dropped on memory 
       layoutSrc.contains("|w\\(Int(width.rounded()))|f\\(")
       && layoutSrc.contains("static let capacity = 20_000")
       && layoutSrc.contains("UIApplication.didReceiveMemoryWarningNotification"))
-check("session switch clears the per-load links, not the learned header",
+check("session switch clears the per-load links",
       layoutSrc.contains("stableHeightKeyByContentKey.removeAll()")
-      && !layoutSrc.contains("learnedHeaderHeight = nil")
       && listSrc.contains("self.stableHeightKeyCache.removeAll()"))
 
 print(failures == 0 ? "\n🎉 all checks passed" : "\n❌ \(failures) FAILURE(S)")

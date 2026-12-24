@@ -347,7 +347,7 @@ final class MessageListLayout: UICollectionViewLayout {
                                      gapWithheldBefore: gapWithheld, spacing: itemSpacing)
             let spacing = withLayoutCacheLock { (joinedBubbleIndices.contains(i), _turnSpacingAfterIndices.contains(i)) }
             if h > 0 && spacing.0 {
-                y -= itemSpacing
+                y += BotBubbleMetrics.joinedSpacing - itemSpacing
             } else if h > 0 && spacing.1 {
                 y += PsycheMetrics.Conversation.compactGroupSpacing - itemSpacing
             }
@@ -1188,15 +1188,9 @@ final class MessageListLayout: UICollectionViewLayout {
         // [T-msglist-layout-cache-race] This runs from the self-size path, which
         // UIKit can execute on the async-render thread, while the main thread
         // rebuilds these maps during a snapshot apply.
-        let learnedFont = key.hasPrefix("h:") ? AssistantHeaderMetrics.fontKey() : 0
         var stableKey: String?
         withLayoutCacheLock {
             measuredHeightByContentKey[key] = (height: height, width: boundsWidth)
-            // [T-scroll-estimate-fidelity] Every assistant header has the same
-            // layout, so one real measurement is the estimate for all the others.
-            if key.hasPrefix("h:") {
-                learnedHeaderHeight = (height, boundsWidth, learnedFont)
-            }
             // Cross-load memo: the same content measured in an earlier load of
             // any session seeds the estimate (never the measured height) next time.
             stableKey = stableHeightKeyByContentKey[Self.stripRenderQualifier(key)]
@@ -1204,26 +1198,6 @@ final class MessageListLayout: UICollectionViewLayout {
         if let stable = stableKey {
             CrossLoadHeightMemo.shared.record(stable, width: boundsWidth, height: height)
         }
-    }
-
-    // MARK: - [T-scroll-estimate-fidelity] Header estimate
-
-    /// The last measured assistant-header height, with the width and font size
-    /// it was measured at. Survives clearHeightCache (session switch): it does
-    /// not depend on the session, and a font-size change makes it miss by key.
-    private var learnedHeaderHeight: (height: CGFloat, width: CGFloat, font: CGFloat)?
-
-    /// Estimate for an assistant header row: the learned height when it was
-    /// measured at this width and font size, otherwise the layout formula.
-    /// The old fixed 30 pt was 4 pt taller than the real 26 pt, so every header
-    /// shrank as it scrolled into view - 48 times mid-fling in one recording.
-    func headerEstimate(width: CGFloat) -> CGFloat {
-        let learned = withLayoutCacheLock { learnedHeaderHeight }
-        if let learned, abs(learned.width - width) < 1,
-           learned.font == AssistantHeaderMetrics.fontKey() {
-            return learned.height
-        }
-        return AssistantHeaderMetrics.formulaHeight()
     }
 
     // MARK: - [T-scroll-estimate-fidelity] Cross-load memo link

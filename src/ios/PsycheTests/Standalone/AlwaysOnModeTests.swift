@@ -239,13 +239,15 @@ check("AIChatView reports appear / disappear / draft→real",
       && chat.contains("AlwaysOnController.shared.chatDisappeared(key: vm.sessionId ?? vm.draftId)")
       && chat.contains("AlwaysOnController.shared.chatKeyChanged(from: vm.draftId, to: newId)"))
 check("started at launch with Keep Screen Awake",
-      app.contains("KeepScreenAwakeController.shared.start()\n            // [T-always-on]") && app.contains("AlwaysOnController.shared.start()"))
+      app.contains("KeepScreenAwakeController.shared.start()") && app.contains("AlwaysOnController.shared.start()"))
 check("new files are in the app target",
       pbx.contains("E5AON0001 /* AlwaysOnController.swift in Sources */,") && pbx.contains("E5UAM0001 /* UserActivityMonitor.swift in Sources */,"))
 
 // MARK: - [4] Overlay: drift, elapsed, window
 
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 /// Verbatim port of AlwaysOnDrift.next (checked against the source below).
 enum Drift {
     static let radiusFraction: CGFloat = 0.15
@@ -365,12 +367,12 @@ check("live UIKit menu: submenu row with checkmark, sets the override",
       chat.contains("UIAction(title: AppLocalized(\"Keep Screen On\"),\n                             image: PsycheIcon.uiImage(for: \"sun.max\", pointSize: menuIconPointSize),\n                             state: key.keepAwakeEnabled ? .on : .off) { _ in\n                        coordinator.parent.setKeepAwake(!key.keepAwakeEnabled)")
       && chat.contains("sessionGroup.append(keepAwakeMenu)")
       && !chat.contains("AppLocalized(\"Keep Screen Awake (This Chat)\")"))
-check("menu rebuild keys carry the state (toolbar host key, UIKit Key, SwiftUI ==)",
-      chat.contains("keepAwakeEnabled: keepAwakeThisChat,\n            screenSaverNowEnabled: screenSaverNowThisChat\n        )")
-      && chat.contains("        let keepAwakeEnabled: Bool\n        let screenSaverNowEnabled: Bool")
-      && chat.contains("&& lhs.keepAwakeEnabled == rhs.keepAwakeEnabled") && chat.contains("diffs.append(\"keepAwakeEnabled\")"))
-check("SwiftUI fallback menu mirrors the submenu", chat.contains("PsycheLabel(AppLocalized(\"Keep Screen On\"), icon: .sun)"))
-check("the call site writes a per-chat override (memory only)",
+check("Keep Screen On changes refresh the UIKit menu",
+      chat.contains("keepAwakeEnabled: keepAwakeThisChat")
+      && chat.contains("keepAwakeEnabled: keepAwakeEnabled")
+      && chat.contains("guard context.coordinator.lastKey != key else { return }")
+      && chat.contains("button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)"))
+check("the call site writes a per-chat override",
       chat.contains("AlwaysOnController.shared.setSessionOverride(on, for: key)"))
 check("AIChatView follows one de-duplicated Bool, not the whole controller",
       chat.contains(".onReceive(AlwaysOnController.shared.$visibleEffective.removeDuplicates()) { keepAwakeThisChat = $0 }")
@@ -381,15 +383,13 @@ check("leaving the chat clears overrides (split selection, stack pop)",
 check("Keep Screen Awake skips chats switched off from the menu",
       keep.contains(".filter { !AlwaysOnController.shared.isOverriddenOff($0) }.count")
       && ctl.contains("KeepScreenAwakeController.shared.refresh(reason: \"override\")"))
-check("one switch plus the Screen Saver sub-setting, nothing else",
-      content.contains("Screen Saver: after the chosen time without a touch, the chat on screen turns black")
+check("Keep Screen Awake owns the Screen Saver timer",
+      content.contains("Toggle(AppLocalized(\"Keep Screen Awake\"), isOn: $keepScreenAwakeDuringTasks)")
       && cfg.contains("path: \"chat.alwaysOnIdleSeconds\"")
       && !cfg.contains("background.alwaysOn") && !content.contains("alwaysOnMode"))
-check("the Screen Saver footer names the new menu row",
-      content.contains("Use “Keep Screen On” in a chat's … menu to turn it on or off for that chat only.")
-      && !content.contains("Use “Keep Screen Awake (This Chat)”"))
-check("the original footer sentence is kept (its translations)",
-      content.contains("Text(\"Prevent the screen from sleeping while any session is running a task. May increase battery drain.\")"))
+check("only an enabled timer shows the screen saver hint",
+      content.contains("if keepScreenAwakeDuringTasks && alwaysOnIdleSeconds > 0 {")
+      && content.contains("The screen saver hides the chat until you tap the screen."))
 for key in ["\"Keep Screen On\" : {", "\"Use Screen Saver\" : {", "\"Replying…\" : {", "\"Running %@\" : {", "\"Screen Saver: after the chosen time without a touch",
             "\"Screen Saver\" : {", "\"After 30 Seconds\" : {", "\"After 1 Minute\" : {", "\"After 2 Minutes\" : {",
             "\"After 5 Minutes\" : {", "\"After %d Seconds\" : {"] {
@@ -428,7 +428,8 @@ check("off still arms (lease) — only the timer and overlay are skipped",
 check("a changed idle time restarts the pending timer",
       ctl.contains("if idle != scheduledDelay {"))
 check("the picker only shows with Keep Screen Awake on",
-      content.contains("if keepScreenAwakeDuringTasks {\n                    Picker(AppLocalized(\"Screen Saver\"), selection: $alwaysOnIdleSeconds)"))
+      content.contains("if keepScreenAwakeDuringTasks {\n                    SettingsMenuPicker(")
+      && content.contains("selection: $alwaysOnIdleSeconds"))
 
 print("\n▶️  11. step icon in front of the title [T-always-on-step-icon]")
 do {
@@ -443,7 +444,7 @@ do {
           && la.contains("case \"text\":                            return \"bubble.left\"")
           && la.contains("default:                                return \"ellipsis.circle\""))
     check("left of the title, first-baseline aligned, dimmer than the title, not read aloud",
-          overlay.contains("HStack(alignment: .firstTextBaseline, spacing: 8) {\n                PsycheIconView(systemName: stepIcon, size: 17, fallbackWeight: .medium)")
+          overlay.contains("HStack(alignment: .firstTextBaseline, spacing: 8) {\n                PsycheIconView(systemName: stepIcon, size: 17)")
           && overlay.contains(".foregroundStyle(dim.opacity(0.4))\n                    .accessibilityHidden(true)"))
     check("no animation of its own (redrawn with the 1 Hz snapshot)",
           !overlay.contains("symbolEffect") && !overlay.contains(".animation(.default, value: stepIcon)"))
@@ -544,14 +545,11 @@ do {
     check("the submenu shows a filled icon (+ \"On\" subtitle in UIKit) while either switch is on",
           chatView.contains("let keepAwakeOn = key.keepAwakeEnabled || key.screenSaverNowEnabled")
           && chatView.contains("image: PsycheIcon.uiImage(for: keepAwakeOn ? \"sun.max.fill\" : \"sun.max\", pointSize: menuIconPointSize)")
-          && chatView.contains("if keepAwakeOn { keepAwakeMenu.subtitle = AppLocalized(\"On\") }")
-          && chatView.contains("systemName: keepAwakeEnabled || screenSaverNowEnabled ? \"sun.max.fill\" : \"sun.max\")"))
-    check("SwiftUI fallback mirrors the submenu", chatView.contains("PsycheLabel(AppLocalized(\"Use Screen Saver\"), icon: .moon)")
-          && chatView.contains("Menu {\n                    Toggle(isOn: Binding(\n                        get: { keepAwakeEnabled },"))
-    check("menu rebuild keys carry the checkmark (toolbar host, UIKit Key, SwiftUI ==)",
-          chatView.contains("diffs.append(\"screenSaverNowEnabled\")")
-          && chatView.contains("        let keepAwakeEnabled: Bool\n        let screenSaverNowEnabled: Bool\n    }")
-          && chatView.contains("&& lhs.screenSaverNowEnabled == rhs.screenSaverNowEnabled"))
+          && chatView.contains("if keepAwakeOn { keepAwakeMenu.subtitle = AppLocalized(\"On\") }"))
+    check("screen saver changes refresh the same menu key and write to the active chat",
+          chatView.contains("screenSaverNowEnabled: screenSaverNowThisChat")
+          && chatView.contains("screenSaverNowEnabled: screenSaverNowEnabled")
+          && chatView.contains("AlwaysOnController.shared.setScreenSaverNow(on, for: key)"))
     check("fed by a de-duplicated Bool, not by observing the controller",
           chatView.contains(".onReceive(AlwaysOnController.shared.$visibleScreenSaverNow.removeDuplicates()) { screenSaverNowThisChat = $0 }"))
     let strings = ((try? JSONSerialization.jsonObject(with: Data(xc.utf8))) as? [String: Any])?["strings"] as? [String: Any] ?? [:]

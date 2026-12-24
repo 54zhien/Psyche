@@ -33,7 +33,7 @@ struct ProviderQuotaSection: View {
                 content(display)
                 if let url = QuotaConsoleLink.url(for: QuotaStore.descriptor(for: instance)) {
                     QuotaConsoleLinkRow(url: url) { consoleURL = url }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 }
             } header: {
                 header(display)
@@ -119,7 +119,7 @@ struct ProviderQuotaSection: View {
             Text(Self.message(for: reason))
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.textSecondary)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
         case .loading:
             HStack(spacing: PsycheSpacing.sm) {
                 ProgressView().controlSize(.small)
@@ -127,12 +127,12 @@ struct ProviderQuotaSection: View {
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
             }
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         case .empty:
             Text("The provider reported no balance or quota for this key.")
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.textSecondary)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
         case .failed(let err):
             Label {
                 Text(Self.message(for: err))
@@ -141,7 +141,7 @@ struct ProviderQuotaSection: View {
             }
             .font(PsycheTypography.bodySmall)
             .foregroundStyle(PsycheColors.statusWarningText)
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         case .pools(let sid):
             let pools = quota.pools(of: sid)
             let sharedKeys = Set(quota.bindings(of: sid).filter { $0.target == .subject }.map(\.poolKey))
@@ -153,11 +153,11 @@ struct ProviderQuotaSection: View {
                 }
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.textSecondary)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
             ForEach(pools) { pool in
                 QuotaPoolRow(pool: pool, status: quota.poolStatus(pool))
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             }
         }
     }

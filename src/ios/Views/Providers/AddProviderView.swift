@@ -546,7 +546,7 @@ struct AddProviderView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
         } header: {
             Text("Choose Provider")
@@ -579,7 +579,7 @@ struct AddProviderView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         } footer: {
             Text("Import a provider configuration that was exported from another device.")
         }
@@ -619,7 +619,7 @@ struct AddProviderView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
         } header: {
             Text("Voice Chat Providers")
@@ -687,7 +687,7 @@ struct AddProviderView: View {
                                     .accessibilityHidden(true)
                             }
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     }
                 }
             } header: {
@@ -761,7 +761,7 @@ struct AddProviderView: View {
                         }
                         labelEdited = true
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             } header: {
                 Text("Label")
                     .psycheSectionHeaderText()
@@ -835,7 +835,7 @@ struct AddProviderView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(showApiKeyPlaintext ? AppLocalized("Hide") : AppLocalized("Show"))
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 } header: {
                     Text("API Key")
                         .psycheSectionHeaderText()
@@ -850,11 +850,14 @@ struct AddProviderView: View {
             // API Format picker for OpenAI provider (hidden for voice-only templates)
             if !enteredViaVoiceTemplate, selectedType == .openAI || selectedType == .openAIResponses {
                 Section {
-                    Picker("API Format", selection: $useResponsesAPI) {
+                    SettingsMenuPicker(
+                        "API Format", value: useResponsesAPI ? Text("Responses API") : Text("Chat Completions"),
+                        selection: $useResponsesAPI
+                    ) {
                         Text("Chat Completions").tag(false)
                         Text("Responses API").tag(true)
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 } footer: {
                     Text(useResponsesAPI
                         ? "Uses /v1/responses endpoint format. Required for some Responses-API-only services."
@@ -895,7 +898,7 @@ struct AddProviderView: View {
                     PsycheStatusPill(localized: AppLocalized("Authenticated"), tone: .success, dotColor: PsycheColors.connectionReady)
                     Spacer()
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
 
                 if let masked = oauthMaskedToken {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
@@ -915,7 +918,7 @@ struct AddProviderView: View {
                                     .allowsHitTesting(false)
                             }
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 }
 
                 if let authTime = oauthAuthTime {
@@ -931,7 +934,7 @@ struct AddProviderView: View {
                             .font(PsycheTypography.bodySmall.monospacedDigit())
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 }
             } else {
                 Button {
@@ -979,7 +982,7 @@ struct AddProviderView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
 
                 SecureField("Bearer Token", text: $manualOAuthTokenInput)
                     .font(PsycheTypography.code)
@@ -988,7 +991,7 @@ struct AddProviderView: View {
                     // the Label field and would otherwise trigger the identical
                     // username/password pairing.
                     .textContentType(.oneTimeCode)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
 
                 Button {
                     saveManualOAuthInstance()
@@ -1041,11 +1044,11 @@ struct AddProviderView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
 
             if !enteredViaVoiceTemplate, selectedType != .gemini {
                 Toggle("Auto Append \"/v1\"", isOn: $appendV1SuffixInput)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             }
         } header: {
             Text("Custom API Base (Optional)")

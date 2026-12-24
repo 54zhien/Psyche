@@ -11,7 +11,7 @@
 //  verbatim, in original order):
 //    CollectionViewMessageListV3.swift      representable, Section, notifications
 //    Cells/
-//      BridgedAssistantHeaderV3.swift       "✦ <name>" row atop an assistant turn
+//      BridgedAssistantAvatarV3.swift       Last bubble’s avatar and settings action
 //      BridgedToolGroupV3.swift             folded "Ran N tools" row
 //      BridgedAssistantBlockV3.swift        one assistant block (text/thinking/tool)
 //                                           + its long-press menu
@@ -99,7 +99,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     var inputFocused: Bool
     var onRetryMessage: ((UUID) -> Void)?
     var onRetryLast: (() -> Void)?
-    /// [T-ios-assistant-header-open-soul] Tap on the assistant identity row.
+    /// [T-ios-assistant-header-open-soul] Tap on the assistant avatar.
     var onOpenSoulSettings: (() -> Void)?
     var onEdit: ((UUID) -> Void)?
     var onDeleteFrom: ((UUID) -> Void)?
@@ -135,6 +135,8 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         let vc = MessageListViewController()
         vc.composerBlurHeight = composerBlurHeight
         context.coordinator.onRetryLast = onRetryLast
+        context.coordinator.onOpenSoulSettings = onOpenSoulSettings
+        context.coordinator.maxContentWidth = maxContentWidth
         context.coordinator.attach(to: vc, vm: vm)
         // Drops are handled exclusively by the SwiftUI `.onDrop` on the chat
         // root view. Previously a UIDropInteraction here intercepted drops on

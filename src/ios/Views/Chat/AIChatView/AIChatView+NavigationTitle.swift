@@ -1,162 +1,86 @@
-//
-//  AIChatView+NavigationTitle.swift
-//  Psyche - chat page (AIChatView)
-//
-//  AIChatView, navigation title: the principal toolbar content hosted by
-//  ChatToolbarHost and its equatable keys, the title / model selector view,
-//  speed tier and fast-mode availability, the thinking-level badge, and the
-//  session title snapshot used by the title pill.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
-//
-
-import AVFoundation
-import AVKit
 import Combine
-import GameController
-import PhotosUI
-import QuickLook
-import QuickLook
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
-import WebKit
 
 extension AIChatView {
-    // MARK: - Navigation Title + Model Selector
-
-    /// [T-ios-navbar-toolbar-host] Principal toolbar content, extracted from
-    /// the old inline ToolbarItem so ChatToolbarHost can render it. Layout
-    /// preserved verbatim:
-    /// [T-navbar-title-centering] iOS 18 and below let the principal toolbar
-    /// item shrink to its content width and anchor it left-of-center; iOS 19+
-    /// centers natively — wrap in an infinite-width HStack with bookend
-    /// Spacers on legacy iOS, and cap the width to (screen − ~140pt chrome)
-    /// so long titles truncate instead of pushing through the trailing menu.
-    @ViewBuilder
-    var chatNavPrincipalContent: some View {
-        // Cap the title width to (screen − chrome) on ALL versions.
-        //
-        // [NavTitleGestureTruncation 2026-07-24] iOS 19+ previously left the
-        // titleView unconstrained, letting the system principal toolbar decide
-        // the truncation width from whatever space the left/right bar items
-        // leave. During an INTERACTIVE pop (edge-swipe), the system snapshots
-        // the nav bar and interpolates bar-item positions; at some drag/cancel
-        // frames the principal's available width widens, so lineLimit(1) stops
-        // truncating and a long title momentarily "un-truncates" to its full
-        // form — a jarring jump when the user cancels the swipe. Pinning an
-        // explicit, version-stable cap makes the truncation point identical in
-        // the steady state and every transition frame, so the title never
-        // pops to full. Does not affect normal-length titles (they're under
-        // the cap). This is a MITIGATION of the system snapshot behavior, not
-        // a fix of it: the top-crop of the snapshot itself is UIKit-level and
-        // out of SwiftUI's reach.
-        let cap = max(120, UIScreen.main.bounds.width - 140)
-        if #available(iOS 19, *) {
-            titleView
-                .frame(maxWidth: cap)
-        } else {
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                titleView
-                    .frame(maxWidth: cap)
-                Spacer(minLength: 0)
+    func chatNavigationBar(onBack: @escaping () -> Void) -> some View {
+        let speed = speedControl
+        let key = navTitleKey(speed: speed.tier)
+        return HStack(spacing: 10) {
+            Button(action: onBack) {
+                PsycheIconView(.chevronLeft, size: PsycheIconMetrics.prominent)
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .foregroundStyle(PsycheColors.iconPrimary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+            .accessibilityLabel(Text("Back"))
+            .accessibilityIdentifier("chat.back")
+
+            EquatableByValue(key: key) {
+                titleView(key)
+            }
+            .equatable()
             .frame(maxWidth: .infinity)
+
+            trailingMenuButton(speed: speed)
+                .frame(width: 44, height: 44)
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                .accessibilityIdentifier("chat.menu")
         }
+        .padding(.horizontal, 16)
+        .frame(height: 56)
     }
 
-
-    /// [T-codex-fast-mode] True when the session's active model can use Fast
-    /// Mode. Broadened from Codex-OAuth-only to: ANY
-    /// Responses-API provider + a gpt-family model. Concretely the request
-    /// must travel the Responses API path — providerType .openAIResponses
-    /// (any credential/base, e.g. sub2api relays, which pass service_tier
-    /// through), or the genuine Codex OAuth route (.openAI + OAuth + no
-    /// custom base) — and the model id must contain "gpt" (mirrors the
-    /// official fast catalog: gpt-5.6-sol/terra/luna, gpt-5.5, gpt-5.4).
-    /// [T-codex-speed-tier] The chosen tier (tier key, else the legacy Bool).
-    private var storedSpeedTier: SpeedTier {
-        SpeedTier(rawValue: speedTierRaw) ?? (codexFastModeEnabled ? .fast : .standard)
+    struct SpeedControl {
+        let offered: Bool
+        let ultra: Bool
+        let tier: SpeedTier
     }
 
-    /// [T-codex-speed-tier] Ultrafast is offered on top of Fast only for a
-    /// whitelisted model on the Responses / Codex OAuth route — never xAI,
-    /// whose Priority Processing has no Ultrafast. The whitelist and why it is
-    /// one: SpeedTierSettings.supportsUltrafast.
-    var activeModelSupportsUltrafast: Bool {
-        guard activeModelSupportsFastMode else { return false }
-        let display = SessionModelDisplay(store: configStore)
-        guard let (instance, modelId) = display.resolvedInstanceAndModel(for: vm.sessionId),
-              instance.providerType != .xAI else { return false }
-        return SpeedTierSettings.supportsUltrafast(modelId: modelId)
+    /// Resolve credentials and the model once per header update, including
+    /// when the title, speed badge and trailing menu change together.
+    private var speedControl: SpeedControl {
+        let disabled = SpeedControl(offered: false, ultra: false, tier: .standard)
+        let display = SessionModelDisplay(store: configStore, botModelId: vm.activeBotProfile?.modelIdOverride)
+        guard let (instance, modelId) = display.resolvedInstanceAndModel(for: vm.sessionId) else { return disabled }
+        let stored = SpeedTier(rawValue: speedTierRaw) ?? (codexFastModeEnabled ? .fast : .standard)
+        // xAI supports priority, with no ultrafast tier.
+        if instance.providerType == .xAI {
+            return SpeedControl(offered: true, ultra: false, tier: stored == .standard ? .standard : .fast)
+        }
+        let responses = instance.providerType == .openAIResponses ||
+            (instance.providerType == .openAI && instance.credentialType == .oauth &&
+             (instance.customBaseURL?.isEmpty ?? true))
+        guard responses, modelId.lowercased().contains("gpt") else { return disabled }
+        let ultra = SpeedTierSettings.supportsUltrafast(modelId: modelId)
+        return SpeedControl(offered: true, ultra: ultra, tier: stored == .ultrafast && !ultra ? .fast : stored)
     }
 
-    /// [T-codex-speed-tier] The tier the menu and the badge show — the one the
-    /// request will use: Ultrafast chosen but not offered for this model reads
-    /// (and is sent) as Fast.
-    var displayedSpeedTier: SpeedTier {
-        guard activeModelSupportsFastMode else { return .standard }
-        let stored = storedSpeedTier
-        if stored == .ultrafast, !activeModelSupportsUltrafast { return .fast }
-        return stored
+    private struct NavTitleKey: Equatable {
+        let sessionTitle: String
+        let speed: SpeedTier
+        let bot: BotProfile?
+        let botActivity: BloubActivity
+        let botSegmentIndex: Int?
+        let fallbackTrigger: Int
+        let fallbackPulse: Double
+        let titleLocked: Bool
     }
 
-    var activeModelSupportsFastMode: Bool {
-        let display = SessionModelDisplay(store: configStore)
-        guard let (instance, modelId) = display.resolvedInstanceAndModel(for: vm.sessionId) else { return false }
-        // [T-xai-priority-processing] xAI Priority Processing is the same
-        // user-facing feature (pay more, go faster) reached through the same
-        // "…" menu switch, so xAI models offer it too. Checked BEFORE the
-        // gpt-family guard below: xAI ships grok-*, so requiring "gpt" in the
-        // model id would silently never show the switch. Provider-type match
-        // rather than a URL sniff, mirroring how the OpenAI branches identify
-        // their route; the request-side `isXAI` host check in OpenAIProvider
-        // stays as the second gate.
-        if instance.providerType == .xAI { return true }
-        guard modelId.lowercased().contains("gpt") else { return false }
-        if instance.providerType == .openAIResponses { return true }
-        return instance.providerType == .openAI
-            && instance.credentialType == .oauth
-            && (instance.customBaseURL?.isEmpty ?? true)
-    }
-
-    /// [T-ios-navbar-principal-streaming-stability] Snapshot of everything
-    /// titleView displays — must stay in lockstep with titleView's reads
-    /// (see NavTitleKey doc). Cheap to compute per body pass.
-    var navTitleKey: NavTitleKey {
-        #if DEBUG
-        NavbarEvalStats.toolbarPass += 1
-        #endif
-        let display = SessionModelDisplay(store: configStore)
-        let resolved = display.resolvedDetail(for: vm.sessionId)
-        let selectionName = display.displayName(for: vm.sessionId)
-        let modelName = resolved?.modelName ?? selectionName
-        let hasBinding = vm.sessionId.flatMap { configStore.binding(for: $0) } != nil
-        let hasProviders = !configStore.instances.isEmpty
-        let currentEntry = vm.resolveCurrentEntry()
-        let sessionTitle: String? = (titlePillSession?.title?.trimmingCharacters(in: .whitespacesAndNewlines))
-            .flatMap { $0.isEmpty ? nil : $0 }
+    private func navTitleKey(speed: SpeedTier) -> NavTitleKey {
+        let title = titlePillSession?.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return NavTitleKey(
-            sessionTitle: sessionTitle,
-            canEditTitle: titlePillSession != nil,
-            soulName: soulName,
-            botName: vm.activeBotProfile?.name,
+            sessionTitle: title.isEmpty ? soulName : title,
+            speed: speed,
+            bot: vm.activeBotProfile,
             botActivity: botPortraitActivity,
             botSegmentIndex: vm.activeBotSegmentIndex,
-            modelName: modelName == AppLocalized("No model selected") ? AppLocalized("Select Model") : modelName,
-            speedBadge: displayedSpeedTier,
-            resolvedText: resolved.map { "\($0.providerLabel) · \($0.modelName)" },
-            hasBinding: hasBinding,
-            hasProviders: hasProviders,
-            showThinkingBadge: !vm.availableThinkingLevels.isEmpty
-                && (vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning),
-            thinkingLevelName: vm.currentThinkingLevel.displayName,
             fallbackTrigger: vm.fallbackTrigger,
             fallbackPulse: fallbackPulseOpacity,
-            titleLocked: titleIsVisuallyLocked,
-            modelInstanceId: currentEntry?.providerInstanceId,
-            modelId: currentEntry?.baseModel.id
+            titleLocked: titleIsVisuallyLocked
         )
     }
 
@@ -171,24 +95,30 @@ extension AIChatView {
         return .thinking
     }
 
-    private var titleView: some View {
-        let key = navTitleKey
-        let reduceMotion = self.reduceMotion
-        let displayTitle = key.sessionTitle ?? key.soulName
+    private func titleView(_ key: NavTitleKey) -> some View {
+        let canEdit = key.bot != nil && !isReadOnly && !key.titleLocked
         return Button {
+            guard canEdit, let bot = key.bot else { return }
             dismissChatKeyboard()
-            if key.canEditTitle {
-                titlePillEditSession = titlePillSession
-            }
+            editingChatBot = BotStore.shared.bot(id: bot.id) ?? bot
         } label: {
-            titleLabel(key: key, displayTitle: displayTitle)
-                .padding(.horizontal, 18)
-                .frame(height: 44)
-                .modifier(NovaModelPillSurface(fallbackPulseOpacity: fallbackPulseOpacity))
+            HStack(spacing: 4) {
+                titleLabel(key: key)
+                if let symbol = key.speed.badgeSymbol {
+                    PsycheIconView(systemName: symbol, size: PsycheIconMetrics.compact)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .accessibilityLabel(Text(verbatim: key.speed.title))
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .modifier(NovaModelPillSurface(fallbackPulseOpacity: key.fallbackPulse))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: key.botName ?? displayTitle))
-        .accessibilityHint(key.canEditTitle ? Text("Edit session title") : Text(""))
+        .disabled(!canEdit)
+        .accessibilityLabel(Text(verbatim: key.bot?.name ?? key.sessionTitle))
+        .accessibilityHint(canEdit ? Text("Edit Bot") : Text(""))
+        .accessibilityIdentifier("chat.botEditor")
         .onChange(of: vm.fallbackTrigger) { _ in
             fallbackPulseOpacity = 0
             for step in 0..<6 {
@@ -203,8 +133,6 @@ extension AIChatView {
             let name = SoulStore.cachedMetadata.name
             soulName = name.isEmpty ? "Psyche" : name
         }
-        .modifier(NavTitleFrameModifier())
-        // The system toolbar has a fixed vertical band.
         .dynamicTypeSize(...DynamicTypeSize.large)
         .blur(radius: titleIsVisuallyLocked ? 8 : 0)
         .allowsHitTesting(!titleIsVisuallyLocked)
@@ -217,13 +145,13 @@ extension AIChatView {
     /// navbar principal slot, with a compact Part badge once it has rolled
     /// past the first continuous segment. Legacy sessions keep the title text.
     @ViewBuilder
-    private func titleLabel(key: NavTitleKey, displayTitle: String) -> some View {
-        if let botName = key.botName, !botName.isEmpty {
+    private func titleLabel(key: NavTitleKey) -> some View {
+        if let bot = key.bot {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                BloubAvatar(name: botName, size: 38, botID: vm.activeBotProfile?.id, ringWidth: 0, activity: key.botActivity, live: true)
+                ChatTitlePortrait(bot: bot, activity: key.botActivity)
                     .accessibilityHidden(true)
 
-                Text(verbatim: botName)
+                Text(verbatim: bot.name)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -241,45 +169,11 @@ extension AIChatView {
             .foregroundStyle(PsycheColors.textPrimary)
             .lineLimit(1)
         } else {
-            Text(displayTitle)
+            Text(verbatim: key.sessionTitle)
                 .font(PsycheTypography.titleSmall)
                 .foregroundStyle(PsycheColors.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-        }
-    }
-
-    private var thinkingLevelBadge: some View {
-        let level = vm.currentThinkingLevel
-        return Button {
-            dismissChatKeyboard()
-            showThinkingLevelSheet = true
-        } label: {
-            HStack(spacing: PsycheSpacing.xxs) {
-                PsycheIconView(.thinking, size: 8)
-                    .opacity(level.isEnabled ? 1.0 : 0.4)
-                    .accessibilityHidden(true)
-                Text(level.displayName)
-                    .font(.system(size: 9, weight: .medium))
-            }
-            .foregroundStyle(PsycheColors.textSecondary)
-            .padding(.horizontal, PsycheSpacing.xs)
-            .padding(.vertical, PsycheSpacing.xxs)
-            .background(Capsule().fill(PsycheColors.bgTertiary))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Thinking level"))
-        .accessibilityValue(Text(level.displayName))
-        .sheet(isPresented: $showThinkingLevelSheet) {
-            ThinkingLevelSheetView(
-                currentLevel: level,
-                availableLevels: vm.availableThinkingLevels,
-                onSelect: { newLevel in
-                    vm.setThinkingLevel(newLevel)
-                    showThinkingLevelSheet = false
-                }
-            )
-            .presentationDetents([.medium])
         }
     }
 
@@ -350,5 +244,31 @@ private struct NovaModelPillSurface: ViewModifier {
                 }
                 .contentShape(Capsule())
         }
+    }
+}
+
+
+/// A room turn or delegated job may outlive this chat's foreground request.
+/// Observe activity here so other sessions never invalidate the transcript.
+private struct ChatTitlePortrait: View {
+    let bot: BotProfile
+    let activity: BloubActivity
+    @ObservedObject private var tracker = SessionActivityTracker.shared
+    @ObservedObject private var rooms = BotRoomOrchestrator.shared
+
+    private var mode: BloubActivity {
+        guard activity == .idle else { return activity }
+        if let id = bot.activeSessionId,
+           tracker.activeSessions.contains(id) || tracker.delegatingSessions.contains(id) {
+            return .thinking
+        }
+        return rooms.activeSpeakerByRoom.values.contains(bot.id) ? .thinking : .idle
+    }
+
+    var body: some View {
+        let motion = mode
+        BloubAvatar(name: bot.name, size: 42, botID: bot.id,
+                    activity: motion, live: motion != .idle,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
     }
 }

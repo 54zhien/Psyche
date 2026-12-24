@@ -104,7 +104,7 @@ struct PsycheListIconBadge: View {
     }
 
     private func badge<S: InsettableShape>(in shape: S) -> some View {
-        PsycheIconView(systemName: systemImage, size: PsycheIconMetrics.action, fallbackWeight: .semibold)
+        PsycheIconView(systemName: systemImage, size: PsycheIconMetrics.action)
             .foregroundStyle(tint?.color ?? PsycheColors.iconPrimary)
             .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
             .background(shape.fill(PsycheColors.bgListIcon))

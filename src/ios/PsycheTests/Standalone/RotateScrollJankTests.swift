@@ -63,7 +63,7 @@ check("order: clear, settle width, hook, invalidate",
       ordered(purge, ["self.estimatedHeights.removeAll()", "self.lastSettledWidth = cv.bounds.width",
                       "self.onWidthCachesPurged?()", "self.invalidateLayout()"]))
 check("debounce and settle guards unchanged",
-      purge.contains("guard token == self.widthPurgeToken else { return }")
+      purge.contains("guard withLayoutCacheLock({ token == self.widthPurgeToken }) else { return }")
       && purge.contains("guard abs(cv.bounds.width - self.lastSettledWidth) >= 0.5 else { return }"))
 check("hook declared on the layout", layout.contains("var onWidthCachesPurged: (() -> Void)?"))
 
@@ -88,11 +88,11 @@ let apply = between(snapshot, "func applySnapshot(messages rawMessages: [ChatMes
 check("applySnapshot found up to the skip", !apply.isEmpty)
 check("seeding loop runs before the skip",
       apply.contains("guard layout.cachedHeight(at: i) == nil else { continue }")
-      && apply.contains("layout.setEstimatedHeight(layout.headerEstimate(width: cvWidth), at: i)"))
+      && apply.contains("layout.setEstimatedHeight(footerEstimate, at: i)"))
 check("width-keyed memo consulted before the cross-load memo and the estimates",
       ordered(apply, ["layout.measuredHeight(forKey: contentKey, width: cvWidth)",
                       "CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth)",
-                      "case .assistantHeader:"]))
+                      "case .assistantFooter:"]))
 check("purge does not touch the width-keyed memo",
       !purge.contains("measuredHeightByContentKey"))
 

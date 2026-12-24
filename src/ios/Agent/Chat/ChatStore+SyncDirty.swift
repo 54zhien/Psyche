@@ -202,7 +202,7 @@ extension ChatStore {
     ///     children. These are small and the user wants them on cloud
     ///     ASAP.
     ///   • Phase B (background, paginated): historical sessions in
-    ///     created_at-DESC windows of 100. Each window scans a
+    ///     updated_at-DESC windows of 100. Each window scans a
     ///     bounded subset and yields between windows. The scan cursor
     ///     is persisted so a cold launch resumes where the previous
     ///     pass stopped, never re-walking already-staged history.
@@ -248,52 +248,57 @@ extension ChatStore {
 
         // Most-recent active sessions + children: top-100 by
         // updated_at. The rest goes to Phase B.
-        let recentLimit = 100
-        let recentSessSql = """
-            SELECT s.id FROM sessions s
-            WHERE EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id)
-            ORDER BY s.updated_at DESC
-            LIMIT \(recentLimit)
-            """
-        var recentIds: [String] = []
-        var rsStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, recentSessSql, -1, &rsStmt, nil) == SQLITE_OK {
-            while sqlite3_step(rsStmt) == SQLITE_ROW {
-                recentIds.append(String(cString: sqlite3_column_text(rsStmt, 0)))
-            }
+        guard let recent = backlogWindow() else { return }
+        for session in recent {
+            stageSessionAndChildrenForReupload(sessionId: session.id, priority: backlogPriority)
         }
-        sqlite3_finalize(rsStmt)
-        for sid in recentIds {
-            stageSessionAndChildrenForReupload(sessionId: sid, priority: backlogPriority)
-        }
-        iCloudLogger.info("[iCloud] markAllLocalForReupload Phase A: staged \(recentIds.count) recent sessions + singletons (priority=\(backlogPriority))")
-        // Reset the historical cursor so Phase B starts at the
-        // boundary just below the most-recent set.
-        if let oldestRecent = recentIds.last,
-           let oldestUpdatedAt = sessionUpdatedAt(id: oldestRecent) {
-            UserDefaults.standard.set(oldestUpdatedAt.timeIntervalSince1970,
-                                      forKey: "cloudSync.v2.backlogScanCursorAt")
-        } else {
-            UserDefaults.standard.set(Date().timeIntervalSince1970,
-                                      forKey: "cloudSync.v2.backlogScanCursorAt")
-        }
+        iCloudLogger.info("[iCloud] markAllLocalForReupload Phase A: staged \(recent.count) recent sessions + singletons (priority=\(backlogPriority))")
+        saveBacklogCursor(recent.last)
         UserDefaults.standard.set(true, forKey: initialDoneKey)
-
-        // ─── Phase B — paginated background scan of older history ───
         kickHistoricalBacklogScan(force: true)
     }
 
-    /// Look up `sessions.updated_at` for a single session. Used by the
-    /// markAllLocalForReupload Phase A→B handoff to set the initial
-    /// pagination cursor.
-    private func sessionUpdatedAt(id: String) -> Date? {
-        let sql = "SELECT updated_at FROM sessions WHERE id = ?"
+    private static let backlogTimestampKey = "cloudSync.v2.backlogScanCursorAt"
+    private static let backlogTieKey = "cloudSync.v2.backlogScanCursorSession"
+
+    /// Keep the original timestamp/sentinel for migration progress. Pair the
+    /// secondary ID with its time so a partial write or older version can
+    /// safely replay just the boundary timestamp instead of skipping records.
+    private func saveBacklogCursor(_ last: (id: String, updatedAt: Double)?) {
+        let defaults = UserDefaults.standard
+        if let last {
+            defaults.set(["time": last.updatedAt, "id": last.id] as [String: Any], forKey: Self.backlogTieKey)
+        } else {
+            defaults.removeObject(forKey: Self.backlogTieKey)
+        }
+        defaults.set(last?.updatedAt ?? 0, forKey: Self.backlogTimestampKey)
+    }
+
+    /// Both phases share a stable ordering. Restored sessions can have the
+    /// same updated_at across many pages. A failed query must not mark the
+    /// remaining history as drained.
+    private func backlogWindow(before timestamp: Double = .greatestFiniteMagnitude) -> [(id: String, updatedAt: Double)]? {
+        let tie = UserDefaults.standard.dictionary(forKey: Self.backlogTieKey)
+        let lastID = (tie?["time"] as? Double) == timestamp ? tie?["id"] as? String : nil
+        let sql = """
+            SELECT s.id, s.updated_at FROM sessions s
+            WHERE s.updated_at <= ?1 AND (s.updated_at < ?1 OR s.id > ?2)
+              AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id)
+            ORDER BY s.updated_at DESC, s.id ASC
+            LIMIT 100
+            """
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
-        sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0))
+        sqlite3_bind_double(stmt, 1, timestamp)
+        bindText(stmt, index: 2, value: lastID ?? "")
+        var batch: [(id: String, updatedAt: Double)] = []
+        var result = sqlite3_step(stmt)
+        while result == SQLITE_ROW {
+            batch.append((String(cString: sqlite3_column_text(stmt, 0)), sqlite3_column_double(stmt, 1)))
+            result = sqlite3_step(stmt)
+        }
+        return result == SQLITE_DONE ? batch : nil
     }
 
     /// Stage one session + all its messages/markers/files dirty.
@@ -371,34 +376,23 @@ extension ChatStore {
         return (sessions: sessions, messages: messages, compactMarkers: markers, singletons: 2)
     }
 
-    /// Phase B: paginated background scan of older sessions.
-    ///
-    /// Reads the cursor at `cloudSync.v2.backlogScanCursorAt` (a
-    /// session.updated_at value), pulls the next 100 sessions strictly
-    /// older than it, stages each, advances the cursor, yields, and
-    /// loops. Stops when no sessions remain. Persistent cursor means a
-    /// cold launch resumes where the previous pass stopped — no
-    /// repeated work even if migration takes multiple sessions to
-    /// finish.
-    ///
-    /// Triggered from markAllLocalForReupload (after Phase A) and
-    /// re-kicked on every subsequent invocation that short-circuits
-    /// the once-per-install guard, since the pagination state is
-    /// independent of `initialBacklogMarked`.
-    nonisolated(unsafe) private static var historicalScanInFlight = false
+    /// Resuming an existing scan is a no-op. A forced restart cancels the
+    /// previous task before it can stage another window from the new cursor.
     private func kickHistoricalBacklogScan(force: Bool) {
-        if !force && Self.historicalScanInFlight { return }
-        Self.historicalScanInFlight = true
-        Task { [weak self] in
-            await self?.runHistoricalBacklogScan()
-            await MainActor.run { Self.historicalScanInFlight = false }
+        if force {
+            historicalScanTask?.cancel()
+        } else if historicalScanTask != nil {
+            return
         }
+        historicalScanTask = Task { await runHistoricalBacklogScan() }
     }
 
     private func runHistoricalBacklogScan() async {
-        let cursorKey = "cloudSync.v2.backlogScanCursorAt"
+        defer {
+            // The replacement task owns the slot after a forced restart.
+            if !Task.isCancelled { historicalScanTask = nil }
+        }
         let cancelKey = "cloudSync.v2.backlogScanCanceled"
-        let windowSize = 100
         let backlogPriority = 1
         var totalStaged = 0
         var passes = 0
@@ -412,51 +406,14 @@ extension ChatStore {
                 iCloudLogger.info("[iCloud] historicalBacklogScan: cancel flag set, stopping. totalStaged=\(totalStaged) passes=\(passes)")
                 return
             }
-            let cursor = UserDefaults.standard.double(forKey: cursorKey)
-            // Cursor sentinel: negative or zero means "no work" only if
-            // we've also recorded at least one Phase B pass. Default 0
-            // would otherwise pull *all* sessions on first call — but
-            // markAllLocalForReupload sets the cursor to the oldest
-            // recent session before kicking us, so 0 here means
-            // pagination already drained completely.
-            guard cursor > 0 else {
-                iCloudLogger.info("[iCloud] historicalBacklogScan: cursor=0 (drained), totalStaged=\(totalStaged) passes=\(passes)")
-                return
-            }
-            let sql = """
-                SELECT id, updated_at FROM sessions
-                WHERE updated_at < ?
-                  AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = sessions.id)
-                ORDER BY updated_at DESC
-                LIMIT \(windowSize)
-                """
-            var batch: [(id: String, updatedAt: Double)] = []
-            var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-                sqlite3_bind_double(stmt, 1, cursor)
-                while sqlite3_step(stmt) == SQLITE_ROW {
-                    let sid = String(cString: sqlite3_column_text(stmt, 0))
-                    let updatedAt = sqlite3_column_double(stmt, 1)
-                    batch.append((sid, updatedAt))
-                }
-            }
-            sqlite3_finalize(stmt)
-            if batch.isEmpty {
-                iCloudLogger.info("[iCloud] historicalBacklogScan: window empty, finished. totalStaged=\(totalStaged) passes=\(passes)")
-                // Sentinel to mark fully drained — next launch's
-                // kickHistoricalBacklogScan returns immediately.
-                UserDefaults.standard.set(0.0, forKey: cursorKey)
-                return
-            }
-            for (sid, _) in batch {
-                stageSessionAndChildrenForReupload(sessionId: sid, priority: backlogPriority)
+            let cursor = UserDefaults.standard.double(forKey: Self.backlogTimestampKey)
+            guard cursor > 0, let batch = backlogWindow(before: cursor) else { return }
+            for session in batch {
+                stageSessionAndChildrenForReupload(sessionId: session.id, priority: backlogPriority)
                 totalStaged += 1
             }
-            // Advance cursor to the OLDEST in this window so the next
-            // pass picks up strictly older sessions.
-            if let oldest = batch.last?.updatedAt {
-                UserDefaults.standard.set(oldest, forKey: cursorKey)
-            }
+            saveBacklogCursor(batch.last)
+            if batch.isEmpty { return }
             passes += 1
             iCloudLogger.info("[iCloud] historicalBacklogScan: pass=\(passes) staged=\(batch.count) cumulative=\(totalStaged) cursorNext=\(batch.last?.updatedAt ?? 0)")
 
@@ -917,6 +874,8 @@ extension ChatStore {
     /// Returns the number of rows deleted.
     @discardableResult
     func clearMigrationBacklog() -> Int {
+        historicalScanTask?.cancel()
+        historicalScanTask = nil
         let sql = "DELETE FROM sync_dirty_records WHERE priority = 1"
         var stmt: OpaquePointer?
         var deleted = 0

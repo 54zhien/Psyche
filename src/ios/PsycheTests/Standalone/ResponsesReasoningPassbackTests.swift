@@ -28,20 +28,6 @@
 // stale copy.
 import Foundation
 
-/// The chat page's sources, read as one text: AIChatView.swift (state and
-/// `body`) first, then every other file under Views/Chat/AIChatView/ - the
-/// old single AIChatView.swift was split into them.
-func chatViewSource() -> String {
-    let ios = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let dir = ios.appendingPathComponent("Views/Chat/AIChatView")
-    let main = dir.appendingPathComponent("AIChatView.swift")
-    let rest = (FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-        .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "AIChatView.swift" }
-        .sorted { $0.path < $1.path }
-    return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
-}
-
 /// The sources that used to be the single file Agent/Chat/ChatStore.swift -
 /// the actor plus the files it was split into - read as one text.
 func chatStoreSource() -> String {
@@ -78,7 +64,8 @@ func source(_ rel: String) -> String {
     }
     let here = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    return (try? String(contentsOf: here.appendingPathComponent(rel), encoding: .utf8))?
+        .replacingOccurrences(of: "\r\n", with: "\n") ?? ""
 }
 
 // MARK: - Ported model types (Providers/AgentProvider.swift:115-137)
@@ -357,8 +344,8 @@ print("\n══ [5] shipping sources still carry the fix ══")
 do {
     let agent = ["OpenAIAgentProvider.swift", "OpenAIAgentProvider+ChatCompletions.swift", "OpenAIAgentProvider+ResponsesAPI.swift", "OpenAIAgentProvider+PromptCache.swift", "OpenAIAgentProvider+Thinking.swift", "OpenAIAgentProvider+ChatConversion.swift", "OpenAIAgentProvider+ResponsesConversion.swift", "OpenAIAgentProvider+Tools.swift", "OpenAIAgentProvider+ThinkTags.swift", "OpenAIAgentProvider+Helpers.swift", "ResponsesFunctionCallAssembler.swift"].map { source("Providers/OpenAI/" + $0) }.joined(separator: "\n")
     let proto = source("Providers/AgentProvider.swift")
-    let row = source("Views/Chat/ChatMessageViews.swift")
-    let banner = chatViewSource()
+    let row = source("Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift")
+    let banner = source("Views/Chat/AIChatView/AIChatView+Banners.swift")
     if agent.isEmpty || proto.isEmpty || row.isEmpty || banner.isEmpty {
         print("  ⏭  sources not readable from \(#filePath)")
     } else {

@@ -277,7 +277,7 @@ struct AgentCallbackCellView: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle().fill(accent.opacity(0.15))
-                PsycheIconView(systemName: icon, size: 14, fallbackWeight: .semibold)
+                PsycheIconView(systemName: icon, size: 14)
                     .foregroundStyle(accent)
             }
             .frame(width: 30, height: 30)

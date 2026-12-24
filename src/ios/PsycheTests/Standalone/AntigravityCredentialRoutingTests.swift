@@ -65,8 +65,8 @@ let selections = readPsyche("src/ios/Providers/ProviderConfigStore+Selections.sw
 check("model choices require credentials", selections.contains("$0.isEnabled && $0.hasAnyCredential"))
 let factory = readPsyche("src/ios/Agent/Chat/AIChatViewModel+ProviderFactory.swift")
 check("the current chat and title models use the credential-checked lookup",
-      selections.contains("instance.isEnabled, instance.hasAnyCredential else { return nil }")
-      && factory.contains("store.availableEntry(binding.primarySource.preferredReference)")
+      selections.contains("guard instance.hasAnyCredential else { return .failure(.missingCredential) }")
+      && factory.contains("store.chatModel(sessionId: sessionId, botModelId: activeBotProfile?.modelIdOverride)")
       && factory.contains("store.availableEntry(binding?.primarySource.preferredReference)"))
 
 print("")

@@ -16,13 +16,11 @@ import UIKit
 // MARK: - MessageListItem
 
 /// Item identifier for the diffable data source.
-/// Assistant messages are split into header + individual blocks + footer
+/// Assistant messages are split into individual blocks + footer
 /// so each block is its own small cell with a stable height.
 enum MessageListItem: Hashable {
     /// A complete user message, compact divider, or system info message.
     case wholeMessage(UUID)
-    /// The "sparkles Psyche" label row at the top of an assistant turn.
-    case assistantHeader(UUID)
     /// A single AssistantBlock within an assistant turn.
     case assistantBlock(UUID, UUID)  // (messageId, blockId)
     /// Footer area: typing indicator, error, resume, usage.
@@ -36,8 +34,7 @@ enum MessageListItem: Hashable {
     /// The message ID this item belongs to.
     var messageId: UUID {
         switch self {
-        case .wholeMessage(let id), .assistantHeader(let id),
-             .assistantFooter(let id): return id
+        case .wholeMessage(let id), .assistantFooter(let id): return id
         case .assistantBlock(let msgId, _), .toolGroup(let msgId, _): return msgId
         }
     }
@@ -637,7 +634,7 @@ class SelfSizingCell: UICollectionViewCell {
     /// Walks the cell's subtree for the hosted `SelectableMarkdownTextView` and
     /// asks it for `asyncAttachmentRenderSignal()` — the summed rendered height
     /// of its math/image attachments. Returns the key unchanged when the cell
-    /// hosts no such view (headers, footers, tool capsules), so those keys keep
+    /// hosts no such view (footers, tool capsules), so those keys keep
     /// their existing shape and cache behaviour exactly as before.
     static func renderQualifiedKey(_ key: String, for cell: UIView) -> String {
         guard let signal = firstMarkdownRenderSignal(in: cell) else { return key }
@@ -835,10 +832,8 @@ final class NoAnimationCollectionView: UICollectionView {
             // `frame.y − contentOffset.y`. If BOTH the frame AND the offset
             // animate (the naive `UIView.animate { super.layoutSubviews() }`),
             // they interpolate on independent CA timings, so cells above the
-            // streaming one (the "Psyche" header) drift — the header↔body spacing
-            // jitter. Animating ONLY the offset means there is a single moving
-            // quantity: every cell, header included, slides up together in
-            // lock-step as the viewport eases to the bottom. No relative drift.
+            // streaming one drift. Animating only the offset keeps all
+            // bubbles together as the viewport eases to the bottom.
             //
             // Implementation: run the layout pass with frames applied
             // instantly (no animation). super.layoutSubviews() also lands the
@@ -1476,7 +1471,7 @@ final class MessageListViewController: UIViewController {
 
 // MARK: - Cell State Bridge
 
-/// Per-message bridge. Shared across header/blocks/footer of the same message.
+/// Per-message bridge shared across blocks and footer.
 /// Name is kept as `CellStateBridgeV2` for historical reasons — V3 still uses it
 /// verbatim as the ObservedObject across its bridged cell views.
 final class CellStateBridgeV2: ObservableObject {

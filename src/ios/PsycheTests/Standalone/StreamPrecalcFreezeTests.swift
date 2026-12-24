@@ -72,7 +72,7 @@ check("the snapshot computes the growing set once per pass",
 check("a growing row drops any precalc an earlier snapshot left",
       snapshot.contains("let isGrowing = Self.messageId(of: item).map { growingIds.contains($0) } ?? false")
       && snapshot.contains("if isGrowing { layout.clearPrecalcHeight(at: i) }")
-      && layout.contains("func clearPrecalcHeight(at index: Int) {\n        precalcHeights.removeValue(forKey: index)"))
+      && layout.contains("func clearPrecalcHeight(at index: Int) {\n        assertMainThreadWriter()\n        withLayoutCacheLock {\n            precalcHeights.removeValue(forKey: index)"))
 check("…and gets neither the in-session memo nor the cross-load memo as precalc",
       snapshot.contains("if !isGrowing, let memo = layout.measuredHeight(forKey: contentKey, width: cvWidth) {")
       && snapshot.contains("if !isGrowing, let stableKey, let remembered = CrossLoadHeightMemo.shared.height(for: stableKey, width: cvWidth) {"))
@@ -80,7 +80,7 @@ check("…nor an attributed-string precalc (falls through to the estimate)",
       snapshot.contains("if !isGrowing, let attrStr = block.cachedAttributedString {"))
 check("every unguarded precalc write left is for rows that cannot be growing (user bubbles)",
       snapshot.components(separatedBy: "layout.setPrecalcHeight(").count - 1 == 4
-      && snapshot.contains("layout.setPrecalcHeight(h, at: i)") && snapshot.contains("msg.role == .user"))
+      && snapshot.contains("layout.setPrecalcHeight(h, at: i)") && snapshot.contains("messages[msgIndex].role == .user"))
 
 print("\n3. Why it collided, and that both sides agree on \"growing\"")
 check("configureCell's seed exclusion uses the same live-message rule",
@@ -91,8 +91,10 @@ check("configureCell's seed exclusion uses the same live-message rule",
 check("the live set is the last assistant turn plus turns with a running tool",
       estimation.contains("let tail = liveTailMessage(in: messages)\n            if let tail, tail.role == .assistant {")
       && estimation.contains("case .running, .streaming: return true"))
-check("the cross-load key for a text block is content-only, so every empty block shares one",
-      estimation.contains("build = { \"b|\\(kind)|\\(expanded ? 1 : 0)|\\(content.utf8.count)|\\(content.hashValue)\" }"))
+check("the cross-load key is content-only and empty text has no row until it fills",
+      estimation.contains("build = { \"b|t|\\(content.utf8.count)|\\(content.hashValue)\" }")
+      && snapshot.contains("guard !block.content.isEmpty else { continue }")
+      && source(coord + "MessageListV3Coordinator+Bindings.swift").contains("caller: \"firstVisibleToken\""))
 
 print(failures == 0 ? "\n✅ ALL PASSED" : "\n❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

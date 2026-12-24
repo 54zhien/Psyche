@@ -77,7 +77,6 @@ import AVKit
 import Combine
 import GameController
 import QuickLook
-import QuickLook
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -395,7 +394,6 @@ struct AIChatView: View {
     @State var compactConfirmMessageId: UUID?
     /// True while unsent share-extension content is in the input bar.
     @State var hasInjectedShareContent = false
-    @State var showThinkingLevelSheet = false
     @State var showSessionSkills = false
     @State var showSessionMCPs = false
     @State var showSessionMemory = false
@@ -521,8 +519,7 @@ struct AIChatView: View {
     /// Snapshot of the current session's title + category, refreshed when the
     /// session updates (e.g. auto-generated title arrives). Nil until first load.
     @State var titlePillSession: ChatSession?
-    /// Session being edited via the title-pill tap. Drives the SessionEditSheet.
-    @State var titlePillEditSession: ChatSession?
+    @State var editingChatBot: BotProfile?
     /// Default chat title for sessions without a generated title. Sourced
     /// from SOUL.md (`name`), falls back to "Psyche". Refreshed on .soulMdChanged.
     @State var soulName: String = SoulStore.cachedMetadata.name.isEmpty
@@ -531,7 +528,7 @@ struct AIChatView: View {
     /// True when any sheet or fullScreenCover is presented (suppress auto-focus to avoid keyboard bugs).
     var hasOverlayPresented: Bool {
         showFileBrowser || showBrowserSheet || showTerminal || showCamera
-            || showPhotoPicker || showDocumentPicker
+            || showPhotoPicker || showDocumentPicker || editingChatBot != nil
     }
 
     /// Tracks whether this ChatView is the currently visible screen.
@@ -872,49 +869,23 @@ struct AIChatView: View {
         }
         .environment(\.chatSessionId, vm.sessionId)
         .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))
-        // [T-scheduled-banner] Next run of this chat's scheduled task, pinned
-        // under the navigation bar. Outside NavBarStyleModifier on purpose:
-        // on iOS 26 that modifier lets the content run up behind the bar, so
-        // an inset placed inside it would sit behind the bar too (y = 0). Out
-        // here the safe area's top IS the bar's bottom. The list is told the
-        // banner's height (iOS 26 only; see `extraTopInset`) so it starts
-        // below it. The banner observes the job registry and ticks in its own
-        // view, so this body re-renders only when its height changes.
+        // The controls belong to this page. UIKit moves the page and its header
+        // together during an interactive pop, including a cancelled gesture.
         .safeAreaInset(edge: .top, spacing: 0) {
-            topBanners
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
-                }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        // [T-ios-navbar-inline-toolbar] Declared INLINE on the chat page — NOT
-        // from a `.background(ChatToolbarHost)` child and with no external
-        // UIBarButtonItem mutation (the old ChatNavMenuBarItemInstaller that
-        // prepended itself to `navigationItem.rightBarButtonItems` + KVO).
-        //
-        // Those two pieces are what put the bar's controls OUTSIDE this page's
-        // navigation item: during the interactive swipe-back the mixed
-        // SwiftUI/UIKit item set was re-written mid-transition and the buttons
-        // slid left, and the bar (top blur) only finished configuring after
-        // the async installer pass. Every item is now registered by this
-        // page's own `.toolbar`, with content-level gating only.
-        //
-        // Menu stability while a reply streams: the "…" is the UIKit
-        // ChatTrailingMenuButton (stable UIButton + own UIMenu); updateUIView
-        // only rebuilds the menu when its displayed key changes, so the
-        // ToolbarContent re-pushing on streaming ticks cannot refresh an open
-        // menu. `.equatable()` is MANDATORY on the gated title wrapper —
-        // SwiftUI does not consult a plain Equatable view conformance in this
-        // closure-holding position.
-        .toolbar { chatInlineToolbar }
-        .sheet(item: $titlePillEditSession) { session in
-            SessionEditSheet(session: session) { newTitle, newCategory in
-                Task {
-                    await ChatStore.shared.updateSessionTitle(session.id, title: newTitle, category: newCategory)
-                    refreshTitlePillSession()
-                }
-                titlePillEditSession = nil
+            VStack(spacing: 0) {
+                chatNavigationBar { dismiss() }
+                topBanners
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(item: $editingChatBot) { bot in
+            BotEditorSheet(existingBot: bot) { _ in editingChatBot = nil }
+        }
+        .onChange(of: titleIsVisuallyLocked) { locked in
+            if locked { editingChatBot = nil }
         }
         .alert(AppLocalized("Force Pull Messages"), isPresented: $showForcePullConfirm) {
             Button(AppLocalized("Pull from iCloud"), role: .destructive) {

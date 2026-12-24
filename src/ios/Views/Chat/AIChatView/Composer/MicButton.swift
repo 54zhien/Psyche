@@ -59,13 +59,7 @@ struct MicButton: View {
         // - Quick tap (release inside within <0.26s, <10pt movement): toggles inline voice mode.
         // - Press-and-hold (>=0.26s): lifts the mic button and starts live dictation;
         //   slide left to cancel, slide up to lock into full voice mode, or release to finish.
-        Group {
-            if isVoiceActive {
-                PsycheIconView(.keyboard, size: 24)
-            } else {
-                PsycheIconView(.mic, size: 26)
-            }
-        }
+        PsycheIconView(isVoiceActive ? .keyboard : .mic, size: PsycheIconMetrics.prominent)
             .foregroundStyle(glyphForeground)
             .frame(width: Self.diameter, height: Self.diameter)
             .background {

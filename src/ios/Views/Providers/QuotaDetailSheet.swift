@@ -41,7 +41,7 @@ struct QuotaDetailSheet: View {
                     if case .pools = display {} else if let url = QuotaConsoleLink.url(for: QuotaStore.descriptor(for: instance)) {
                         Section {
                             QuotaConsoleLinkRow(url: url) { consoleURL = url }
-                                .psycheSettingsFlatRow()
+                                .settingsNovaListCardRow()
                         }
                     }
                     switch display {
@@ -63,35 +63,35 @@ struct QuotaDetailSheet: View {
                                     .font(PsycheTypography.bodyMedium)
                                     .foregroundStyle(PsycheColors.textSecondary)
                             }
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                         }
                     case .unsupported(let reason):
                         Section {
                             Text(ProviderQuotaSection.message(for: reason))
                                 .font(PsycheTypography.bodyMedium)
                                 .foregroundStyle(PsycheColors.textSecondary)
-                                .psycheSettingsFlatRow()
+                                .settingsNovaListCardRow()
                         }
                     case .failed(let err):
                         Section {
                             Text(ProviderQuotaSection.message(for: err))
                                 .font(PsycheTypography.bodyMedium)
                                 .foregroundStyle(PsycheColors.statusWarningText)
-                                .psycheSettingsFlatRow()
+                                .settingsNovaListCardRow()
                         }
                     case .empty:
                         Section {
                             Text("The provider reported no balance or quota for this key.")
                                 .font(PsycheTypography.bodyMedium)
                                 .foregroundStyle(PsycheColors.textSecondary)
-                                .psycheSettingsFlatRow()
+                                .settingsNovaListCardRow()
                         }
                     case .hidden:
                         Section {
                             Text("Add an API key to see the balance.")
                                 .font(PsycheTypography.bodyMedium)
                                 .foregroundStyle(PsycheColors.textSecondary)
-                                .psycheSettingsFlatRow()
+                                .settingsNovaListCardRow()
                         }
                     }
                 }
@@ -141,7 +141,7 @@ struct QuotaDetailSheet: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
             if let refreshed = subject?.lastRefresh?.succeededAt {
                 LabeledContent(String(localized: "Last checked")) {
@@ -149,7 +149,7 @@ struct QuotaDetailSheet: View {
                         .font(PsycheTypography.bodyMedium.monospacedDigit())
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
             let sharing = quota.sharingInstanceIds(for: instanceId)
                 .compactMap { ProviderConfigStore.shared.instance(for: $0)?.label }
@@ -158,24 +158,24 @@ struct QuotaDetailSheet: View {
                             sharing.joined(separator: "”, “")))
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             }
             if let err = subject?.lastRefresh?.error {
                 Text(String(format: String(localized: "Last refresh failed: %@"), ProviderQuotaSection.message(for: err)))
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.statusWarningText)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             }
             if let blockedMessage {
                 Text(blockedMessage)
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             }
             if let instance = ProviderConfigStore.shared.instance(for: instanceId),
                let url = QuotaConsoleLink.url(for: QuotaStore.descriptor(for: instance)) {
                 QuotaConsoleLinkRow(url: url) { consoleURL = url }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             }
         } header: {
             Text("Account")
@@ -189,19 +189,19 @@ struct QuotaDetailSheet: View {
         let scopes = quota.bindings.filter { $0.poolKey == pool.id }
         Section {
             QuotaPoolRow(pool: pool, status: status, detailed: true)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             LabeledContent(String(localized: "Source")) {
                 Text(Self.sourceText(pool.provenance))
                     .foregroundStyle(PsycheColors.textSecondary)
                     .multilineTextAlignment(.trailing)
             }
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
             LabeledContent(String(localized: "Updated")) {
                 Text(Self.stamp(pool.observedAt))
                     .font(PsycheTypography.bodyMedium.monospacedDigit())
                     .foregroundStyle(PsycheColors.textSecondary)
             }
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
             ForEach(Array(scopes.enumerated()), id: \.offset) { _, binding in
                 Label {
                     VStack(alignment: .leading, spacing: 1) {
@@ -219,7 +219,7 @@ struct QuotaDetailSheet: View {
                     Self.scopeIcon(binding.target)
                 }
                 .font(PsycheTypography.bodySmall)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
         } header: {
             Text(Self.kindName(pool.kind))

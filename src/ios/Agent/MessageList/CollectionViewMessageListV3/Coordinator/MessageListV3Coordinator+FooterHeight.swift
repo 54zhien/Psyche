@@ -88,7 +88,7 @@ extension CollectionViewMessageListV3.Coordinator {
             guard let vm,
                   let layout = viewController?.messageListLayout,
                   let ds = dataSource,
-                  let idx = ds.snapshot().itemIdentifiers.firstIndex(of: .assistantFooter(messageId))
+                  let idx = ds.indexPath(for: .assistantFooter(messageId))?.item
             else { return }
             let prominent = isFooterProminent(messageId, footerMessage: message, messages: messages, vm: vm)
             guard layout.setFooterHug(!prominent, at: idx) else { return }
@@ -121,27 +121,18 @@ extension CollectionViewMessageListV3.Coordinator {
             guard let cv = viewController?.collectionView,
                   let layout = viewController?.messageListLayout,
                   let ds = dataSource else { return }
-            let items = ds.snapshot().itemIdentifiers
-            for (i, item) in items.enumerated() {
-                guard case .assistantFooter(let mid) = item else { continue }
-                if let messageId, mid != messageId { continue }
-                let ip = IndexPath(item: i, section: 0)
-                let cellForFooter = cv.cellForItem(at: ip) as? SelfSizingCell
-
-                // [T-ios-footer-extra-gap] DEFENSIVE, not a root-cause fix.
-                //
-                // `invalidateHeight` needs no cell, so it should not sit behind
-                // the cell lookup — the old `guard let cell … else { continue }`
-                // skipped the layout-side invalidate whenever the footer was not
-                // currently realised. Field logs (2026-08-10 09:30:06, idx=179)
-                // confirm that branch does fire, though in that instance nothing
-                // was cached and the skip was harmless.
-                //
-                // Kept separate deliberately: the cell clear still requires a
-                // cell, the layout invalidate no longer does. This closes the
-                // asymmetry without claiming it explains the reported gap.
-                cellForFooter?.clearCachedHeight()
-                layout.invalidateHeight(at: i)
+            // An inserted transcript can have hundreds of footers. The ID
+            // lookup avoids walking the entire snapshot once per inserted row.
+            func clear(_ indexPath: IndexPath) {
+                (cv.cellForItem(at: indexPath) as? SelfSizingCell)?.clearCachedHeight()
+                layout.invalidateHeight(at: indexPath.item)
+            }
+            if let messageId {
+                if let ip = ds.indexPath(for: .assistantFooter(messageId)) { clear(ip) }
+            } else {
+                for (index, item) in ds.snapshot().itemIdentifiers.enumerated() {
+                    if case .assistantFooter = item { clear(IndexPath(item: index, section: 0)) }
+                }
             }
         }
 }

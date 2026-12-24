@@ -9,7 +9,7 @@ struct FixtureApp: App {
     }
 }
 
-// Stand-ins for app data, vector icons and the destination only.
+// Stand-ins for app data and the destination only.
 enum HomeFilterKind: String, CaseIterable, Identifiable {
     case working
     var id: String { rawValue }
@@ -21,15 +21,6 @@ enum PsycheSpacing {
     static let sm: CGFloat = 8
 }
 typealias PsychePressableButtonStyle = PlainButtonStyle
-struct PsycheIconView: View {
-    let systemName: String
-    let size: CGFloat
-    var body: some View { Image(systemName: systemName).font(.system(size: size)) }
-}
-func PsycheLabel(_ title: LocalizedStringKey, systemName: String) -> some View {
-    Label(title, systemImage: systemName)
-}
-
 private struct Fixture: View {
     @State private var activeToolSheet: String?
     @State private var navigationPath = NavigationPath()
@@ -80,9 +71,4 @@ private struct Fixture: View {
     }
     // PRESENT
     // SETTINGS
-}
-
-enum FixtureIcon { case bot, chatBubbles }
-func PsycheLabel(_ title: LocalizedStringKey, icon: FixtureIcon) -> some View {
-    Label(title, systemImage: "plus")
 }

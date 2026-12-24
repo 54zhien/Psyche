@@ -213,11 +213,11 @@ struct SettingsSheet<Actions: View>: View {
                 EnhancedBackgroundSettingsView()
             }
             PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Face ID Protection", icon: .lock) {
+            PsycheSettingsNovaNavRow("Face ID Protection", systemImage: "faceid") {
                 FaceIDProtectionSettingsView()
             }
             PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Permissions", icon: .lock) {
+            PsycheSettingsNovaNavRow("Permissions", icon: .shieldCheck) {
                 OffloadPermissionSettingsView()
             }
         }
@@ -230,11 +230,11 @@ struct SettingsSheet<Actions: View>: View {
                 StorageManagementView()
             }
             PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Rootfs Management", icon: .navStorage) {
+            PsycheSettingsNovaNavRow("Rootfs Management", systemImage: "folder.tree") {
                 RootfsManagementView()
             }
             PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Browser Settings", icon: .navBrowser) {
+            PsycheSettingsNovaNavRow("Browser Settings", systemImage: "globe.badge.gearshape") {
                 BrowserManagementView(pool: browserPool)
             }
         }
@@ -243,7 +243,7 @@ struct SettingsSheet<Actions: View>: View {
     @ViewBuilder
     private var dataSection: some View {
         PsycheSettingsNovaSection {
-            PsycheSettingsNovaNavRow("Data Management", icon: .navBackup) {
+            PsycheSettingsNovaNavRow("Data Management", systemImage: "database.cog") {
                 DataManagementSettingsView()
             }
         }
@@ -402,11 +402,11 @@ private struct DataManagementSettingsView: View {
             }
 
             PsycheSettingsNovaSection {
-                PsycheSettingsNovaNavRow("Shared Folders", icon: .navFiles, tint: .orange) {
+                PsycheSettingsNovaNavRow("Shared Folders", icon: .folderShared, tint: .orange) {
                     SharedFoldersSettingsView()
                 }
                 PsycheSettingsNovaDivider()
-                PsycheSettingsNovaNavRow("Mount External Folders", icon: .navStorage, tint: .purple) {
+                PsycheSettingsNovaNavRow("Mount External Folders", systemImage: "folder.external", tint: .purple) {
                     MountedFoldersSettingsView()
                 }
             }
@@ -454,8 +454,8 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
         return self
             .settingsNovaControlRow(minHeight: minHeight)
-            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
-                                     bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
+            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: 2 * PsycheSpacing.lg,
+                                     bottom: PsycheSpacing.xs, trailing: 2 * PsycheSpacing.lg))
             .listRowSeparator(.hidden)
             .listRowBackground(
                 shape
@@ -464,6 +464,8 @@ extension View {
                         shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
                     }
                     .padding(.horizontal, PsycheSpacing.lg)
+                    .padding(.vertical, PsycheSpacing.xs)
+                    .allowsHitTesting(false)
             )
     }
 
@@ -519,16 +521,6 @@ extension View {
             .foregroundStyle(PsycheColors.textTertiary)
     }
 
-    func settingsRowActionLabel() -> some View {
-        frame(maxWidth: .infinity, minHeight: PsycheControlHeight.standard, alignment: .leading)
-            .contentShape(Rectangle())
-    }
-
-    func settingsRowSurface() -> some View {
-        listRowSeparator(.visible)
-            .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
-            .listRowBackground(PsycheColors.bgCanvas)
-    }
 }
 
 struct SettingsNovaEditorActions: View {
@@ -563,7 +555,7 @@ struct SettingsNovaDisclosure: View {
     var systemImage = "chevron.forward"
 
     var body: some View {
-        PsycheIconView(systemName: systemImage, size: 16, fallbackWeight: .semibold)
+        PsycheIconView(systemName: systemImage, size: 16)
             .foregroundStyle(PsycheColors.iconDisclosure.opacity(0.75))
             .accessibilityHidden(true)
     }
@@ -583,18 +575,59 @@ private struct SettingsNavBarChromeModifier: ViewModifier {
     }
 }
 
-struct SettingsNovaPickerLabel: View {
+/// Only the selected value participates in the system menu's glass transition.
+/// The title is a sibling, so opening the menu cannot resize or lift it.
+struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: LocalizedStringKey
     let value: Text
+    let selection: Binding<Selection>
+    let showsAppIcon: Bool
+    @ViewBuilder let options: () -> Options
+
+    init(_ title: LocalizedStringKey, value: Text, selection: Binding<Selection>,
+         showsAppIcon: Bool = false, @ViewBuilder options: @escaping () -> Options) {
+        self.title = title
+        self.value = value
+        self.selection = selection
+        self.showsAppIcon = showsAppIcon
+        self.options = options
+    }
 
     var body: some View {
-        PsycheSettingsNovaRowContent(title: title, subtitle: nil, systemImage: nil, tint: nil, showsDisclosure: false) {
-            value
-                .font(PsycheTypography.bodyLarge)
-                .foregroundStyle(PsycheColors.textPrimary)
-                .multilineTextAlignment(.trailing)
-            SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PsycheSpacing.xs))
+            : AnyLayout(HStackLayout(spacing: PsycheSpacing.sm))
+        layout {
+            Text(title)
+                .layoutPriority(1)
+                .accessibilityHidden(true)
+            if !stacked { Spacer(minLength: 0) }
+            Menu {
+                Picker(title, selection: selection, content: options)
+                    .labelsHidden()
+            } label: {
+                HStack(spacing: PsycheSpacing.xs) {
+                    if showsAppIcon {
+                        PsycheAppIconPreview()
+                            .frame(width: 28, height: 28)
+                            .clipShape(RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous))
+                    }
+                    value.lineLimit(2).multilineTextAlignment(.trailing)
+                    SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
+                }
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(value)
         }
+        .font(PsycheTypography.bodyLarge)
+        .foregroundStyle(PsycheColors.textPrimary)
+        .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.settingsRow, alignment: .leading)
     }
 }
 
@@ -610,21 +643,6 @@ struct SettingsNovaRowMenu<Actions: View>: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(title))
-    }
-}
-
-struct SettingsIconLabel: View {
-    let title: Text
-    let systemImage: String
-    var tint: PsycheCategoryTint? = nil
-
-    var body: some View {
-        Label {
-            title
-        } icon: {
-            PsycheIconView(systemName: systemImage, size: PsycheIconMetrics.action)
-                .foregroundStyle(tint == .red ? PsycheColors.statusErrorText : PsycheColors.iconPrimary)
-        }
     }
 }
 

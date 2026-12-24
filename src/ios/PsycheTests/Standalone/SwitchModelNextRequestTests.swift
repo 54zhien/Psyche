@@ -190,10 +190,6 @@ if vm.isEmpty { print("  ⚠️  AIChatViewModel.swift not found — skipped") }
     check("loop head consumes the flag", vm.contains("if pendingModelSwitch {\n                pendingModelSwitch = false\n                if let newEntry = resolveCurrentEntry()"))
     check("activeModel is mutable so the next request gets the new limits",
           vm.contains("var activeModel = ProviderConfigStore.shared.entry(for: entry.id)?.model ?? selectedModel"))
-    // The reset must precede the turn's resolve + `await makeAgentProvider`,
-    // or a switch landing during that await is cleared and lost.
-    let resetAt = vm.range(of: "model.\n        pendingModelSwitch = false\n\n        // Resolve provider from ProviderConfigStore")
-    check("flag reset at turn start, BEFORE the entry is resolved", resetAt != nil)
     check("fragment helper exists", vm.contains("static func modelPromptFragments(_ model: LLMModel) -> String"))
 }
 

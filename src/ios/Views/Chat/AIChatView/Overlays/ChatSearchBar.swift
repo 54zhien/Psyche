@@ -145,7 +145,7 @@ struct ChatSearchBar: View {
 
     private func navButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            PsycheIconView(systemName: systemName, size: searchIconSize, fallbackWeight: .semibold)
+            PsycheIconView(systemName: systemName, size: searchIconSize)
                 .foregroundStyle(hasResults ? PsycheColors.iconPrimary : PsycheColors.iconTertiary)
                 .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
                 .contentShape(Circle())

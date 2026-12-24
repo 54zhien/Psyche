@@ -5,20 +5,31 @@ import CoreGraphics
 
 /// Normalize the design size before Dynamic Type scaling. Hit areas stay independent.
 enum PsycheIconMetrics {
-    static let badge: CGFloat = 12
+    static let badge: CGFloat = 14
     static let compact: CGFloat = 16
-    static let action: CGFloat = 20
+    static let menu: CGFloat = 20
+    static let action: CGFloat = 22
     static let prominent: CGFloat = 24
+
+    static func defaultSide(for name: String) -> CGFloat {
+        switch name {
+        case "chevron.right", "chevron.forward", "chevron.down", "chevron.up", "chevron.up.chevron.down":
+            return compact
+        default:
+            return action
+        }
+    }
 
     static func side(_ requested: CGFloat) -> CGFloat {
         switch requested {
-        case ..<10: return 8
-        case ..<14: return badge
+        case ..<10: return 8 // Decorative glyphs inside status badges.
+        case ..<15: return badge
         case ..<17: return compact
-        case ..<22: return action
+        case ..<19: return 18
+        case ..<21: return menu
+        case ..<23: return action
         case ..<27: return prominent
-        case ..<36: return 32
-        default: return (requested / 8).rounded() * 8
+        default: return requested // Respect explicit sizes on previews and media controls.
         }
     }
 }

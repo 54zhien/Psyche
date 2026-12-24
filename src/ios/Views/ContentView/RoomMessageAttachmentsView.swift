@@ -226,8 +226,7 @@ private struct RoomAttachmentThumbnailView: View {
                 PsycheColors.bgSecondary
                 PsycheIconView(
                     systemName: attachment.kind == .video ? "play.fill" : "photo",
-                    size: 22,
-                    fallbackWeight: .regular
+                    size: 22
                 )
                 .foregroundStyle(PsycheColors.iconSecondary)
             }

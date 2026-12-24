@@ -324,7 +324,7 @@ struct ChatShareSelectionView: View {
     /// variants look), for glyphs that have no system slash variant.
     private func floatingLabel(_ title: String, systemImage: String, struck: Bool = false) -> some View {
         HStack(spacing: 4) {
-            PsycheIconView(systemName: systemImage, size: 12, fallbackWeight: .medium)
+            PsycheIconView(systemName: systemImage, size: 12)
                 .mask {
                     ZStack {
                         Rectangle()

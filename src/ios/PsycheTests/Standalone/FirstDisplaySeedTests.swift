@@ -76,18 +76,21 @@ check("seeded only when there is no measured height and the block is not streami
       list.contains("if let memo {\n                    cell.seedMeasuredHeight(memo, width: cvW)\n                } else if !isStreamingCell,\n                          let seed = firstDisplaySeed("))
 check("the seed is memoized like a measure",
       list.contains("cell.seedMeasuredHeight(seed, width: cvW)\n                    layout.recordMeasuredHeight(forKey: memoKey, height: seed, boundsWidth: cvW)"))
-check("assistant text blocks only, above the size where it pays",
-      list.contains("case .text = block.kind,\n                  block.content.count >= Self.firstSeedMinChars else { return nil }")
-      && list.contains("private static let firstSeedMinChars = 200"))
-check("text column = collection width - 32, capped at maxWidth",
-      list.contains("var textWidth = collectionWidth - 32\n            if maxWidth > 0 { textWidth = min(textWidth, maxWidth) }"))
-check("cell height = text height + 2 pt above and below",
-      list.contains("return height + 4"))
+check("only long, fixed-column markdown is seeded",
+      list.contains("block.content.utf8.count >= BotBubbleMetrics.shortTextLimit")
+      && sizing.contains("markdown.utf8.count < BotBubbleMetrics.shortTextLimit"))
+check("hard seed and precalculation both account for the avatar and text insets",
+      list.contains("BotBubbleMetrics.textWidth(collectionWidth, limit: maxWidth)")
+      && list.contains("BotBubbleMetrics.textWidth(cvWidth, limit: maxContentWidth)")
+      && list.contains("return BotBubbleMetrics.rowHeight(markdownHeight: height)")
+      && list.contains("let rowHeight = BotBubbleMetrics.rowHeight(markdownHeight: height)"))
 let blockView = source("Views/Chat/AssistantBlockView.swift")
 check("AssistantBlockView still pads text blocks by 2 pt vertically",
       blockView.contains("textBlockView\n                    .padding(.vertical, 2)"))
-check("BridgedAssistantBlockV3 still pads 16 pt horizontally",
-      list.contains(".frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)\n        .frame(maxWidth: .infinity)\n        .padding(.horizontal, 16)"))
+check("the text row uses the same column as the room",
+      list.contains(".modifier(BotBubbleColumn(neighbors: neighbors)")
+      && list.contains(".padding(.horizontal, BotBubbleMetrics.rowMargin)")
+      && list.contains(".padding(.vertical, BotBubbleMetrics.outerVertical - 2)"))
 
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

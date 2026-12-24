@@ -125,6 +125,7 @@ struct ModelPickerConfig {
         return ModelPickerConfig(
             title: "Voice Input",
             mode: .single,
+            chrome: .settings,
             explicitPreferModality: [.audioInput],
             isDisabled: { !canServe($0.model, direction: .input) },
             currentEntryId: {
@@ -152,6 +153,7 @@ struct ModelPickerConfig {
         return ModelPickerConfig(
             title: "Voice Output",
             mode: .single,
+            chrome: .settings,
             explicitPreferModality: [.audioOutput],
             isDisabled: { !canServe($0.model, direction: .output) },
             currentEntryId: {
@@ -179,6 +181,7 @@ struct ModelPickerConfig {
         let store = ProviderConfigStore.shared
         return ModelPickerConfig(
             mode: .multi,
+            chrome: .settings,
             existingIds: { Set(store.agentLoopModelEntryIds) },
             onAddMulti: { ids in for id in ids.sorted() { store.addAgentLoopEntry(id) } }
         )
@@ -313,9 +316,8 @@ struct UnifiedModelPicker: View {
         guard config.effectivePreferModality == nil, let sections, !sections.isEmpty else {
             return []
         }
-        let allEntries = sections.flatMap(\.entries)
         let matching = CapabilityFilter.allCases.filter { filter in
-            filter == .all || allEntries.contains(where: { filter.matches($0) })
+            filter == .all || sections.contains { $0.entries.contains(where: filter.matches) }
         }
         return matching.count > 1 ? matching : []
     }
@@ -328,11 +330,12 @@ struct UnifiedModelPicker: View {
 
     private var candidateEntries: [ModelEntry] {
         let prefs = config.effectivePreferModality
+        let enabled = Set(store.instances.lazy.filter(\.isEnabled).map(\.id))
         var pool = store.modelEntries.filter { entry in
-            guard !entry.isHidden else { return false }
-            guard store.instance(for: entry.providerInstanceId)?.isEnabled == true else { return false }
+            guard !entry.isHidden, enabled.contains(entry.providerInstanceId) else { return false }
             guard let prefs, !prefs.isEmpty else { return true }
-            return matchesPreference(entry.model.capabilities.supportedModalities, prefs: prefs)
+            let modes = entry.model.modalityOverride ?? entry.model.capabilities.supportedModalities
+            return matchesPreference(modes, prefs: prefs)
         }
         if let prefs, !prefs.isEmpty {
             if prefs.contains(where: { $0 == .audioInput }) {
@@ -355,75 +358,23 @@ struct UnifiedModelPicker: View {
         return pool
     }
 
-    private var systemEntries: [ModelEntry] {
-        candidateEntries.filter { VoiceProviderResolver.isSystemEntry($0.providerInstanceId) }
-    }
-
-    private var regularEntries: [ModelEntry] {
-        candidateEntries.filter { !VoiceProviderResolver.isSystemEntry($0.providerInstanceId) }
-    }
-
-    /// [T-picker-cache-first] The expensive build (whole-table sort + per-entry
-    /// instance lookup + per-section sort). Called ONLY from `loadSections`,
-    /// never from `body` — it used to be a computed property that `body` hit
-    /// several times per render, re-sorting all ~1100 entries each time.
+    /// Build the candidate pool once per revision. System voices come first,
+    /// then providers in the same type and drag order as the management page.
     private func buildSections() -> [InstanceSection] {
-        var result: [(ProviderInstance, [ModelEntry])] = []
-        // Built-in System engine FIRST — as its own provider section (Phase C), the
-        // same collapsible header treatment as any cloud provider, driven by the
-        // synthetic local-only instance rather than a parallel systemSection.
-        if !systemEntries.isEmpty {
-            result.append((SystemVoiceProvider.providerInstance, systemEntries))
+        let grouped = Dictionary(grouping: candidateEntries) { entry in
+            VoiceProviderResolver.isSystemEntry(entry.providerInstanceId)
+                ? SystemVoiceProvider.builtinProviderId : entry.providerInstanceId
         }
-        let grouped = Dictionary(grouping: regularEntries, by: { $0.providerInstanceId })
+        var result: [InstanceSection] = []
+        if let system = grouped[SystemVoiceProvider.builtinProviderId] {
+            result.append((SystemVoiceProvider.providerInstance, system))
+        }
+        let byType = Dictionary(grouping: store.instances, by: \.providerType)
         var seen = Set<String>()
-        // [T-ios-model-picker-provider-order] Walk providerType-major, exactly
-        // like ProviderInstancesView's section list, then `store.instances`
-        // order WITHIN each type.
-        //
-        // Both screens already read the same `store.instances` array in the
-        // same order — the bug was never a different sort key. The management
-        // page renders `ForEach(ProviderType.allCases) { type in
-        // store.instances.filter { $0.providerType == type } }`, i.e. it is
-        // grouped by protocol ("OpenAI", "Responses API (v3)", …), so the
-        // global array's type-interleaving is invisible there. This picker
-        // walked the same array FLAT, which exposed that interleaving and made
-        // the two orders disagree (user report: management shows
-        // RelayA → RelayA-Image → RelayA-Grok …, picker shows DeepSeek → RelayA → Codex CPA
-        // → RelayA-Image …).
-        //
-        // Reordering cannot fix this from the data side: `moveInstances`
-        // deliberately permutes only WITHIN a type section and pins every other
-        // instance to its existing global slot, so an OpenAI provider can never
-        // be dragged past a Responses-API one. Type-major iteration here is
-        // what makes the picker reproduce what the user actually arranged.
         for type in ProviderType.allCases {
-            for instance in store.instances
-            where instance.isEnabled && instance.providerType == type {
-                guard !seen.contains(instance.id) else { continue }
-                seen.insert(instance.id)
-                if let entries = grouped[instance.id], !entries.isEmpty {
-                    // [T-model-release-ranking] Order models WITHIN the section
-                    // newest-first. This is a different axis from the provider
-                    // ordering above and must not be confused with it: provider
-                    // sections follow the user's arrangement, models inside a
-                    // section follow release date.
-                    //
-                    // `candidateEntries` comes from `store.modelEntries`, whose
-                    // getter applies `sortedEntries` — instance cluster, then
-                    // `baseModel.id` ALPHABETICALLY. It does NOT apply
-                    // `releaseRankOrder`, so this picker was showing models
-                    // alphabetically and silently losing the release ranking
-                    // that `visibleEntries(for:)` gives the provider-detail
-                    // list. That matters most in the COLLAPSED state, where the
-                    // section renders `entries.prefix(1)`: the one model on
-                    // screen was the alphabetically-first, which is exactly the
-                    // "first entry is a stale/dead model" hazard
-                    // T-model-release-ranking exists to prevent (Psyche#83 —
-                    // the unusable model's 400 renders as an empty reply and
-                    // reads as "the app is broken").
-                    result.append((instance, ProviderConfigStore.sortedByReleaseRank(entries)))
-                }
+            for instance in byType[type] ?? [] where instance.isEnabled {
+                guard seen.insert(instance.id).inserted, let entries = grouped[instance.id] else { continue }
+                result.append((instance, ProviderConfigStore.sortedByReleaseRank(entries)))
             }
         }
         return result
@@ -500,8 +451,7 @@ struct UnifiedModelPicker: View {
     /// and because entries inside each one are already relevance-sorted, what
     /// survives truncation is the most relevant part rather than an arbitrary
     /// slice.
-    private var cappedEntriesByInstance: [InstanceSection] {
-        let all = filteredEntriesByInstance
+    private func cappedEntries(_ all: [InstanceSection]) -> [InstanceSection] {
         guard !debouncedSearch.isEmpty else { return all }
         var remaining = Self.maxSearchResults
         var out: [InstanceSection] = []
@@ -518,11 +468,6 @@ struct UnifiedModelPicker: View {
         return out
     }
 
-    /// Total matches before the cap — drives the "showing N of M" footer.
-    private var totalSearchMatches: Int {
-        filteredEntriesByInstance.reduce(0) { $0 + $1.entries.count }
-    }
-
     // MARK: - Body
 
     private var usesSettingsChrome: Bool { config.chrome == .settings }
@@ -537,12 +482,16 @@ struct UnifiedModelPicker: View {
     }
 
     var body: some View {
+        let filters = availableCapabilityFilters
+        let matches = filteredEntriesByInstance
+        let visibleSections = cappedEntries(matches)
+        let totalSearchMatches = debouncedSearch.isEmpty ? 0 : matches.reduce(0) { $0 + $1.entries.count }
         List {
-            if !availableCapabilityFilters.isEmpty {
+            if !filters.isEmpty {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: PsycheSpacing.sm) {
-                            ForEach(availableCapabilityFilters) { filter in
+                            ForEach(filters) { filter in
                                 let isSelected = capabilityFilter == filter
                                 Button {
                                     withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
@@ -597,7 +546,7 @@ struct UnifiedModelPicker: View {
 
             // [T-picker-search-cap] Render the capped list; the footer below
             // says so when matches were truncated.
-            ForEach(cappedEntriesByInstance, id: \.instance.id) { item in
+            ForEach(visibleSections, id: \.instance.id) { item in
                 instanceSection(item)
             }
             if !debouncedSearch.isEmpty, totalSearchMatches > Self.maxSearchResults {
@@ -631,7 +580,7 @@ struct UnifiedModelPicker: View {
                     .padding(.vertical, PsycheSpacing.sm)
                     .modelPickerRow(settings: usesSettingsChrome)
                 }
-            } else if cappedEntriesByInstance.isEmpty {
+            } else if visibleSections.isEmpty {
                 emptySection
             }
 
@@ -873,7 +822,7 @@ struct UnifiedModelPicker: View {
                             }
                         }
                     } label: {
-                        PsycheIconView(systemName: collapsed ? "chevron.down" : "chevron.up", size: 11, fallbackWeight: .semibold)
+                        PsycheIconView(systemName: collapsed ? "chevron.down" : "chevron.up", size: 11)
                             .foregroundStyle(PsycheColors.iconSecondary)
                             .frame(width: 28, height: 28)
                             .background(PsycheColors.bgSecondary)
@@ -1052,7 +1001,7 @@ struct UnifiedModelPicker: View {
     // MARK: - Cache-first loading [T-picker-cache-first]
 
     /// Serve the cache synchronously (so the sheet's FIRST frame already has
-    /// rows), then recompute off the main actor and publish only if the result
+    /// rows), then yield before rebuilding and publish only if the result
     /// actually differs. With no cache, `sections` stays nil and the list shows
     /// its loading row until the first compute lands.
     private func loadSections() {

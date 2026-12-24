@@ -396,6 +396,10 @@ struct ComposerPullUpSheetHost<Composer: View, SheetContent: View>: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
             .coordinateSpace(name: coordinateSpaceName)
+            .environment(\.openComposerModels, {
+                onPullBegan()
+                controller.expand(reduceMotion: reduceMotion)
+            })
             .environment(\.composerPullUpSheetCoordinateSpace, coordinateSpaceName)
             .environment(\.composerPullUpSheetAnchorHandler, { rect in
                 updateAnchor(rect)
@@ -447,6 +451,17 @@ private final class ComposerPullUpSheetHostState: ObservableObject {
 }
 
 // MARK: - Anchor plumbing
+
+private struct OpenComposerModelsKey: EnvironmentKey {
+    static let defaultValue: @MainActor () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var openComposerModels: @MainActor () -> Void {
+        get { self[OpenComposerModelsKey.self] }
+        set { self[OpenComposerModelsKey.self] = newValue }
+    }
+}
 
 private struct ComposerPullUpSheetCoordinateSpaceKey: EnvironmentKey {
     static let defaultValue: String? = nil

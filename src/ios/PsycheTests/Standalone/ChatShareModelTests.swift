@@ -292,8 +292,6 @@ do {
     let with = ChatShareImageLayout.place(header: 60, groups: [100, 200], margin: 8, headerGap: 8, unitGap: 18)
     expect("layout: header at the top margin, then 8pt, then groups 18pt apart",
            with.ys == [8, 76, 194] && with.height == 8 + 60 + 8 + 100 + 18 + 200 + 8)
-    expect("layout: with the header it matches the old formula (2m + parts + gaps + 8)",
-           with.height == 8 * 2 + (60 + 100 + 200) + 18 * CGFloat(max(3 - 2, 0)) + 8)
     let without = ChatShareImageLayout.place(header: nil, groups: [100, 200], margin: 8, headerGap: 8, unitGap: 18)
     expect("layout: hidden title — the first group starts at the top margin, no header gap",
            without.ys == [8, 126] && without.height == 8 + 100 + 18 + 200 + 8)
@@ -327,8 +325,8 @@ exit(fails == 0 ? 0 : 1)
 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("chat-share-\(UUID().uuidString)")
 try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: tmp) }
-try ("import Foundation\nimport CoreGraphics\n" + block + "\n" + planner).write(to: tmp.appendingPathComponent("model.swift"), atomically: true, encoding: .utf8)
-try ("import Foundation\nimport CoreGraphics\n" + tests).write(to: tmp.appendingPathComponent("main.swift"), atomically: true, encoding: .utf8)
+try ("import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n" + block + "\n" + planner).write(to: tmp.appendingPathComponent("model.swift"), atomically: true, encoding: .utf8)
+try ("import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n" + tests).write(to: tmp.appendingPathComponent("main.swift"), atomically: true, encoding: .utf8)
 let bin = tmp.appendingPathComponent("t")
 
 func run(_ exe: String, _ args: [String]) -> (Int32, String) {
@@ -345,7 +343,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 
 print("1. Share model (shipping block)")
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", tmp.appendingPathComponent("model.swift").path,
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc", tmp.appendingPathComponent("model.swift").path,
                                          tmp.appendingPathComponent("main.swift").path, "-o", bin.path])
 check("model block + tests compile standalone", cc == 0)
 if cc != 0 { print(ccOut); exit(1) }
@@ -360,7 +358,10 @@ let menus = (["Views/Chat/ChatMessageViews.swift"]
              .map(source) + [messageListV3Source(), markdownModuleSource()]).joined()
 check("no menu still offers Copy Screenshot", !menus.contains("AppLocalized(\"Copy Screenshot\")"))
 check("user, reply, footer and selection menus offer Share Chat…",
-      menus.components(separatedBy: "PsycheLabel(AppLocalized(\"Share Chat…\"), icon: .share)").count - 1 >= 4
+      ["Views/Chat/ChatMessageViews.swift",
+       "Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantBlockV3.swift",
+       "Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift"]
+        .allSatisfy { source($0).contains("PsycheLabel(AppLocalized(\"Share Chat…\"), icon: .share)") }
       && menus.contains("title: AppLocalized(\"Share Chat…\"),"))
 let list = messageListV3Source()
 check("the list's Share… opens the picker for that message",

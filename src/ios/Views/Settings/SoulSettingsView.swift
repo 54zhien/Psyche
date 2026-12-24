@@ -47,16 +47,11 @@ struct SoulSettingsView: View {
             }
 
             PsycheSettingsNovaSection {
-                Menu {
-                    Picker("Language", selection: $lang) {
-                        ForEach(Self.langOptions, id: \.value) { opt in
-                            Text(opt.label).tag(opt.value)
-                        }
+                SettingsMenuPicker("Language", value: Text(verbatim: languageLabel), selection: $lang) {
+                    ForEach(Self.langOptions, id: \.value) { opt in
+                        Text(opt.label).tag(opt.value)
                     }
-                } label: {
-                    SettingsNovaPickerLabel(title: "Language", value: Text(verbatim: languageLabel))
                 }
-                .buttonStyle(PsychePressableButtonStyle())
             }
 
             VStack(alignment: .leading, spacing: PsycheSpacing.sm) {

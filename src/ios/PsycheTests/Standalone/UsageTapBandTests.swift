@@ -51,7 +51,9 @@ guard let bandBlock = between(textView, "// BEGIN UsageTapBand", "// END UsageTa
 
 let harness = """
 import Foundation
+#if canImport(AppKit)
 import AppKit
+#endif
 \(bandBlock)
 
 // Stub models with the fields isUsageAnchor reads.
@@ -102,6 +104,7 @@ out("split.band", UsageTapBand.band(lineRects: split, blockTop: 0, blockBottom: 
 out("empty", UsageTapBand.band(lineRects: [], blockTop: 0, blockBottom: 0) == nil && !hit(0, [], bottom: 0))
 
 // Real TextKit layout.
+#if canImport(AppKit)
 func realLines(fontSize: CGFloat, width: CGFloat = 320) -> [CGRect] {
     let text = String(repeating: "The quick brown fox jumps over the lazy dog, and then reads a very long reply. ", count: 12)
     let storage = NSTextStorage(string: text, attributes: [.font: NSFont.systemFont(ofSize: fontSize)])
@@ -126,6 +129,8 @@ for size in [17.0, 28.0] as [CGFloat] {
     out("real\\(Int(size)).fifthFromEndIn", UsageTapBand.contains(point: CGPoint(x: 5, y: rs[rs.count - 5].midY), lineRects: rs, blockTop: 0, blockBottom: bottom, isLastTextBlock: true))
 }
 
+#endif
+
 // isUsageAnchor
 let t1 = AssistantBlock(.text), tool = AssistantBlock(.shellTool(command: "ls")), t2 = AssistantBlock(.text), think = AssistantBlock(.thinking)
 out("anchor.lastText", Cell.isUsageAnchor(block: t2, in: ChatMessage([t1, tool, t2])))
@@ -140,10 +145,11 @@ out("anchor.streamingMoves", before && !Cell.isUsageAnchor(block: t1, in: stream
 
 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("usageband_\(UUID().uuidString)")
 try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: tmp) }
 let mainFile = tmp.appendingPathComponent("main.swift")
 try? harness.write(to: mainFile, atomically: true, encoding: .utf8)
 let exe = tmp.appendingPathComponent("t").path
-let (cs, cout) = run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5", mainFile.path, "-o", exe])
+let (cs, cout) = run("/usr/bin/env", ["swiftc", "-swift-version", "5", mainFile.path, "-o", exe])
 guard cs == 0 else { print("❌ compile failed\n\(cout)"); exit(1) }
 let (_, rout) = run(exe, [])
 var r: [String: String] = [:]
@@ -168,6 +174,7 @@ check("mixed line heights: the real extent of the last 5 lines (heading + 40 pt 
 check("one visual line in two fragments counts once", r["split.band"] == "28.0-128.0")
 check("no lines: no band", r["empty"] == "true")
 
+#if canImport(AppKit)
 print("\n2. On real TextKit layout")
 check("long reply wraps into many visual lines", (Int(r["real17.lines"] ?? "") ?? 0) > 10)
 check("band height = the last 5 laid-out lines (17 pt)", r["real17.bandHeight"] == r["real17.lastFive"])
@@ -177,6 +184,10 @@ check("a larger font makes the band taller",
 check("the 5th line from the end is in, the 6th is out",
       r["real17.fifthFromEndIn"] == "true" && r["real17.sixthFromEndOut"] == "true"
       && r["real28.fifthFromEndIn"] == "true" && r["real28.sixthFromEndOut"] == "true")
+
+#else
+print("\n2. Skipping native TextKit measurements (requires AppKit).")
+#endif
 
 print("\n3. Which block owns the band")
 check("the message's last block, when it is text", r["anchor.lastText"] == "true")

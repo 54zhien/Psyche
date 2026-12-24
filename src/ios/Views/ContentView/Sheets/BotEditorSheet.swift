@@ -118,8 +118,7 @@ struct BotEditorSheet: View {
         _flatColor = State(initialValue: existingBot?.flatColor ?? "#8B5CF6")
         let modelReference = existingBot?.modelIdOverride
         let currentModel = modelReference.flatMap { id in
-            ProviderConfigStore.shared.entry(for: id) ??
-            ProviderConfigStore.shared.chatEntries.first { $0.model.id == id }
+            try? ProviderConfigStore.shared.chatModel(sessionId: nil, botModelId: id).get()
         }
         _modelEntryId = State(initialValue: currentModel?.id ?? modelReference)
         _thinkingLevel = State(initialValue: existingBot?.thinkingLevelOverride)
@@ -329,13 +328,18 @@ struct BotEditorSheet: View {
     // MARK: - Model & Thinking
 
     private var selectedEntry: ModelEntry? {
-        guard let id = modelEntryId else { return providerStore.defaultPrimaryEntry }
-        return providerStore.entry(for: id)
+        try? providerStore.chatModel(sessionId: nil, botModelId: modelEntryId).get()
     }
 
-    private var thinkingSteps: [ThinkingLevel?] {
-        let levels = selectedEntry?.selectableThinkingLevels ?? ThinkingLevel.allCases.filter { $0 != .off }
-        return [nil, .off] + levels.map { Optional($0) }
+    private var thinkingSteps: [ThinkingLevel] {
+        selectedEntry?.selectableThinkingLevels ?? []
+    }
+
+    /// An unavailable model may recover after unlocking the keychain. Preserve
+    /// its stored preference when editing unrelated Bot details.
+    private var savedThinkingLevel: ThinkingLevel? {
+        guard let entry = selectedEntry, let level = thinkingLevel else { return thinkingLevel }
+        return level == .off || entry.selectableThinkingLevels.contains(level) ? level : nil
     }
 
     private var modelSection: some View {
@@ -365,7 +369,7 @@ struct BotEditorSheet: View {
                                 selectedEntry?.model.displayName ?? AppLocalized("Unavailable"))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.medium))
+                            PsycheIconView(.chevronUpDown, size: PsycheIconMetrics.compact)
                         }
                         .foregroundStyle(PsycheColors.textSecondary)
                         .frame(minHeight: 48)
@@ -374,27 +378,19 @@ struct BotEditorSheet: View {
                     .accessibilityLabel(Text("Model"))
                 }
                 .frame(minHeight: 56)
-                PsycheSettingsNovaDivider()
-                let steps = thinkingSteps
-                let level = thinkingLevel?.displayName ?? AppLocalized("Default")
-                HStack {
-                    Text("Thinking Level")
-                    Spacer()
-                    Text(verbatim: level).foregroundStyle(PsycheColors.textSecondary)
+                let levels = thinkingSteps
+                if !levels.isEmpty {
+                    PsycheSettingsNovaDivider()
+                    BotThinkingControl(levels: levels, color: flatColor, selection: $thinkingLevel)
+                        .padding(.bottom, 14)
                 }
-                .padding(.top, 14)
-                Slider(value: Binding(
-                    get: { Double(steps.firstIndex(of: thinkingLevel) ?? 0) },
-                    set: { thinkingLevel = steps[min(steps.count - 1, max(0, Int($0.rounded())))] }
-                ), in: 0...Double(steps.count - 1), step: 1)
-                .accessibilityLabel(Text("Thinking Level"))
-                .accessibilityValue(Text(verbatim: level))
-                .padding(.vertical, 10)
             }
             .padding(.horizontal, 18)
         }
         .onChange(of: modelEntryId) { _ in
-            if !thinkingSteps.contains(thinkingLevel) { thinkingLevel = nil }
+            if let current = thinkingLevel, current != .off, !thinkingSteps.contains(current) {
+                thinkingLevel = nil
+            }
         }
     }
 
@@ -557,7 +553,8 @@ struct BotEditorSheet: View {
                         Button(role: .destructive) {
                             removeAlwaysAllowEntry(entry)
                         } label: {
-                            Image(systemName: "minus.circle")
+                            PsycheIconView(.minusCircle, size: PsycheIconMetrics.action)
+                                .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(verbatim: AppLocalized("Remove \(entry)")))
@@ -645,7 +642,7 @@ struct BotEditorSheet: View {
             presentedFeature = feature
         } label: {
             HStack(spacing: PsycheSpacing.smPlus) {
-                PsycheIconView(systemName: systemName, size: 16, fallbackWeight: .medium)
+                PsycheIconView(systemName: systemName, size: 16)
                     .foregroundStyle(PsycheColors.iconAccent)
                 VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                     Text(title)
@@ -725,7 +722,7 @@ struct BotEditorSheet: View {
             updated.flatExpression = flatExpression
             updated.flatColor = flatColor
             updated.modelIdOverride = modelEntryId
-            updated.thinkingLevelOverride = thinkingLevel
+            updated.thinkingLevelOverride = savedThinkingLevel
             updated.toolPolicy = policy
             updated.approvalMode = approvalMode
             updated.autoApproveRules = autoApproveRules
@@ -745,7 +742,7 @@ struct BotEditorSheet: View {
                 flatShape: flatShape,
                 flatExpression: flatExpression,
                 modelIdOverride: modelEntryId,
-                thinkingLevelOverride: thinkingLevel,
+                thinkingLevelOverride: savedThinkingLevel,
                 toolPolicy: policy,
                 approvalMode: approvalMode,
                 autoApproveRules: autoApproveRules,

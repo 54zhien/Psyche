@@ -5,7 +5,7 @@ private let logger = AppLogger(category: "SyncDirtyScanner")
 
 /// Periodically scans Skill files for changes that weren't caught by
 /// event-driven markDirty calls (e.g. disk-discovered skills).
-/// Runs every 60 seconds when iCloud sync is enabled.
+/// Runs every 180 seconds when iCloud sync is enabled.
 ///
 /// [T-ios-sync-dirty-scanner-skills-race] `scan()` reads and writes the shared
 /// `knownModDates: [String: Date]` across several `await` suspension points
@@ -142,6 +142,9 @@ final class SyncDirtyScanner {
         ) else { return }
 
         var currentSkillIds = Set<String>()
+        // Snapshot once. Reconciliation rechecks its ID on the main actor
+        // before inserting, including skills added while this scan runs.
+        let knownSkillIds = await MainActor.run { Set(SkillStore.shared.skills.map(\.id)) }
 
         for entry in entries {
             guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
@@ -160,8 +163,7 @@ final class SyncDirtyScanner {
             // would stay silent until an unrelated edit. No-op once it's a
             // known skill, so existing DB-row skills keep their baseline-only
             // first-scan behavior (no re-upload-all-on-restart regression).
-            let alreadyKnown = await MainActor.run { SkillStore.shared.skills.contains { $0.id == skillId } }
-            if !alreadyKnown {
+            if !knownSkillIds.contains(skillId) {
                 await MainActor.run { _ = SkillStore.shared.reconcileOrphanSkill(id: skillId) }
             }
 

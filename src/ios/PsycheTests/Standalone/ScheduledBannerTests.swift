@@ -200,8 +200,8 @@ check("running state uses the task page's own rule", page.contains("isFiringNow:
 print("\n▶️  3. mounting, ticking, tap, accessibility, style")
 let list = messageListV3Source()
 check("mounted in a top inset OUTSIDE NavBarStyleModifier (iOS 26 runs content behind the bar), first in topBanners",
-      chat.contains(".modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))\n        // [T-scheduled-banner]")
-      && chat.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            topBanners")
+      chat.contains(".modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))")
+      && chat.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            VStack(spacing: 0) {\n                chatNavigationBar { dismiss() }\n                topBanners")
       && chat.contains("VStack(spacing: 0) {\n            if let sid = vm.sessionId {\n                ScheduledTaskBanner(sessionId: sid)"))
 check("the top banners' measured height is passed to the list on iOS 26 only",
       chat.contains("extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight)")
@@ -290,8 +290,12 @@ check("VoiceOver reads the counter as a sentence",
 check("width changes (+N, clock format) are eased, not under Reduce Motion",
       face.contains(".animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: others)")
       && face.contains(".animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: Self.clockWidthTemplate(clock))"))
-// clockWidthTemplate is pure: compile the face block (SwiftUI on macOS) and run it.
-let faceHarness = "import SwiftUI\nenum ScheduledAccent { static let color = Color.orange; static let icon = \"x\" }\n" + face + #"""
+// Compile the actual pure formatter without requiring the SwiftUI runtime.
+guard let start = face.range(of: "static func clockWidthTemplate("),
+      let end = face.range(of: "\n    }", range: start.upperBound..<face.endIndex) else {
+    fatalError("Missing scheduled banner formatter")
+}
+let faceHarness = "enum ScheduledPillFace {\n" + face[start.lowerBound..<end.upperBound] + "\n}\n" + #"""
 for c in ["00:48", "59:59", "1h 5m", "12h 30m", "1d 3h", "Running", "1 h 5 min", "1小时5分钟"] {
     print("T[\(c)]=\(ScheduledPillFace.clockWidthTemplate(c))")
 }

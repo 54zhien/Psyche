@@ -427,7 +427,7 @@ struct ComposerSendIcon: View {
     var enabled: Bool = true
 
     var body: some View {
-        PsycheIconView(icon, size: 22)
+        PsycheIconView(icon, size: PsycheIconMetrics.prominent)
             .foregroundStyle(PsycheColors.interactivePrimaryLabel)
             .frame(width: PsycheComposerGeometry.sendSize.width,
                    height: PsycheComposerGeometry.sendSize.height)

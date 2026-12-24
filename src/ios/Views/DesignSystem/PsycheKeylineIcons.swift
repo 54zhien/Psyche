@@ -1,13 +1,19 @@
+import Foundation
+#if canImport(UIKit)
 import SwiftUI
 import UIKit
+#endif
 
-/// SF Symbol → Keyline Icons mapping and asset resolution.
+/// App and Live Activity glyphs use the same template catalog. String keys
+/// include the names stored in session metadata and extension payloads.
 enum PsycheKeylineIcons {
-    /// SF Symbol name → Keyline icon slug.
     static let symbolToSlug: [String: String] = [
+        "TerminalCircle": "terminal",
+        "ThinkingIcon": "brain-circuit",
         "alarm": "alarm-clock",
         "alarm.fill": "alarm-clock",
         "ant": "bug",
+        "apple.logo": "ear-waveform",
         "apple.terminal": "terminal",
         "archivebox": "archive",
         "archivebox.fill": "archive",
@@ -71,6 +77,8 @@ enum PsycheKeylineIcons {
         "book": "book",
         "book.closed": "book",
         "book.closed.fill": "book",
+        "bot": "bot",
+        "bot.soul": "bot-heart",
         "brain": "brain",
         "brain.head.profile": "brain",
         "brain.head.profile.fill": "brain",
@@ -119,12 +127,14 @@ enum PsycheKeylineIcons {
         "clock.badge.exclamationmark": "clock-alert",
         "cloud": "cloud",
         "command": "command",
+        "control": "chevron-up",
         "cpu": "cpu",
         "cpu.fill": "cpu",
         "cube": "box",
         "curlybraces": "braces",
         "cylinder.split.1x2": "database",
         "cylinder.split.1x2.fill": "database",
+        "database.cog": "database-cog",
         "delete.left.fill": "delete",
         "desktopcomputer": "monitor",
         "diamond": "diamond",
@@ -138,7 +148,7 @@ enum PsycheKeylineIcons {
         "doc.plaintext": "file-text",
         "doc.richtext": "file-text",
         "doc.text": "file-text",
-        "doc.text.fill": "file-text",
+        "doc.text.fill": "file-pen",
         "doc.text.image": "file-image",
         "doc.zipper": "file-zip",
         "document.on.clipboard": "clipboard-paste",
@@ -146,6 +156,7 @@ enum PsycheKeylineIcons {
         "ellipsis": "more-horizontal",
         "ellipsis.circle": "circle-more-horizontal",
         "envelope": "mail",
+        "escape": "escape",
         "exclamationmark": "alert",
         "exclamationmark.bubble": "message-square-alert",
         "exclamationmark.circle": "circle-alert",
@@ -156,20 +167,23 @@ enum PsycheKeylineIcons {
         "exclamationmark.triangle": "triangle-alert",
         "exclamationmark.triangle.fill": "triangle-alert",
         "externaldrive": "hard-drive",
-        "externaldrive.badge.plus": "hard-drive",
-        "externaldrive.badge.questionmark": "hard-drive",
+        "externaldrive.badge.plus": "hard-drive-plus",
+        "externaldrive.badge.questionmark": "hard-drive-alert",
         "externaldrive.badge.timemachine": "history",
         "externaldrive.connected.to.line.below": "hard-drive",
         "externaldrive.fill": "hard-drive",
         "eye": "eye",
         "eye.slash": "eye-off",
+        "faceid": "scan-face",
         "film": "film",
         "folder": "folder",
-        "folder.badge.gearshape": "folder",
+        "folder.badge.gearshape": "folder-cog",
         "folder.badge.minus": "folder-minus",
-        "folder.badge.person.crop": "folder",
+        "folder.badge.person.crop": "folders",
         "folder.badge.plus": "folder-plus",
+        "folder.external": "folder-arrow-up-right",
         "folder.fill": "folder",
+        "folder.tree": "folder-tree",
         "forward.end": "skip-forward",
         "forward.end.fill": "skip-forward",
         "gauge.with.dots.needle.33percent": "gauge",
@@ -179,6 +193,7 @@ enum PsycheKeylineIcons {
         "globe": "globe",
         "globe.americas.fill": "globe",
         "globe.badge.chevron.backward": "compass",
+        "globe.badge.gearshape": "globe-cog",
         "gobackward.10": "rotate-ccw",
         "goforward.10": "rotate-cw",
         "hand.point.up.left": "hand-pointer",
@@ -201,7 +216,7 @@ enum PsycheKeylineIcons {
         "iphone": "smartphone",
         "key": "key",
         "key.fill": "key",
-        "key.slash": "key",
+        "key.slash": "key-off",
         "keyboard": "keyboard",
         "keyboard.chevron.compact.down": "chevron-down",
         "laptopcomputer": "laptop",
@@ -225,8 +240,9 @@ enum PsycheKeylineIcons {
         "magnifyingglass": "search",
         "map": "map",
         "map.fill": "map",
-        "memorychip": "cpu",
-        "memorychip.fill": "cpu",
+        "mcp": "plug",
+        "memorychip": "circuit-board",
+        "memorychip.fill": "circuit-board",
         "mic": "mic",
         "mic.and.signal.meter": "mic",
         "mic.and.signal.meter.fill": "mic",
@@ -243,7 +259,7 @@ enum PsycheKeylineIcons {
         "network": "network",
         "nosign": "ban",
         "note.text": "sticky-note",
-        "number.circle.fill": "circle",
+        "number.circle.fill": "hash",
         "paintbrush": "paintbrush",
         "paintbrush.pointed.fill": "paintbrush",
         "paintpalette": "palette",
@@ -262,7 +278,7 @@ enum PsycheKeylineIcons {
         "person.2": "users",
         "person.2.circle.fill": "users",
         "person.2.fill": "users",
-        "person.3": "users",
+        "person.3": "users-3",
         "person.badge.shield.checkmark": "user-shield",
         "person.crop.circle.fill": "circle-user",
         "person.fill": "user",
@@ -301,6 +317,7 @@ enum PsycheKeylineIcons {
         "return": "corner-down-left",
         "safari": "compass",
         "safari.fill": "compass",
+        "safari.open": "globe-arrow-in-up-left",
         "scope": "crosshair",
         "server.rack": "server",
         "shield.lefthalf.filled": "shield",
@@ -308,11 +325,12 @@ enum PsycheKeylineIcons {
         "shippingbox.fill": "package",
         "sidebar.left": "panel-left",
         "slash.circle": "circle-slash",
+        "slider.custom": "sliders-horizontal-sparkles",
         "slider.horizontal.3": "sliders-horizontal",
         "sparkles": "sparkles",
         "sparkles.fill": "sparkles",
-        "sparkles.rectangle.stack": "sparkles",
-        "sparkles.rectangle.stack.fill": "sparkles",
+        "sparkles.rectangle.stack": "bot-network",
+        "sparkles.rectangle.stack.fill": "bot-network",
         "speaker": "speaker",
         "speaker.fill": "speaker",
         "speaker.slash": "speaker-off",
@@ -339,17 +357,19 @@ enum PsycheKeylineIcons {
         "stop.circle.fill": "circle-stop",
         "stop.fill": "stop-filled",
         "sun.max": "sun",
-        "sun.max.fill": "sun",
+        "sun.max.fill": "sun-filled",
         "tablecells": "table",
-        "tablecells.badge.ellipsis": "table",
+        "tablecells.badge.ellipsis": "table-tree",
         "tachometer": "gauge",
         "terminal": "terminal",
+        "terminal.environment": "terminal-asterisk",
         "terminal.fill": "terminal",
         "text.alignleft": "text-align-start",
         "text.bubble": "message-square-lines",
         "text.cursor": "text-cursor",
         "text.insert": "text-cursor-input",
         "text.quote": "text-quote",
+        "thinking": "brain-circuit",
         "timer": "timer",
         "trash": "bin",
         "trash.fill": "bin",
@@ -358,12 +378,12 @@ enum PsycheKeylineIcons {
         "tray.and.arrow.down": "inbox-arrow-down",
         "tray.and.arrow.up": "inbox-arrow-up",
         "video": "video",
-        "video.badge.plus": "video",
+        "video.badge.plus": "video-sparkles",
         "wand.and.stars": "sparkles",
         "waveform": "audio-lines",
         "waveform.and.mic": "audio-lines",
         "waveform.badge.mic": "audio-lines",
-        "waveform.slash": "audio-lines",
+        "waveform.slash": "volume-off",
         "wifi.exclamationmark": "wifi-exclamation",
         "wifi.slash": "wifi-x",
         "wrench": "wrench",
@@ -385,12 +405,14 @@ enum PsycheKeylineIcons {
 
     private static let assets = symbolToSlug.mapValues { assetName(forSlug: $0) }
 
-    static func assetName(forSystemName name: String) -> String? {
+    static func assetName(forSystemName name: String) -> String {
         if let exact = assets[name] { return exact }
-        guard name.hasSuffix(".fill") else { return nil }
-        return assets[String(name.dropLast(5))]
+        if name.hasSuffix(".fill"), let outline = assets[String(name.dropLast(5))] { return outline }
+        // A newer client may have persisted an icon this build does not know.
+        return "keyline_circle_question"
     }
 
+    #if canImport(UIKit)
     private static let templates: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 160
@@ -399,7 +421,7 @@ enum PsycheKeylineIcons {
     }()
 
     static func uiImage(forSystemName systemName: String, pointSize side: CGFloat) -> UIImage? {
-        guard let name = assetName(forSystemName: systemName) else { return nil }
+        let name = assetName(forSystemName: systemName)
         let key = "\(name)-\(side)" as NSString
         if let image = templates.object(forKey: key) { return image }
         guard let base = UIImage(named: name) else { return nil }
@@ -414,8 +436,10 @@ enum PsycheKeylineIcons {
         templates.setObject(image, forKey: key, cost: pixels * pixels * 4)
         return image
     }
+    #endif
 }
 
+#if canImport(UIKit)
 /// Renders a Keyline template asset at an exact square point size.
 struct PsycheKeylineIconView: View {
     let assetName: String
@@ -429,3 +453,4 @@ struct PsycheKeylineIconView: View {
             .frame(width: size, height: size)
     }
 }
+#endif

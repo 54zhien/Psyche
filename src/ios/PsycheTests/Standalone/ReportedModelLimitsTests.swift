@@ -46,6 +46,7 @@ guard let parsing = between(api, "// BEGIN ModelListParsing", "// END ModelListP
 
 let harness = #"""
 import Foundation
+import CoreFoundation
 """# + parsing + #"""
 
 var fails = 0
@@ -85,7 +86,7 @@ let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("reporte
 try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
 let src = tmp.appendingPathComponent("main.swift"), bin = tmp.appendingPathComponent("h")
 try! harness.write(to: src, atomically: true, encoding: .utf8)
-let (cc, cout) = run("/usr/bin/xcrun", ["swiftc", "-O", "-o", bin.path, src.path])
+let (cc, cout) = run("/usr/bin/env", ["swiftc", "-O", "-o", bin.path, src.path])
 if cc != 0 { print(cout); check("harness compiles", false); exit(1) }
 let (rc, out) = run(bin.path, [])
 for line in out.split(separator: "\n") {

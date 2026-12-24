@@ -74,7 +74,7 @@ extension CollectionViewMessageListV3.Coordinator {
             case .wholeMessage(let msgId):
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
                 let message = messages[msgIdx]
-                let neighbors = bubbleGroups[msgId] ?? BubbleNeighbors()
+                let neighbors = bubbleGroups[item] ?? BubbleNeighbors()
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
                 let config = UIHostingConfiguration {
@@ -109,20 +109,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 }.minSize(width: 0, height: 0).margins(.all, 0)
                 cell.applyContentConfiguration(config)
 
-            case .assistantHeader(let msgId):
-                guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
-                let message = messages[msgIdx]
-                cell.backgroundColor = .clear
-                let botName = vm.activeBotProfile?.name
-                let botID = vm.activeBotProfile?.id
-                let config = UIHostingConfiguration {
-                    BridgedAssistantHeaderV3(message: message, maxWidth: width, botName: botName, botID: botID,
-                                            onOpenSoulSettings: onOpenSoulSettings)
-                        .transaction { $0.disablesAnimations = true }
-                        .environmentObject(vm)
-                }.minSize(width: 0, height: 0).margins(.all, 0)
-                cell.applyContentConfiguration(config)
-
             case .assistantBlock(let msgId, let blockId):
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else {
                     AppLogger(category: "SnapshotDiag").warning("[SnapshotDiag] configureCell MISS msgId=\(msgId.uuidString.prefix(8)) — messageIndex miss or OOB")
@@ -135,12 +121,21 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
+                let neighbors = bubbleGroups[item] ?? BubbleNeighbors()
+                let bot = vm.activeBotProfile
+                let botName = bot?.name ?? SoulStore.cachedMetadata.name
+                let botID = bot?.id
+                let openSettings = onOpenSoulSettings
                 let config = UIHostingConfiguration {
                     BridgedAssistantBlockV3(
                         block: block,
                         message: message,
                         bridge: bridge,
-                        maxWidth: width
+                        maxWidth: width,
+                        neighbors: neighbors,
+                        botName: botName.isEmpty ? "Psyche" : botName,
+                        botID: botID,
+                        onOpenSoulSettings: openSettings
                     )
                     .transaction { $0.disablesAnimations = true }
                     .environmentObject(vm)
@@ -334,14 +329,14 @@ extension CollectionViewMessageListV3.Coordinator {
                layout.cachedHeight(at: indexPath.item) == nil,
                !layout.hasPrecalcHeight(at: indexPath.item) {
                 let est = Self.estimateItemHeight(item, messages: messages,
-                                                  width: viewController?.collectionView.bounds.width ?? 390)
+                                                  width: effectiveRowWidth(viewController?.collectionView.bounds.width ?? 390))
                 layout.setEstimatedHeight(est, at: indexPath.item)
             }
         }
 
         /// [T-scroll-first-build-once] Exact cell height for a finished
         /// assistant text block that has not been measured yet, or nil.
-        /// Text below `firstSeedMinChars` is cheap to build twice and keeps
+        /// Short text is cheap to build twice and keeps
         /// the measured path. The text column excludes the bubble padding.
         private func firstDisplaySeed(for item: MessageListItem, messages: [ChatMessage],
                                       collectionWidth: CGFloat, maxWidth: CGFloat) -> CGFloat? {
@@ -349,7 +344,7 @@ extension CollectionViewMessageListV3.Coordinator {
                   let msgIdx = messageIndex[msgId], msgIdx < messages.count,
                   let block = messages[msgIdx].blocks.first(where: { $0.id == blockId }),
                   case .text = block.kind,
-                  block.content.count >= Self.firstSeedMinChars else { return nil }
+                  block.content.utf8.count >= BotBubbleMetrics.shortTextLimit else { return nil }
             let textWidth = BotBubbleMetrics.textWidth(collectionWidth, limit: maxWidth)
             #if DEBUG
             let seedStart = CACurrentMediaTime()
@@ -367,10 +362,8 @@ extension CollectionViewMessageListV3.Coordinator {
                     b: Double(height), note: "blk=\(blockId.uuidString.prefix(8)) len=\(block.content.count) w=\(Int(textWidth))")
             }
             #endif
-            return height + 2 * BotBubbleMetrics.outerVertical
+            return BotBubbleMetrics.rowHeight(markdownHeight: height)
         }
-
-        private static let firstSeedMinChars = 200
 
         private func getOrCreateBridge(for message: ChatMessage, in messages: [ChatMessage]) -> CellStateBridgeV2 {
             if let existing = cellBridges[message.id] { return existing }

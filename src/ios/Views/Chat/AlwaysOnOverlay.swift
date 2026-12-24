@@ -184,7 +184,7 @@ struct AlwaysOnOverlayView: View {
             // snapshot, no animation of its own. First-baseline aligned so a
             // two-line title keeps the icon on its first line.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                PsycheIconView(systemName: stepIcon, size: 17, fallbackWeight: .medium)
+                PsycheIconView(systemName: stepIcon, size: 17)
                     .foregroundStyle(dim.opacity(0.4))
                     .accessibilityHidden(true)
                 Text(title)

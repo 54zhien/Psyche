@@ -58,26 +58,29 @@ final class QuickActionRouter: ObservableObject {
     /// overwrite so removing / re-ordering only requires editing one
     /// place.
     static func registerShortcutItems() {
+        func templateIcon(_ icon: PsycheIcon) -> UIApplicationShortcutIcon {
+            UIApplicationShortcutIcon(templateImageName: PsycheKeylineIcons.assetName(forSystemName: icon.systemName))
+        }
         let items: [UIApplicationShortcutItem] = [
             UIApplicationShortcutItem(
                 type: ShortcutType.newChat,
                 localizedTitle: AppLocalized("shortcut.newChat.title"),
                 localizedSubtitle: nil,
-                icon: UIApplicationShortcutIcon(systemImageName: "bubble.left.and.bubble.right"),
+                icon: templateIcon(.chatBubbles),
                 userInfo: nil
             ),
             UIApplicationShortcutItem(
                 type: ShortcutType.voiceChat,
                 localizedTitle: AppLocalized("shortcut.voiceChat.title"),
                 localizedSubtitle: nil,
-                icon: UIApplicationShortcutIcon(systemImageName: "mic.fill"),
+                icon: templateIcon(.micFilled),
                 userInfo: nil
             ),
             UIApplicationShortcutItem(
                 type: ShortcutType.cameraChat,
                 localizedTitle: AppLocalized("shortcut.cameraChat.title"),
                 localizedSubtitle: nil,
-                icon: UIApplicationShortcutIcon(systemImageName: "camera.fill"),
+                icon: templateIcon(.cameraFilled),
                 userInfo: nil
             ),
         ]

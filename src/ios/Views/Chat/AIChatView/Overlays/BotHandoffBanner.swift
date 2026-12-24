@@ -59,7 +59,7 @@ struct BotHandoffBanner: View {
                             .foregroundStyle(PsycheColors.textPrimary)
                             .lineLimit(1)
 
-                        PsycheIconView(systemName: "chevron.right", size: 11, fallbackWeight: .semibold)
+                        PsycheIconView(systemName: "chevron.right", size: 11)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                     .padding(.horizontal, PsycheSpacing.mdPlus)

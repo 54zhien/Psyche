@@ -105,7 +105,7 @@ struct MCPFormSheet: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .psycheSettingsFlatRow()
-                    Picker(AppLocalized("Transport"), selection: $transport) {
+                    SettingsMenuPicker("Transport", value: Text(transport.rawValue), selection: $transport) {
                         ForEach(Transport.allCases) { t in
                             Text(t.rawValue).tag(t)
                         }
@@ -241,7 +241,7 @@ struct MCPFormSheet: View {
     @ViewBuilder
     private var oauthSection: some View {
         Section {
-            Picker(AppLocalized("Authorization"), selection: $authMode) {
+            SettingsMenuPicker("Authorization", value: Text(authMode.rawValue), selection: $authMode) {
                 ForEach(AuthMode.allCases) { m in
                     Text(m.rawValue).tag(m)
                 }

@@ -17,7 +17,6 @@ import Combine
 import GameController
 import PhotosUI
 import QuickLook
-import QuickLook
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -73,7 +72,7 @@ extension AIChatView {
         if showTokenUsage { showTokenUsage = false }
         if showPhotoPicker { showPhotoPicker = false }
         if showDocumentPicker { showDocumentPicker = false }
-        if titlePillEditSession != nil { titlePillEditSession = nil }
+        if editingChatBot != nil { editingChatBot = nil }
     }
 
     func handleMarkdownImageTap(_ note: Notification) {

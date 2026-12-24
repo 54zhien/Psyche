@@ -8,17 +8,8 @@
 //  Map of the AIChatView files: AIChatView/AIChatView.swift.
 //
 
-import AVFoundation
-import AVKit
-import Combine
-import GameController
-import PhotosUI
-import QuickLook
-import QuickLook
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
-import WebKit
 
 /// [T-pop-keyboard-flash-home] Runs `action` once the page is really leaving,
 /// timed like iMessage: SwiftUI's `onDisappear` only fires after the
@@ -52,7 +43,49 @@ struct ViewWillDisappearHook: UIViewControllerRepresentable {
         controller.onWillAppear = onWillAppear
     }
 
-    final class Controller: UIViewController {
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.restorePopGesture()
+    }
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        private weak var popGesture: UIGestureRecognizer?
+        private weak var previousDelegate: UIGestureRecognizerDelegate?
+        private var previouslyEnabled = false
+
+        // The system's default delegate can reject edge swipes when its bar
+        // is hidden. Keep UIKit's own recognizer, animation and cancellation.
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let nav = navigationController, nav.viewControllers.count > 1,
+                  let gesture = nav.interactivePopGestureRecognizer,
+                  gesture.delegate !== self else { return }
+            popGesture = gesture
+            previousDelegate = gesture.delegate
+            previouslyEnabled = gesture.isEnabled
+            gesture.delegate = self
+            gesture.isEnabled = true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let nav = navigationController, nav.viewControllers.count > 1,
+                  nav.transitionCoordinator == nil, let top = nav.topViewController,
+                  top === nav.visibleViewController, let page = top.viewIfLoaded else { return false }
+            return view.isDescendant(of: page)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            restorePopGesture()
+        }
+
+        func restorePopGesture() {
+            guard let gesture = popGesture, gesture.delegate === self else { return }
+            gesture.delegate = previousDelegate
+            gesture.isEnabled = previouslyEnabled
+            popGesture = nil
+            previousDelegate = nil
+        }
+
         var action: () -> Void = {}
         var onWillAppear: () -> Void = {}
 

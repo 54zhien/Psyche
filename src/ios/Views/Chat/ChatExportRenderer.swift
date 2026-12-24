@@ -185,11 +185,11 @@ struct ChatShareCellContent: View {
     var body: some View {
         switch cell.kind {
         case .user:
-            ChatMessageRow(message: message, isActiveMessage: false)
+            ChatMessageRow(message: message)
         case .callback:
             // The list insets callback cards itself (BridgedWholeMessageV3); without
             // it the card ran edge to edge and was clipped on the right.
-            ChatMessageRow(message: message, isActiveMessage: false)
+            ChatMessageRow(message: message)
                 .padding(.horizontal, AgentCallbackCellView.horizontalInset)
         case .text, .tool, .thinking:
             if let block {

@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// The same layout drives the visible slots, hit testing and the landing frame.
 struct PsycheNovaBarGeometry: Equatable, Sendable {

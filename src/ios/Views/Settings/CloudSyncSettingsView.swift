@@ -151,22 +151,24 @@ struct CloudSyncSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Picker(selection: Binding(
-                get: { engine.maxSyncFileSize },
-                set: { engine.maxSyncFileSize = $0 }
-            )) {
-                Text("Not Sync").tag(0)
-                Text("512 KB").tag(512 * 1024)
-                Text("1 MB").tag(1_048_576)
-                Text("5 MB").tag(5 * 1_048_576)
-                Text("10 MB").tag(10 * 1_048_576)
-                Text("50 MB").tag(50 * 1_048_576)
-                Text("Unlimited").tag(Int.max)
-            } label: {
-                HStack {
-                    settingsIcon("arrow.up.arrow.down.circle", color: .gray)
-                    Text("Max Per-File Size")
+            HStack {
+                settingsIcon("arrow.up.arrow.down.circle", color: .gray)
+                Text("Max Per-File Size")
+                Spacer()
+                Picker("Max Per-File Size", selection: Binding(
+                    get: { engine.maxSyncFileSize },
+                    set: { engine.maxSyncFileSize = $0 }
+                )) {
+                    Text("Not Sync").tag(0)
+                    Text("512 KB").tag(512 * 1024)
+                    Text("1 MB").tag(1_048_576)
+                    Text("5 MB").tag(5 * 1_048_576)
+                    Text("10 MB").tag(10 * 1_048_576)
+                    Text("50 MB").tag(50 * 1_048_576)
+                    Text("Unlimited").tag(Int.max)
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
             }
             Toggle(isOn: $engine.syncSkills) {
                 HStack {

@@ -618,7 +618,7 @@ struct RcloneFolderBrowser: View {
                                     }
                                 }
                             } else {
-                                Label(e.name, image: PsycheFileTypeIcon.doc.rawValue)
+                                Label(e.name, image: PsycheFileTypeIcon.forFileName(e.name).rawValue)
                                     .foregroundStyle(.secondary)
                             }
                         }

@@ -783,7 +783,7 @@ struct InlineVoiceInputView: View {
         Button {
             withAnimation(panelLayoutAnimation) { expanded.toggle() }
         } label: {
-            PsycheIconView(systemName: expanded ? "chevron.down" : "chevron.up", size: 14, fallbackWeight: .semibold)
+            PsycheIconView(systemName: expanded ? "chevron.down" : "chevron.up", size: 14)
                 .modifier(ComposerSecondaryControlSurface())
         }
         .accessibilityLabel(expanded
@@ -1147,7 +1147,7 @@ struct InlineVoiceInputView: View {
             activeModelLabel = AppLocalized("System speech recognition")
         } label: {
             HStack(spacing: 4) {
-                PsycheIconView(systemName: "forward.end.fill", size: 10, fallbackWeight: .semibold)
+                PsycheIconView(systemName: "forward.end.fill", size: 10)
                 Text("Use System Speech")
                     .font(PsycheTypography.labelMedium)
                     .lineLimit(1)

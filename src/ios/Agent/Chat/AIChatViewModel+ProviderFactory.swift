@@ -148,23 +148,18 @@ extension AIChatViewModel {
 
     private struct ResolveCacheKey: Hashable {
         let sessionId: String
-        let cachedModelId: String
-        let defaultEntryId: String
+        let botModelId: String?
         let configRevision: UInt
         let authRevision: UInt
     }
     private static var resolveCache: [ResolveCacheKey: String] = [:]
     private static var resolveGeneration: (config: UInt, auth: UInt)?
-    /// Negatives (no resolvable entry) are cached too, as the sentinel below —
-    /// the no-config/no-credential path is itself moderately expensive to re-walk.
-    private static let resolveNilSentinel = "\u{0}nil"
 
-    func resolveCurrentEntry() -> ModelEntry? {
+    func resolveChatModel() -> Result<ModelEntry, ChatModelIssue> {
         let store = ProviderConfigStore.shared
         let key = ResolveCacheKey(
             sessionId: sessionId ?? "",
-            cachedModelId: activeBotProfile?.modelIdOverride ?? cachedSessionModelId,
-            defaultEntryId: store.defaultPrimaryEntryId ?? "",
+            botModelId: activeBotProfile?.modelIdOverride,
             configRevision: store.configRevision,
             authRevision: store.authRevision
         )
@@ -172,26 +167,21 @@ extension AIChatViewModel {
             Self.resolveCache.removeAll(keepingCapacity: true)
             Self.resolveGeneration = (key.configRevision, key.authRevision)
         }
-        if let cachedId = Self.resolveCache[key] {
-            if cachedId == Self.resolveNilSentinel { return nil }
-            // The entry could have been deleted out from under a still-valid
-            // epoch only via a save() (which bumps configRevision → new key),
-            // so a present cache value always still resolves; but guard anyway.
-            if let entry = store.entry(for: cachedId) { return entry }
+        // Credential availability can change on unlock or Keychain sync without
+        // a configuration write. Never cache a miss beyond the credential cache.
+        if let cachedId = Self.resolveCache[key], let entry = store.availableEntry(cachedId) {
+            return .success(entry)
         }
-        let resolved = resolveCurrentEntryUncached()
-        if Self.resolveCache.count >= 256 { Self.resolveCache.removeAll(keepingCapacity: true) }
-        Self.resolveCache[key] = resolved?.id ?? Self.resolveNilSentinel
+        let resolved = store.chatModel(sessionId: sessionId, botModelId: activeBotProfile?.modelIdOverride)
+        if case .success(let entry) = resolved {
+            if Self.resolveCache.count >= 256 { Self.resolveCache.removeAll(keepingCapacity: true) }
+            Self.resolveCache[key] = entry.id
+        }
         return resolved
     }
 
-    private func resolveCurrentEntryUncached() -> ModelEntry? {
-        let store = ProviderConfigStore.shared
-        if let sid = sessionId, let binding = store.binding(for: sid) {
-            return store.availableEntry(binding.primarySource.preferredReference)
-        }
-        if let botEntry = store.availableEntry(activeBotProfile?.modelIdOverride) { return botEntry }
-        return store.defaultPrimaryEntry
+    func resolveCurrentEntry() -> ModelEntry? {
+        try? resolveChatModel().get()
     }
 
     /// Resolve a sub-model entry for lightweight tasks (title gen, etc.).

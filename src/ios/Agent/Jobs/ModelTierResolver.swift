@@ -43,10 +43,6 @@ enum SubAgentModelResolver {
         let store = ProviderConfigStore.shared
 
         func inherited() -> HelperModelResolution? {
-            if let sid = parent.sessionId, let binding = store.binding(for: sid),
-               let entry = store.availableEntry(binding.primarySource.preferredReference) {
-                return HelperModelResolution(source: binding.primarySource, entry: entry, origin: .inherited)
-            }
             guard let entry = parent.resolveCurrentEntry() else {
                 logger.warning("resolve(inherited): parent has no resolvable model")
                 return nil

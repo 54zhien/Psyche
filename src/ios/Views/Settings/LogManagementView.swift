@@ -160,18 +160,13 @@ struct LogManagementView: View {
                 .settingsNovaControlRow()
             if loggingManager.isEnabled {
                 PsycheSettingsNovaDivider()
-                Menu {
-                    Picker("Detail Level", selection: $loggingManager.level) {
-                        Text("Info").tag(AppLogger.Level.info)
-                        Text("Verbose").tag(AppLogger.Level.verbose)
-                    }
-                } label: {
-                    SettingsNovaPickerLabel(
-                        title: "Detail Level",
-                        value: Text(loggingManager.level == .verbose ? "Verbose" : "Info")
-                    )
+                SettingsMenuPicker(
+                    "Detail Level", value: loggingManager.level == .verbose ? Text("Verbose") : Text("Info"),
+                    selection: $loggingManager.level
+                ) {
+                    Text("Info").tag(AppLogger.Level.info)
+                    Text("Verbose").tag(AppLogger.Level.verbose)
                 }
-                .buttonStyle(PsychePressableButtonStyle())
             }
         }
     }

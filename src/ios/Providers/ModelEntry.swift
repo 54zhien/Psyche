@@ -228,8 +228,12 @@ struct ModelEntry: Identifiable, Codable, Hashable {
             contextWindow: overrides.contextWindow ?? baseModel.contextWindow,
             maxOutputTokens: overrides.maxOutputTokens ?? baseModel.maxOutputTokens,
             supportsReasoning: overrides.supportsReasoning ?? baseModel.supportsReasoning,
-            interleavedReasoningField: baseModel.interleavedReasoningField
+            interleavedReasoningField: baseModel.interleavedReasoningField,
+            reasoningEffortValues: baseModel.reasoningEffortValues,
+            declaresNoEffortTiers: baseModel.declaresNoEffortTiers
         )
+        rebuilt.effortDeclarationIsAuthoritative = baseModel.effortDeclarationIsAuthoritative
+        rebuilt.reasoningReportedByEndpoint = baseModel.reasoningReportedByEndpoint
         // Not an init parameter, so the rebuild would drop it and a renamed or
         // re-moded OpenRouter entry would fall back to the audio-bit rule.
         // [T-openrouter-voice-catalog]
@@ -349,13 +353,26 @@ extension ModelEntry {
     /// tiers the backend didn't declare, which is what the pre-existing
     /// `clampEffort` would silently undo anyway.
     var selectableThinkingLevels: [ThinkingLevel] {
-        let ceiling = effectiveMaxThinkingLevel
-        guard ceiling != .off else { return [] }
+        let model = self.model
+        let ceiling = overrides.maxThinkingLevel ?? model.catalogMaxThinkingLevel
+        guard ceiling != .off, model.supportsReasoning != false else { return [] }
         let declared = model.selectableThinkingLevels
         guard !declared.isEmpty else {
-            return ThinkingLevel.allCases.filter { $0 != .off && $0 <= ceiling }
+            if model.declaresNoEffortTiers == true || model.reasoningEffortValues != nil { return [] }
+            // DeepSeek accepts no intermediate Med/XHigh efforts even when a
+            // compatible relay omits the list of levels from its response.
+            let id = model.id.lowercased()
+            if id.contains("deepseek-v4") || id.contains("deepseek-flash") {
+                return [ThinkingLevel.low, .high, .max].filter { $0 <= ceiling }
+            }
+            return ThinkingLevel.allCases.filter { $0 != .off && $0 <= ceiling && $0 != .ultra }
         }
         let capped = declared.filter { $0 <= ceiling }
+        // A known sparse set is exact, even when a family rule or override
+        // would offer more levels. Only legacy heuristic lists can be extended.
+        if model.effortDeclarationIsAuthoritative == true || overrides.maxThinkingLevel != nil {
+            return capped
+        }
         // [T-thinking-max-unreachable] The ceiling can legitimately sit ABOVE
         // every declared tier — a catalog family rule that knows the model
         // reaches Max while models.dev lists only ["low","medium","high"].

@@ -558,7 +558,7 @@ struct ScheduledTaskDetailView: View {
 
     private var headerCard: some View {
         HStack(alignment: .top, spacing: 12) {
-            PsycheIconView(systemName: ScheduledAccent.icon, size: 19, fallbackWeight: .semibold)
+            PsycheIconView(systemName: ScheduledAccent.icon, size: 19)
                 .foregroundStyle(ScheduledAccent.color)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(ScheduledAccent.color.opacity(0.15)))
@@ -1150,7 +1150,7 @@ struct ScheduledPillFace: View {
                 .trim(from: 0, to: ringFraction)
                 .stroke(ScheduledAccent.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            PsycheIconView(systemName: glyph, size: ringSize * 0.46, fallbackWeight: .semibold)
+            PsycheIconView(systemName: glyph, size: ringSize * 0.46)
                 .foregroundStyle(ScheduledAccent.color)
         }
         .frame(width: ringSize, height: ringSize)

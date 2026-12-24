@@ -537,7 +537,7 @@ enum ModelsDevAPI {
         }
 
         // Reasoning capability
-        if let reasoning = devModel.reasoning {
+        if model.reasoningReportedByEndpoint != true, let reasoning = devModel.reasoning {
             result.supportsReasoning = reasoning
         }
 
@@ -548,6 +548,9 @@ enum ModelsDevAPI {
 
         // [T-reasoning-effort-data-driven] Declared effort tiers — drives both
         // "is this model effort-controlled?" and the allowed-tier clamp.
+        if model.reasoningReportedByEndpoint == true, model.reasoningEffortValues != nil {
+            return result
+        }
         if let efforts = devModel.effortValues {
             result.reasoningEffortValues = efforts
             // [T-thinking-off-custom-provider] Record whether this came from the model's

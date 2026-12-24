@@ -41,9 +41,8 @@ extension CollectionViewMessageListV3.Coordinator {
         /// source plus width and font size, NOT the attributed string's
         /// identity), main-thread only (seed loop already is).
         ///
-        /// RETURNS the full text-view height INCLUDING its 8pt vertical insets
-        /// (4 top + 4 bottom) — callers add only the SwiftUI wrapper's
-        /// .padding(.vertical, 2) (+4), NOT the historical +8.
+        /// Includes the text view’s 8pt vertical insets. BotBubbleMetrics
+        /// adds the remaining SwiftUI padding and the avatar height floor.
         static func measureAttributedStringHeight(_ attrStr: NSAttributedString, width: CGFloat) -> CGFloat {
             // Watchdog guard: UITextView.sizeThatFits is near-O(n²) in line
             // count (the 29k-char / 8-10s SLOW MEASURE history,
@@ -78,12 +77,6 @@ extension CollectionViewMessageListV3.Coordinator {
         /// Returns nil for attachment-only / empty text (caller falls back to the
         /// coarse estimate). Cached by content|width|fontsize.
         ///
-        /// Layout constants mirror AIChatView.userRow:
-        ///   - font: .system(size: scaledMessage(16.5))
-        ///   - bubble: horizontal and vertical insets from UserMessageBubbleMetrics
-        ///   - row:   HStack { Spacer(minLength: 60); VStack(spacing:6){ attachments?; bubble } }
-        ///   - cell:  .padding(.horizontal, 16) on the whole row
-        /// No on-screen view is touched; pure TextKit measurement (usedRect).
         static func measureUserBubbleHeight(for message: ChatMessage, cvWidth: CGFloat,
                                             cache: inout [String: CGFloat]) -> CGFloat? {
             // [T-p3-agent-callback-cell] Callback cards have a fixed height.
@@ -110,35 +103,10 @@ extension CollectionViewMessageListV3.Coordinator {
             // disagreement near width boundaries. `70` appeared nowhere in the
             // rendering code; it was estimator-only drift.
             let fontSize = FontSettings.shared.scaledMessage(16.5)
-            // [T-ios-queued-bubble-withdraw-width] A QUEUED message renders a
-            // withdraw button beside the bubble:
-            //
-            //     HStack(spacing: 6) { Text(...).padding(.horizontal, 16)
-            //                          if isQueued { Button(xmark, size 22) } }
-            //
-            // (ChatMessageViews.swift userRow). That button and its spacing eat
-            // ~28pt of the row, so the text actually wraps 28pt NARROWER than
-            // this estimate assumed — the estimate counted fewer lines than the
-            // render produces, the cell was laid out too short, and SwiftUI
-            // truncated the Text to fit (one line + ellipsis, with the
-            // attachment tiles spilling over neighbouring rows).
-            //
-            // This is why the bug looked intermittent and "self-healed": the
-            // button exists ONLY while the message is queued. Once the send
-            // queue drains, `isQueued` flips false, the button disappears, and
-            // any later re-measure lands on the correct height — so scrolling
-            // or re-entering the session appeared to fix it, while every newly
-            // sent message reproduced it.
-            //
-            // Under-estimates are the harmful direction (over-estimates merely
-            // leave a gap); subtract the button when it is actually rendered.
-            let withdrawButtonWidth: CGFloat = message.isQueued ? (22 /*icon*/ + 6 /*HStack spacing*/) : 0
-            let bubblePadding = 2 * UserMessageBubbleMetrics.horizontalPadding
-            let usableTextWidth = max(cvWidth - 32 /*cell*/ - 60 /*Spacer*/ - bubblePadding - withdrawButtonWidth, 80)
-
+            let usableTextWidth = UserMessageBubbleMetrics.textWidth(cvWidth, queued: message.isQueued)
             let attachH = UserAttachmentTileMetrics.blockHeight(
                 count: attachCount,
-                availableWidth: cvWidth - 32 /*cell*/ - 60 /*Spacer*/
+                availableWidth: UserMessageBubbleMetrics.contentWidth(cvWidth)
             )
 
             guard !text.isEmpty else {
@@ -148,30 +116,15 @@ extension CollectionViewMessageListV3.Coordinator {
             }
 
             // `usableTextWidth` is part of the key, so the queued vs sent forms
-            // (which differ by the withdraw button's 28pt) can't share a cached
+            // (which differ by the withdraw button and gap) can't share a cached
             // measurement — the entry is invalidated implicitly when the queue
             // drains. Stated here because that is load-bearing, not incidental.
-            let key = "\(text.count)|\(Int(usableTextWidth))|\(Int(fontSize))|\(attachCount)|\(text.hashValue)"
+            let key = "\(usableTextWidth)|\(fontSize)|\(attachCount)|\(text.hashValue)"
             if let cached = cache[key] {
                 return cached
             }
 
-            // [T-ios-user-msg-estimate-tail-jitter] Measure with UILabel, NOT raw
-            // NSLayoutManager.usedRect. SwiftUI `Text` lays each line at the
-            // font's full line-height box (with default leading); a bare
-            // NSLayoutManager usedRect is ~2-3pt/line TIGHTER, so it
-            // under-estimated by ~7pt on a multi-line bubble — and an
-            // UNDER-estimate is exactly what makes the cell lay out short, so
-            // SwiftUI Text truncates with "..." during scroll then visibly
-            // expands at settle (the user-reported symptom). UILabel
-            // (numberOfLines=0, byWordWrapping) reproduces SwiftUI Text's
-            // Cheap TextKit measurement (boundingRect). NOTE: this gives the
-            // font's TextKit line height (~fontSize×1.21), which is ~2.4pt/line
-            // SHORTER than SwiftUI Text's rendered line box — so it slightly
-            // under-estimates multi-line bubbles. We accept that here because the
-            // real "…→expand" jitter is NOT primarily this residual (proven: every
-            // measurement engine still left the symptom); the actual cause is
-            // being investigated separately. Keep the measurement cheap.
+            // Precalculation is an estimate. SwiftUI still self-sizes the row.
             let font = UIFont.systemFont(ofSize: fontSize)
             let attr = NSAttributedString(string: text, attributes: [.font: font])
             let bounds = attr.boundingRect(
@@ -180,10 +133,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 context: nil
             )
             let textH = ceil(bounds.height)
-            // User rows reserve one point above and below. One point of
-            // pixel rounding is already included in the measurement below.
-            let rowChrome: CGFloat = 1
-            let total = textH + 2 * UserMessageBubbleMetrics.verticalPadding + rowChrome + attachH + 1
+            let total = textH + 2 * UserMessageBubbleMetrics.verticalPadding + attachH
             cache[key] = total
             #if DEBUG
             // [BottomGapDiag][user-bubble-estimate] Cheap trace of what this

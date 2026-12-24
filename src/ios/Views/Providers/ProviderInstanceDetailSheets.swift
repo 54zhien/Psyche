@@ -35,12 +35,12 @@ struct AddCustomModelSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onChange(of: modelId) { _ in duplicateError = nil }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
 
                     TextField("Display name (optional)", text: $displayName)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Model")
                         .psycheSectionHeaderText()
@@ -63,9 +63,9 @@ struct AddCustomModelSheet: View {
                             .monospacedDigit()
                             .frame(maxWidth: 120)
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                     Toggle(AppLocalized("Thinking"), isOn: $supportsThinking)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text(AppLocalized("Capabilities"))
                         .psycheSectionHeaderText()
@@ -75,13 +75,13 @@ struct AddCustomModelSheet: View {
 
                 Section {
                     Toggle("Image input", isOn: $imageInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("PDF input", isOn: $pdfInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("Audio input", isOn: $audioInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("Video input", isOn: $videoInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
@@ -91,9 +91,9 @@ struct AddCustomModelSheet: View {
 
                 Section {
                     Toggle("Image output", isOn: $imageOutput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("Audio output", isOn: $audioOutput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
@@ -254,7 +254,7 @@ struct ModelEntryDetailSheet: View {
                                 .textSelection(.enabled)
                         }
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
 
                     HStack {
                         Text("Display Name")
@@ -265,7 +265,7 @@ struct ModelEntryDetailSheet: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
 
                     HStack {
                         Text("Provider")
@@ -274,7 +274,7 @@ struct ModelEntryDetailSheet: View {
                         Text(providerDisplayName)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
 
                     if entry.isCustom {
                         HStack {
@@ -283,7 +283,7 @@ struct ModelEntryDetailSheet: View {
                             Spacer()
                             PsycheStatusPill("Custom", tone: .warning)
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     }
                 } header: {
                     Text("Identity")
@@ -301,11 +301,11 @@ struct ModelEntryDetailSheet: View {
                                 .monospacedDigit()
                                 .frame(maxWidth: 120)
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                         maxTokensField()
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                         Toggle(AppLocalized("Thinking"), isOn: $supportsThinking)
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                     } header: {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
@@ -326,10 +326,10 @@ struct ModelEntryDetailSheet: View {
                             .monospacedDigit()
                             .frame(maxWidth: 120)
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
 
                         maxTokensField()
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
 
                         HStack {
                             Text(AppLocalized("Thinking"))
@@ -351,7 +351,7 @@ struct ModelEntryDetailSheet: View {
                                 .controlSize(.mini)
                             }
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     } header: {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
@@ -362,20 +362,20 @@ struct ModelEntryDetailSheet: View {
 
                 Section {
                     Toggle("Hidden", isOn: $isHidden)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } footer: {
                     Text("Hidden models won't appear in the model picker.")
                 }
 
                 Section {
                     Toggle("Image input", isOn: $imageInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("PDF input", isOn: $pdfInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("Audio input", isOn: $audioInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("Video input", isOn: $videoInput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
@@ -385,9 +385,9 @@ struct ModelEntryDetailSheet: View {
 
                 Section {
                     Toggle("Image output", isOn: $imageOutput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     Toggle("Audio output", isOn: $audioOutput)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
@@ -406,7 +406,7 @@ struct ModelEntryDetailSheet: View {
                             }
                             .foregroundStyle(PsycheColors.statusErrorText)
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     } footer: {
                         Text(AppLocalized("Clear your customizations and restore the values reported by the provider."))
                     }
@@ -433,7 +433,7 @@ struct ModelEntryDetailSheet: View {
                         }
                     }
                     .buttonStyle(.borderless)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 } footer: {
                     Text(AppLocalized("Run a quick test matching this model's main capability."))
                 }

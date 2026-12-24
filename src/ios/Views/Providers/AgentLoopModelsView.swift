@@ -10,31 +10,29 @@ struct AgentLoopModelsSection: View {
 
     var body: some View {
         Section {
-            if currentEntries.isEmpty {
+            let entries = currentEntries
+            if entries.isEmpty {
                 Text("No models added")
                     .font(PsycheTypography.bodySmall)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .psycheSettingsFlatRow()
-            }
-
-
-            if !currentEntries.isEmpty {
-                ForEach(currentEntries) { entry in
+                    .settingsNovaListCardRow()
+            } else {
+                ForEach(entries) { entry in
                     entryRow(entry)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 }
                 .onMove(perform: moveEntries)
                 .onDelete(perform: deleteEntries)
             }
 
             Button {
-                    showAddModels = true
+                showAddModels = true
             } label: {
                 PsycheLabel("Add Models", icon: .plusCircle, iconSize: 16)
                     .font(PsycheTypography.bodyMedium.weight(.medium))
                     .foregroundStyle(PsycheColors.textAccent)
             }
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         } header: {
             HStack {
                 Text("Models Psyche Can Call at Runtime")
@@ -87,9 +85,6 @@ struct AgentLoopModelsSection: View {
                 .foregroundStyle(PsycheColors.textSecondary)
         }
     }
-
-    // MARK: - Available groups (not yet added)
-
 
     // MARK: - Actions
 

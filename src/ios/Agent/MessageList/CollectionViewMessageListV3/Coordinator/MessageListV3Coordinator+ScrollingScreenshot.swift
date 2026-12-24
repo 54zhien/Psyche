@@ -108,19 +108,9 @@ extension CollectionViewMessageListV3.Coordinator {
             // LAST item belonging to the assistant message, whatever kind it is
             // — not specifically its `.assistantFooter`.
             //
-            // An assistant turn is expanded into header + one item per block +
-            // (conditionally) a footer. `needsFooter` is only true for the LAST
-            // assistant message, or when the turn has an error / interrupt /
-            // usage row (see the snapshot builder). So for every earlier turn
-            // there is no `.assistantFooter` item at all, `lastIndex(where:)`
-            // returned nil, and `endIdx` fell back to `startIdx` — the range
-            // collapsed onto the user message alone, which is exactly the
-            // reported bug: screenshotting any non-latest turn produced the
-            // user's text with the model's reply missing.
-            //
-            // Matching on the owning message id covers all three item kinds, so
-            // the range ends at the true bottom of the turn whether or not a
-            // footer was emitted.
+            // Adjacent assistant messages can share one action footer.
+            // Match the owner of each block, folded tool group or footer
+            // so screenshots also include replies with no footer.
             let endIdx: Int
             if let assistantMessageId,
                let i = items.lastIndex(where: {

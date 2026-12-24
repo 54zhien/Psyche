@@ -19,7 +19,7 @@ extension BotProfile {
     /// persisted; `ThinkingLevel` lives in Providers/LLMTypes and must not leak
     /// into BotModels.
     var thinkingLevelOverride: ThinkingLevel? {
-        get { thinkingLevelOverrideRaw.flatMap(ThinkingLevel.init(rawValue:)) }
+        get { thinkingLevelOverrideRaw.flatMap(ThinkingLevel.parse) }
         set { thinkingLevelOverrideRaw = newValue?.rawValue }
     }
 }
@@ -38,7 +38,15 @@ final class BotStore: ObservableObject {
 
     /// Main Bot first, then pinned, then most recently updated — the order
     /// ChatStore.listBots() returns.
-    @Published private(set) var bots: [BotProfile] = []
+    @Published private(set) var bots: [BotProfile] = [] {
+        didSet {
+            // Profiles are read for every visible avatar and room member.
+            // Rebuild once per roster change instead of scanning per render.
+            botIndices = Dictionary(bots.indices.map { (bots[$0].id, $0) },
+                                    uniquingKeysWith: { first, _ in first })
+        }
+    }
+    private var botIndices: [String: Int] = [:]
 
     /// True once the first list load (and possible default-Main creation) has
     /// completed. Callers use this to distinguish "no bots" from "not loaded".
@@ -187,7 +195,7 @@ final class BotStore: ObservableObject {
     // MARK: - Lookups
 
     func bot(id: String) -> BotProfile? {
-        bots.first { $0.id == id }
+        botIndices[id].map { bots[$0] }
     }
 
     var mainBot: BotProfile? {
@@ -270,12 +278,22 @@ final class BotStore: ObservableObject {
     /// Persist a profile edit, optionally alongside a personality file. The
     /// session already open for this Bot keeps its filesystem binding in sync.
     func updateBot(_ bot: BotProfile, soulFile: SoulFile? = nil) async {
+        let previous = self.bot(id: bot.id)
         var updated = bot
         updated.updatedAt = Date()
 
         guard await ChatStore.shared.upsertBot(updated) else {
             lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
             return
+        }
+        if let previous, previous.modelIdOverride != updated.modelIdOverride ||
+            previous.thinkingLevelOverride != updated.thinkingLevelOverride {
+            let sessions = await ChatStore.shared.listBotSegments(botId: updated.id)
+            ProviderConfigStore.shared.markInheritedSelections(
+                sessionIds: sessions.filter { !$0.isArchivedBotSegment && ($0.source == "bot" || $0.source == "room") }.map(\.id),
+                oldModelId: previous.modelIdOverride,
+                oldLevel: previous.thinkingLevelOverride
+            )
         }
         var soulError: String?
         if let soulFile {
@@ -329,11 +347,8 @@ final class BotStore: ObservableObject {
 
     /// Session rows use the wire model ID. Bindings retain the provider identity.
     func resolvedDefaultModelId(for bot: BotProfile) -> String {
-        let store = ProviderConfigStore.shared
-        if let id = bot.modelIdOverride, !id.isEmpty {
-            return store.entry(for: id)?.model.id ?? id
-        }
-        return store.defaultPrimaryEntry?.model.id ?? "unknown"
+        let result = ProviderConfigStore.shared.chatModel(sessionId: nil, botModelId: bot.modelIdOverride)
+        return (try? result.get().model.id) ?? "unknown"
     }
 
     // MARK: - Bot sessions

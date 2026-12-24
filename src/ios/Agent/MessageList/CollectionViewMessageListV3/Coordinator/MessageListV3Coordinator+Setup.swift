@@ -69,10 +69,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 [weak self] cell, indexPath, item in
                 self?.configureCell(cell, item: item, indexPath: indexPath)
             }
-            let headerReg = UICollectionView.CellRegistration<AssistantHeaderCellV3, MessageListItem> {
-                [weak self] cell, indexPath, item in
-                self?.configureCell(cell, item: item, indexPath: indexPath)
-            }
             let blockReg = UICollectionView.CellRegistration<AssistantBlockCellV3, MessageListItem> {
                 [weak self] cell, indexPath, item in
                 self?.configureCell(cell, item: item, indexPath: indexPath)
@@ -92,8 +88,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 switch item {
                 case .wholeMessage:
                     return cv.dequeueConfiguredReusableCell(using: wholeReg, for: indexPath, item: item)
-                case .assistantHeader:
-                    return cv.dequeueConfiguredReusableCell(using: headerReg, for: indexPath, item: item)
                 case .assistantBlock:
                     return cv.dequeueConfiguredReusableCell(using: blockReg, for: indexPath, item: item)
                 case .assistantFooter:

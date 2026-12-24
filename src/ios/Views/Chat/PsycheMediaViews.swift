@@ -706,7 +706,7 @@ private struct PsycheImageView: View {
                             if showFullscreen { showFullscreen = false }
                         })
                 case .failure:
-                    Label("Image failed to load", image: "psyche_file_photo")
+                    Label("Image failed to load", image: PsycheFileTypeIcon.photo.rawValue)
                         .foregroundColor(ChatColors.secondaryText)
                 default:
                     ProgressView()

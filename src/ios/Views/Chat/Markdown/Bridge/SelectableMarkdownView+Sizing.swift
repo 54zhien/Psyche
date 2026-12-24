@@ -61,13 +61,16 @@ extension SelectableMarkdownView {
         }
         #endif
         var width = proposal.width ?? UIScreen.main.bounds.width
-        if fitBubbleWidth, width.isFinite, width > 1, markdown.utf8.count < 4096 {
+        if fitBubbleWidth, width.isFinite, width > 1, markdown.utf8.count < BotBubbleMetrics.shortTextLimit {
             let text = cachedAttributedString ?? uiView.textStorage
             if text.length > 0, !text.string.contains("\u{fffc}"), !markdown.contains("```") {
                 let bounds = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                                options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-                // Keep the proposal as a limit, including for long links and code.
-                if bounds.width > 0 { width = min(width, ceil(bounds.width) + 1) }
+                // The hard height seed always uses the entire text column.
+                // Only short, unseeded content may take a narrower proposal.
+                if bounds.width > 0 {
+                    width = BotBubbleMetrics.fittedWidth(ceil(bounds.width) + 1, available: width)
+                }
             }
         }
         // [T-table-layout-true-width] With no proposed width this measures at the
@@ -104,8 +107,6 @@ extension SelectableMarkdownView {
         if bindingLen == coord.cachedSizeMarkdownCount,
            let cachedHeight = coord.cachedSizes[widthKey] {
             coord.sizeThatFitsCacheHitCount &+= 1
-            if callIdx % 50 == 0 {
-            }
             return CGSize(width: width, height: cachedHeight)
         }
 

@@ -42,7 +42,7 @@ struct BackupCategoryIcon: View {
     let category: BackupCategory
 
     var body: some View {
-        PsycheIconView(systemName: Self.symbol(for: category), size: 14, fallbackWeight: .semibold)
+        PsycheIconView(systemName: Self.symbol(for: category), size: 14)
             .foregroundStyle(.white)
             .frame(width: 28, height: 28)
             .background(Self.tint(for: category), in: Circle())

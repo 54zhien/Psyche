@@ -86,7 +86,7 @@ struct RoomMemberModelsSheet: View {
 
     private var readOnlyBadge: some View {
         HStack(spacing: PsycheSpacing.xs) {
-            PsycheIconView(systemName: "lock.fill", size: 10, fallbackWeight: .semibold)
+            PsycheIconView(systemName: "lock.fill", size: 10)
                 .foregroundStyle(PsycheColors.iconSecondary)
                 .accessibilityHidden(true)
             Text("Read-only")
@@ -164,57 +164,23 @@ struct RoomMemberModelsSheet: View {
     // MARK: - Resolution
 
     private func rowModel(for bot: BotProfile) -> MemberRowModel {
-        let raw = botStore.resolvedDefaultModelId(for: bot)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty, raw != "unknown" else {
-            return MemberRowModel(
-                id: bot.id,
-                bot: bot,
-                modelName: AppLocalized("No model selected"),
-                providerLabel: nil,
-                hasModel: false
-            )
-        }
-        if let entry = resolvedEntry(for: bot, modelId: raw) {
-            let provider = store.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider
+        switch store.chatModel(sessionId: nil, botModelId: bot.modelIdOverride) {
+        case .success(let entry):
             return MemberRowModel(
                 id: bot.id,
                 bot: bot,
                 modelName: entry.model.displayName,
-                providerLabel: provider,
+                providerLabel: store.instance(for: entry.providerInstanceId)?.label ?? entry.model.provider,
                 hasModel: true
             )
+        case .failure(let issue):
+            return MemberRowModel(
+                id: bot.id,
+                bot: bot,
+                modelName: issue.message,
+                providerLabel: nil,
+                hasModel: false
+            )
         }
-        return MemberRowModel(
-            id: bot.id,
-            bot: bot,
-            modelName: modelDisplayName(from: raw),
-            providerLabel: nil,
-            hasModel: true
-        )
-    }
-
-    private func resolvedEntry(for bot: BotProfile, modelId: String) -> ModelEntry? {
-        let override = bot.modelIdOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !override.isEmpty {
-            if let exact = store.entry(for: override) { return exact }
-            return bestEntry(matching: modelId, in: store.modelEntries)
-        }
-        if let entry = store.defaultPrimaryEntry, entry.model.id == modelId { return entry }
-        if let match = bestEntry(matching: modelId, in: store.modelEntries) { return match }
-        return store.entry(for: modelId)
-    }
-
-    private func bestEntry(matching modelId: String, in entries: [ModelEntry]) -> ModelEntry? {
-        let matches = entries.filter { $0.model.id == modelId || $0.baseModel.id == modelId }
-        guard !matches.isEmpty else { return nil }
-        if let usable = matches.first(where: { entry in
-            guard !entry.isHidden,
-                  let instance = store.instance(for: entry.providerInstanceId) else { return false }
-            return instance.isEnabled && instance.hasAnyCredential
-        }) {
-            return usable
-        }
-        return matches.first(where: { !$0.isHidden }) ?? matches.first
     }
 }

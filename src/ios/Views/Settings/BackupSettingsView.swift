@@ -225,22 +225,17 @@ struct BackupSettingsView: View {
                     PsycheSettingsNovaDivider()
                     // Ordered smallest to largest, with "no files at all" at
                     // the top as the extreme of the same axis.
-                    Menu {
-                        Picker("Max Per-File Size", selection: $maxFileSizeMB) {
-                            Text("Don't back up files").tag(BackupSettingsView.noFilesTag)
-                            Text("1 MB").tag(1)
-                            Text("2 MB").tag(2)
-                            Text("5 MB").tag(5)
-                            Text("10 MB").tag(10)
-                            Text("50 MB").tag(50)
-                            Text("100 MB").tag(100)
-                            Text("500 MB").tag(500)
-                            Text("Unlimited").tag(BackupSettingsView.unlimitedTag)
-                        }
-                    } label: {
-                        SettingsNovaPickerLabel(title: "Max Per-File Size", value: Text(fileSizeLabel))
+                    SettingsMenuPicker("Max Per-File Size", value: Text(fileSizeLabel), selection: $maxFileSizeMB) {
+                        Text("Don't back up files").tag(BackupSettingsView.noFilesTag)
+                        Text("1 MB").tag(1)
+                        Text("2 MB").tag(2)
+                        Text("5 MB").tag(5)
+                        Text("10 MB").tag(10)
+                        Text("50 MB").tag(50)
+                        Text("100 MB").tag(100)
+                        Text("500 MB").tag(500)
+                        Text("Unlimited").tag(BackupSettingsView.unlimitedTag)
                     }
-                    .buttonStyle(PsychePressableButtonStyle())
                 }
             }
             // The cap's consequence is stated, because §3.4's whole point is

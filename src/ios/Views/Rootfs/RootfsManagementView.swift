@@ -381,7 +381,8 @@ struct ContainerNetworkSection: View {
 
     var body: some View {
         Section {
-            Picker("DNS Mode", selection: Binding(get: { mode }, set: { setMode($0) })) {
+            SettingsMenuPicker("DNS Mode", value: mode == .auto ? Text("Auto") : Text("Custom"),
+                               selection: Binding(get: { mode }, set: { setMode($0) })) {
                 Text("Auto").tag(ContainerDnsSettings.Mode.auto)
                 Text("Custom").tag(ContainerDnsSettings.Mode.custom)
             }

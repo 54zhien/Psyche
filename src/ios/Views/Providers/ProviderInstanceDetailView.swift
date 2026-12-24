@@ -138,7 +138,7 @@ struct ProviderInstanceDetailView: View {
                             .textContentType(.oneTimeCode)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                     } footer: {
                         Text("Paste the bearer token. Whitespace and newlines will be stripped automatically.")
                     }
@@ -223,7 +223,7 @@ struct ProviderInstanceDetailView: View {
                     .onAppear { editingLabel = instance.label }
                     .onSubmit { saveLabel(instance) }
                     .onChange(of: editingLabel) { _ in saveLabel(instance) }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             } header: {
                 Text("Label")
                     .psycheSectionHeaderText()
@@ -232,7 +232,7 @@ struct ProviderInstanceDetailView: View {
             // MARK: Credential
             Section {
                 credentialSection(instance)
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
             } header: {
                 Text("Credential")
                     .psycheSectionHeaderText()
@@ -270,7 +270,8 @@ struct ProviderInstanceDetailView: View {
             if (instance.providerType == .openAI || instance.providerType == .openAIResponses)
                 && instance.credentialType == .apiKey {
                 Section {
-                    Picker("API Format", selection: Binding(
+                    SettingsMenuPicker("API Format", value: instance.providerType == .openAIResponses
+                                       ? Text("Responses API") : Text("Chat Completions"), selection: Binding(
                         get: { instance.providerType == .openAIResponses },
                         set: { useResponses in
                             // Swap between .openAI and .openAIResponses
@@ -298,7 +299,7 @@ struct ProviderInstanceDetailView: View {
                         Text("Chat Completions").tag(false)
                         Text("Responses API").tag(true)
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 } footer: {
                     Text(instance.providerType == .openAIResponses
                         ? "Uses /v1/responses endpoint format."
@@ -347,7 +348,7 @@ struct ProviderInstanceDetailView: View {
                         store.updateInstance(updated)
                     }
                 ))
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             } header: {
                 Text("Status")
                     .psycheSectionHeaderText()
@@ -450,7 +451,7 @@ struct ProviderInstanceDetailView: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textAccent)
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
 
             // MARK: Voice Service (shadow)
@@ -470,7 +471,7 @@ struct ProviderInstanceDetailView: View {
                             }
                         }
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 } footer: {
                     Text("Manage ASR/TTS models and Voice Services visibility.",
                          comment: "Voice service section footer")
@@ -483,7 +484,7 @@ struct ProviderInstanceDetailView: View {
                     showDeleteConfirm = true
                 }
                 .foregroundStyle(PsycheColors.statusErrorText)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
         }
         .psycheSettingsFlatListCanvas()
@@ -713,7 +714,7 @@ struct ProviderInstanceDetailView: View {
                 .onAppear { editingCustomBaseURL = instance.customBaseURL ?? "" }
                 .onSubmit { saveCustomBaseURL(instance) }
                 .onDisappear { saveCustomBaseURL(instance) }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
 
             // [T-mimo-shadow-voice] /v1 toggle always shown — instances are no
             // longer classified voice-only; this is a normal endpoint setting.
@@ -725,7 +726,7 @@ struct ProviderInstanceDetailView: View {
                     store.updateInstance(updated)
                 }
             ))
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         } header: {
             Text("Custom API Base")
                 .psycheSectionHeaderText()
@@ -753,7 +754,7 @@ struct ProviderInstanceDetailView: View {
                     store.updateInstance(updated)
                 }
             ))
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         } footer: {
             Text(AppLocalized("Use Azure OpenAI authentication (api-key header). Paste your full Azure endpoint into Custom API Base above, including the ?api-version=… query. Works with both API formats."))
         }
@@ -768,7 +769,7 @@ struct ProviderInstanceDetailView: View {
                 .onAppear { editingCustomUserAgent = instance.customUserAgent ?? "" }
                 .onSubmit { saveCustomUserAgent(instance) }
                 .onDisappear { saveCustomUserAgent(instance) }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
         } header: {
             Text(AppLocalized("Custom User-Agent"))
                 .psycheSectionHeaderText()
@@ -795,7 +796,8 @@ struct ProviderInstanceDetailView: View {
 
     private func responseIdleTimeoutSection(_ instance: ProviderInstance) -> some View {
         Section {
-            Picker(AppLocalized("Response idle timeout"), selection: Binding(
+            let timeout = responseIdleIsCustom ? Text(AppLocalized("Custom…")) : Text(Self.responseIdleLabel(responseIdleSeconds))
+            SettingsMenuPicker("Response idle timeout", value: timeout, selection: Binding(
                 get: { responseIdleIsCustom ? Self.responseIdleCustomTag : responseIdleSeconds },
                 set: { picked in
                     if picked == Self.responseIdleCustomTag {
@@ -812,7 +814,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 Text(AppLocalized("Custom…")).tag(Self.responseIdleCustomTag)
             }
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
             if responseIdleIsCustom {
                 HStack {
                     Text(AppLocalized("Seconds (30–3600)"))
@@ -826,7 +828,7 @@ struct ProviderInstanceDetailView: View {
                         .onDisappear { saveCustomResponseIdle(instance) }
                         .onChange(of: responseIdleCustomText) { _ in saveCustomResponseIdle(instance) }
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
         } header: {
             Text(AppLocalized("Response idle timeout"))
@@ -865,7 +867,7 @@ struct ProviderInstanceDetailView: View {
     @ViewBuilder
     private func imageEndpointSection(_ instance: ProviderInstance) -> some View {
         Section {
-            Picker(selection: Binding(
+            SettingsMenuPicker("Image Endpoint", value: imageEndpointName(instance.imageEndpointMode), selection: Binding(
                 get: { instance.imageEndpointMode },
                 set: { newMode in
                     var updated = instance
@@ -877,18 +879,24 @@ struct ProviderInstanceDetailView: View {
                     store.updateInstance(updated)
                 }
             )) {
-                Text("Auto").tag(ImageEndpointMode.auto)
-                Text("Images Generations").tag(ImageEndpointMode.imagesGenerations)
-                Text("Chat Completions").tag(ImageEndpointMode.chatCompletions)
-            } label: {
-                Text(AppLocalized("Image Endpoint"))
+                ForEach(ImageEndpointMode.allCases, id: \.self) { mode in
+                    imageEndpointName(mode).tag(mode)
+                }
             }
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         } header: {
             Text(AppLocalized("Image Generation"))
                 .psycheSectionHeaderText()
         } footer: {
             imageEndpointFooter(instance)
+        }
+    }
+
+    private func imageEndpointName(_ mode: ImageEndpointMode) -> Text {
+        switch mode {
+        case .auto: return Text("Auto")
+        case .imagesGenerations: return Text("Images Generations")
+        case .chatCompletions: return Text("Chat Completions")
         }
     }
 
@@ -931,7 +939,7 @@ struct ProviderInstanceDetailView: View {
                     Spacer()
                     PsycheStatusPill("Configured", tone: .success, dotColor: PsycheColors.connectionReady)
                 }
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
 
                 HStack(spacing: PsycheSpacing.md) {
                     Button("Change Token") {
@@ -950,7 +958,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             } else {
                 Button("Set Manual Bearer Token") {
                     manualTokenInputText = ""
@@ -958,7 +966,7 @@ struct ProviderInstanceDetailView: View {
                 }
                 .font(PsycheTypography.labelLarge)
                 .foregroundStyle(PsycheColors.textAccent)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
             }
         } header: {
             Text("Manual Token")
@@ -989,12 +997,12 @@ struct ProviderInstanceDetailView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, PsycheSpacing.sm)
-            .psycheSettingsFlatRow()
+            .settingsNovaListCardRow()
         }
 
         ForEach(entries) { entry in
             modelEntryRow(entry, isHidden: entry.isHidden)
-                .psycheSettingsFlatRow()
+                .settingsNovaListCardRow()
         }
     }
 

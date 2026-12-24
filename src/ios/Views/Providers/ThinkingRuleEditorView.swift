@@ -90,7 +90,7 @@ struct ThinkingRuleEditorView: View {
                 Section {
                     TextField("Rule name", text: $label)
                         .autocorrectionDisabled()
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Name")
                         .psycheSectionHeaderText()
@@ -98,13 +98,13 @@ struct ThinkingRuleEditorView: View {
 
                 Section {
                     Toggle("All models", isOn: $scopeIsAllModels)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     if !scopeIsAllModels {
                         TextField("Model pattern (e.g. deepseek-v4*)", text: $pattern)
                             .font(PsycheTypography.code)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                     }
                 } header: {
                     Text("Applies to")
@@ -119,18 +119,18 @@ struct ThinkingRuleEditorView: View {
                 }
 
                 Section {
-                    Picker("Format", selection: $choice) {
+                    SettingsMenuPicker("Format", value: Text(choice.title), selection: $choice) {
                         ForEach(FormatChoice.allCases) { c in
                             Text(c.title).tag(c)
                         }
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                     Text(choice.explanation)
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.textSecondary)
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     formatFields
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("What to send")
                         .psycheSectionHeaderText()
@@ -149,7 +149,7 @@ struct ThinkingRuleEditorView: View {
                             previewShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
                                 .allowsHitTesting(false)
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Request preview")
                         .psycheSectionHeaderText()

@@ -91,7 +91,7 @@ struct RetryLogSheet: View {
     private func row(_ e: RetryLogEvent) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                PsycheIconView(systemName: icon(e.kind), size: 12, fallbackWeight: .semibold)
+                PsycheIconView(systemName: icon(e.kind), size: 12)
                     .foregroundStyle(Color.orange)
                 Text(title(e.kind)).font(.subheadline.weight(.semibold))
                 Spacer()

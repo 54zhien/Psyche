@@ -60,6 +60,44 @@ extension CollectionViewMessageListV3.Coordinator {
             // [T-in-chat-search] Search results scroll this list.
             bindChatSearch(vm)
 
+            // A profile edit keeps the same message IDs. Refresh the visible
+            // portraits once, without making every cell observe all VM updates.
+            vm.$activeBotProfile
+                .removeDuplicates { before, after in
+                    before?.id == after?.id && before?.name == after?.name
+                        && before?.flatShape == after?.flatShape
+                        && before?.flatExpression == after?.flatExpression
+                        && before?.flatColor == after?.flatColor
+                }
+                .dropFirst()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self, let cv = self.viewController?.collectionView,
+                          let ds = self.dataSource, self.vm?.isLoadingSession == false else { return }
+                    let portraits = cv.indexPathsForVisibleItems.compactMap { path -> MessageListItem? in
+                        guard let item = ds.itemIdentifier(for: path),
+                              self.bubbleGroups[item]?.below != true else { return nil }
+                        switch item {
+                        case .assistantBlock(let messageID, let blockID):
+                            guard let index = self.messageIndex[messageID],
+                                  self.snapshotMessages.indices.contains(index),
+                                  self.snapshotMessages[index].blocks.contains(where: {
+                                      $0.id == blockID && $0.kind == .text
+                                  }) else { return nil }
+                            return item
+                        case .assistantFooter:
+                            return item
+                        default:
+                            return nil
+                        }
+                    }
+                    guard !portraits.isEmpty else { return }
+                    var snapshot = ds.snapshot()
+                    snapshot.reconfigureItems(portraits)
+                    ds.apply(snapshot, animatingDifferences: false)
+                }
+                .store(in: &subscriptions)
+
             // 1. Messages → snapshot
             //    Skip while isLoadingSession — binding 3 handles the post-load apply.
             //    This prevents a redundant apply when $messages and $isLoadingSession
@@ -533,8 +571,20 @@ extension CollectionViewMessageListV3.Coordinator {
                     // above it; the end of its request does (see 4d).
                     let item = MessageListItem.assistantBlock(messageId, blockId)
                     var snapshot = ds.snapshot()
-                    let items = snapshot.itemIdentifiers
-                    guard let idx = items.firstIndex(of: item) else { return }
+                    guard let idx = snapshot.indexOfItem(item) else {
+                        // Snapshot construction skips empty text blocks. Insert one
+                        // on its first token, updating the previous tail in place.
+                        guard let vm = self.vm,
+                              let message = vm.messages.last(where: { $0.id == messageId }),
+                              message.blocks.contains(where: { $0.id == blockId && !$0.content.isEmpty })
+                        else { return }
+                        if vm.streamingUIUpdatesSuspended {
+                            self.hasPendingSnapshot = true
+                        } else {
+                            self.applySnapshot(messages: vm.messages, caller: "firstVisibleToken")
+                        }
+                        return
+                    }
 
                     // Invalidate the height cache BEFORE reconfiguring so the
                     // layout doesn't reuse the stale empty-content height.
@@ -569,7 +619,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         } else if let vm = self.vm {
                             let width = self.viewController?.collectionView.bounds.width ?? 390
                             layout.setEstimatedHeight(
-                                Self.estimateItemHeight(item, messages: vm.messages, width: width), at: idx)
+                                Self.estimateItemHeight(item, messages: vm.messages, width: self.effectiveRowWidth(width)), at: idx)
                         }
                     }
 

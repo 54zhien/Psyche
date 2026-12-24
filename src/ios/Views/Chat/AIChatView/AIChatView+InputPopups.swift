@@ -301,7 +301,7 @@ extension AIChatView {
 
         var body: some View {
             HStack(spacing: 10) {
-                PsycheIconView(systemName: iconName, size: 15, fallbackWeight: .medium)
+                PsycheIconView(systemName: iconName, size: 15)
                     .foregroundStyle(PsycheColors.iconSecondary)
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
@@ -419,7 +419,7 @@ extension AIChatView {
                         if cmd.id == "thinking" {
                             PsycheIconView(.thinking, size: 16)
                         } else {
-                            PsycheIconView(systemName: cmd.icon, size: 16, fallbackWeight: .medium)
+                            PsycheIconView(systemName: cmd.icon, size: 16)
                         }
                     }
                     .foregroundStyle(thinkingIconColor)

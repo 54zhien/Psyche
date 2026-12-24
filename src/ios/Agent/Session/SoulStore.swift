@@ -1,10 +1,9 @@
 import Foundation
-import SwiftUI
 
 /// Persistent personality/identity file living alongside GLOBAL.md and the
 /// daily memory logs. Two-part format: YAML frontmatter (delimited by `---`)
 /// followed by a Markdown body. The body is injected as Layer 1 of the
-/// system prompt; the `name` field drives the chat bubble header.
+/// system prompt; the `name` field supplies a default assistant identity.
 struct SoulMetadata: Equatable {
     var name: String
     var style: String
@@ -297,7 +296,7 @@ enum SoulStore {
     static var cachedMetadata: SoulMetadata = .default
 
     /// Re-read SOUL.md into `cachedMetadata` and post a notification so
-    /// observers (chat bubble header, prompt builder, etc.) can refresh.
+    /// observers (prompt builder, settings, etc.) can refresh.
     @MainActor
     static func refreshCache() {
         if let file = load() {
@@ -592,23 +591,5 @@ enum SystemPromptBuilder {
             return true
         }
         return lines.joined(separator: "\n")
-    }
-}
-
-// MARK: - Reusable SwiftUI text view
-
-/// Renders the current SOUL.md `name` (falling back to "Psyche") and
-/// auto-refreshes whenever SoulStore posts `.soulMdChanged`. Use this in
-/// any place that previously hard-coded "Psyche" as a label.
-@MainActor
-struct AssistantSoulName: View {
-    @State private var name: String = SoulStore.cachedMetadata.name.isEmpty
-        ? "Psyche" : SoulStore.cachedMetadata.name
-    var body: some View {
-        Text(name)
-            .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
-                let n = SoulStore.cachedMetadata.name
-                name = n.isEmpty ? "Psyche" : n
-            }
     }
 }

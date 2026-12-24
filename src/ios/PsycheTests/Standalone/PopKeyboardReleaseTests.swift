@@ -66,8 +66,11 @@ guard let hook = chat.range(of: ".background(ViewWillDisappearHook(action: {"),
       let disappear = chat.range(of: ".onDisappear {\n            composerAttachmentPanel.cancel()\n            isChatViewVisible = false") else {
     check("hook and onDisappear located", false); exit(1)
 }
-check("hook sits on the same chain, just before onDisappear", hook.lowerBound < disappear.lowerBound
-      && chat.distance(from: hook.upperBound, to: disappear.lowerBound) < 800)
+let between = chat[hook.upperBound..<disappear.lowerBound]
+check("hook and disappearance backstop are chained across the body chunks",
+      between.contains("pageLeaveLatch.markAppeared()")
+      && between.contains("bodyChunkC")
+      && !between.contains(".onDisappear {"))
 check("onDisappear keeps its own release as the backstop",
       chat.contains("chat onDisappear — released a lingering first responder"))
 

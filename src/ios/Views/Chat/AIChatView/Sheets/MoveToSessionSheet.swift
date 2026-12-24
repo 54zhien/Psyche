@@ -210,7 +210,7 @@ struct MoveToSessionSheet: View {
 
     private func categoryBadge(systemName: String, color: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-        return PsycheIconView(systemName: systemName, size: 14, fallbackWeight: .semibold)
+        return PsycheIconView(systemName: systemName, size: 14)
             .foregroundStyle(color)
             .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
             .background(shape.fill(PsycheColors.bgListIcon))

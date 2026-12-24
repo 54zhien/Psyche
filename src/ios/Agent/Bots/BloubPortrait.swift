@@ -12,15 +12,53 @@ final class BloubEngine: @unchecked Sendable {
     }()
     private var sample: JSValue?
     private let decoder = JSONDecoder()
-    private static let cache = NSCache<NSString, UIImage>()
-
-    static func still(_ style: BloubStyle, _ face: BloubActivity) -> UIImage {
-        let key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width)" as NSString
-        if let hit = cache.object(forKey: key) { return hit }
-        let image = queue.sync { BloubEngine().render(style, face, time: -1) }
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 128
-        cache.setObject(image, forKey: key)
-        return image
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+    private var renderer: UIGraphicsImageRenderer?
+    private var rendererScale: CGFloat = 0
+    private var rendererSize: CGFloat = 0
+
+    struct Still: Equatable {
+        let style: BloubStyle
+        let face: BloubActivity
+        private let key: String
+
+        init(_ style: BloubStyle, _ face: BloubActivity) {
+            self.style = style
+            self.face = face
+            key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width)"
+        }
+
+        var cached: UIImage? { BloubEngine.cache.object(forKey: key as NSString) }
+
+        /// Export must draw a complete frame immediately. Normal scrolling
+        /// always uses load() so JS and rasterization stay off the main thread.
+        func snapshot() -> UIImage {
+            cached ?? BloubEngine.queue.sync { renderIfNeeded() }
+        }
+
+        func load() async -> UIImage {
+            if let cached { return cached }
+            return await withCheckedContinuation { continuation in
+                BloubEngine.queue.async {
+                    continuation.resume(returning: self.renderIfNeeded())
+                }
+            }
+        }
+
+        private func renderIfNeeded() -> UIImage {
+            // A second cell may already have requested the same face.
+            if let cached { return cached }
+            let image = BloubEngine().render(style, face, time: -1)
+            if let cg = image.cgImage {
+                BloubEngine.cache.setObject(image, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
+            }
+            return image
+        }
     }
 
     func render(_ style: BloubStyle, _ face: BloubActivity, time: Double) -> UIImage {
@@ -31,10 +69,14 @@ final class BloubEngine: @unchecked Sendable {
             assertionFailure("Invalid Bloub Flat frame")
             return UIImage()
         }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = style.scale
-        return UIGraphicsImageRenderer(size: CGSize(width: style.size, height: style.size), format: format)
-            .image { frame.draw(in: $0.cgContext, style: style) }
+        if renderer == nil || rendererSize != style.size || rendererScale != style.scale {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = style.scale
+            renderer = UIGraphicsImageRenderer(size: CGSize(width: style.size, height: style.size), format: format)
+            rendererScale = style.scale
+            rendererSize = style.size
+        }
+        return renderer?.image { frame.draw(in: $0.cgContext, style: style) } ?? UIImage()
     }
 }
 

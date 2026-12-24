@@ -95,7 +95,8 @@ enum PureBotModeChecks {
                edgeFade.contains(".scrollEdgeEffectStyle(.soft, for: .bottom)"),
                "Shared bottom host uses the native soft edge")
 
-        expect(psycheIcons.contains("PsycheKeylineIcons.assetName") && psycheIcons.contains("Image(systemName:"), "Keyline glyphs have a system fallback")
+        expect(psycheIcons.contains("PsycheKeylineIcons.assetName") && !psycheIcons.contains("Image(systemName:"),
+               "App icons and labels stay in the Keyline catalog")
         expect(psycheIcons.contains("struct PsycheFileTypeIconView"), "PsycheIcons keeps PsycheFileTypeIconView")
 
         expect(!settingsSheet.contains("Customize Psyche"), "SettingsSheet has no Customize Psyche section")

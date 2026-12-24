@@ -28,9 +28,9 @@ struct ProviderInstancesView: View {
             // shows its text models here AND a shadow voice row below ("dual
             // visibility"). Pure-voice vendors (ElevenLabs etc.) still appear here
             // too; they just have no usable text models, which is expected.
+            let byType = Dictionary(grouping: store.instances, by: \.providerType)
             ForEach(ProviderType.allCases, id: \.self) { type in
-                let instancesOfType = store.instances.filter { $0.providerType == type }
-                if !instancesOfType.isEmpty {
+                if let instancesOfType = byType[type] {
                     Section {
                         ForEach(instancesOfType) { instance in
                             NavigationLink {
@@ -38,7 +38,7 @@ struct ProviderInstancesView: View {
                             } label: {
                                 InstanceRow(instance: instance)
                             }
-                            .psycheSettingsFlatRow()
+                            .settingsNovaListCardRow()
                             // [T-provider-group-swipe-actions] Swipe actions and
                             // `.onMove` coexist without extra work: UIKit routes a
                             // horizontal drag to the row's swipe actions and a
@@ -92,7 +92,7 @@ struct ProviderInstancesView: View {
                                 .font(PsycheTypography.bodySmall)
                                 .foregroundStyle(PsycheColors.textSecondary)
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     }
                     ForEach(shadows) { shadow in
                         NavigationLink {
@@ -100,7 +100,7 @@ struct ProviderInstancesView: View {
                         } label: {
                             ShadowVoiceRow(shadow: shadow)
                         }
-                        .psycheSettingsFlatRow()
+                        .settingsNovaListCardRow()
                     }
                 } header: {
                     Text("Voice Services")
@@ -123,7 +123,7 @@ struct ProviderInstancesView: View {
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                     }
-                    .psycheSettingsFlatRow()
+                    .settingsNovaListCardRow()
                 }
             }
         }
@@ -157,7 +157,7 @@ struct ProviderInstancesView: View {
                         }
                     }
                 } label: {
-                    PsycheIconView(.plus, size: 17)
+                    PsycheIconView(.plus, size: PsycheIconMetrics.action)
                 }
                 .accessibilityLabel(AppLocalized("Add Provider"))
             }
@@ -726,7 +726,7 @@ struct PsycheEmptyStateCard<Action: View>: View {
 
     var body: some View {
         VStack(spacing: PsycheSpacing.md) {
-            PsycheIconView(systemName: systemImage, size: 30, fallbackWeight: .medium)
+            PsycheIconView(systemName: systemImage, size: 30)
                 .foregroundStyle(PsycheColors.iconTertiary)
                 .frame(width: PsycheSpacing.s56, height: PsycheSpacing.s56)
                 .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous))

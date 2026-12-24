@@ -109,7 +109,7 @@ struct WebLoadErrorOverlay: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            PsycheIconView(systemName: error.systemImage, size: 44, fallbackWeight: .regular)
+            PsycheIconView(systemName: error.systemImage, size: 44)
                 .foregroundStyle(.secondary)
             Text(error.title)
                 .font(.headline)

@@ -136,21 +136,16 @@ struct CloudSyncSettingsV2View: View {
             }
             if categoriesEnabled[.sessionFiles] ?? true {
                 PsycheSettingsNovaDivider()
-                Menu {
-                    Picker("Max Per-File Size", selection: $maxFileSizeMB) {
-                        Text("256 KB").tag(0)
-                        Text("1 MB").tag(1)
-                        Text("4 MB").tag(4)
-                        Text("16 MB").tag(16)
-                        Text("64 MB").tag(64)
-                    }
-                } label: {
-                    SettingsNovaPickerLabel(
-                        title: "Max Per-File Size",
-                        value: maxFileSizeMB == 0 ? Text("256 KB") : Text("\(maxFileSizeMB) MB")
-                    )
+                SettingsMenuPicker(
+                    "Max Per-File Size", value: maxFileSizeMB == 0 ? Text("256 KB") : Text("\(maxFileSizeMB) MB"),
+                    selection: $maxFileSizeMB
+                ) {
+                    Text("256 KB").tag(0)
+                    Text("1 MB").tag(1)
+                    Text("4 MB").tag(4)
+                    Text("16 MB").tag(16)
+                    Text("64 MB").tag(64)
                 }
-                .buttonStyle(PsychePressableButtonStyle())
                 .onChange(of: maxFileSizeMB) { newValue in
                     UploadPolicy.maxFileSizeBytes = newValue == 0 ? 256 * 1024 : newValue * 1024 * 1024
                 }

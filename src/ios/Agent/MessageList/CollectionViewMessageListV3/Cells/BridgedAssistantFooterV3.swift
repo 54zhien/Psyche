@@ -208,7 +208,7 @@ struct BridgedAssistantFooterV3: View {
 
     private func replyAction(_ title: LocalizedStringKey, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            PsycheIconView(systemName: icon, size: 21, fallbackWeight: .medium)
+            PsycheIconView(systemName: icon, size: 21)
                 .foregroundStyle(PsycheColors.iconSecondary)
                 .frame(width: PsycheControlHeight.standard, height: PsycheControlHeight.standard)
                 .contentShape(Rectangle())
@@ -226,7 +226,9 @@ struct BridgedAssistantFooterV3: View {
                 PsycheIconView(systemName: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.red)
                 SearchHighlightText(error, key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
-                    .font(.caption).foregroundStyle(.red).lineLimit(2)
+                    .font(.caption).foregroundStyle(.red).lineLimit(8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             .contentShape(Rectangle())
             .contextMenu {

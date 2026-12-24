@@ -69,7 +69,7 @@ struct BotApprovalInboxView: View {
     private func requestRow(_ request: BotApprovalRequest) -> some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
             HStack(alignment: .firstTextBaseline, spacing: PsycheSpacing.xs) {
-                PsycheIconView(systemName: "hand.raised.fill", size: 12, fallbackWeight: .semibold)
+                PsycheIconView(systemName: "hand.raised.fill", size: 12)
                     .foregroundStyle(PsycheColors.statusWarningText)
                 Text(verbatim: request.toolName)
                     .font(PsycheTypography.code)

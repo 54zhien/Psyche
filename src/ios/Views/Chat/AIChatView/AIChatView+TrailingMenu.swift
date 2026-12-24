@@ -15,7 +15,6 @@ import Combine
 import GameController
 import PhotosUI
 import QuickLook
-import QuickLook
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -24,44 +23,8 @@ import WebKit
 extension AIChatView {
     // MARK: - Toolbar Trailing Menu
 
-    @ViewBuilder
-    var trailingMenu: some View {
-        trailingMenuButton
-    }
-
-    /// [T-ios-navbar-inline-toolbar] Toolbar content for the chat page. Kept
-    /// in its own `@ToolbarContentBuilder` property so the huge `body` chain
-    /// stays inside the type checker's budget (inline `.toolbar { ... }` in
-    /// `body` pushed it past the timeout).
-    @ToolbarContentBuilder
-    var chatInlineToolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            EquatableByValue(key: navTitleKey) {
-                chatNavPrincipalContent
-            }
-            .equatable()
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            trailingMenu
-        }
-    }
-
-    /// [T-ios-navbar-inline-toolbar] The menu with this page's actions, shown
-    /// inside this page's inline `.toolbar` (`trailingMenu`) as the UIKit
-    /// button+menu ChatTrailingMenuButton.
-    var trailingMenuButton: ChatTrailingMenuButton {
-        // [T-ios-navbar-uikit-menu] FINAL: UIKit-owned button+menu. The
-        // SwiftUI route is exhausted — with .equatable() the toolbar host
-        // provably stopped ALL ToolbarContent rebuilds (device log
-        // 2026-07-18 01:33: toolbarHostEval=1 across an entire session)
-        // and the open menu STILL refreshed on tool-render/streaming
-        // passes: SwiftUI's toolbar bridge re-pushes bar items on host
-        // updates unconditionally, independent of content diffing. Only a
-        // persistent UIKit anchor (the UIButton instance survives SwiftUI
-        // updates; the presented UIMenu hangs off it) is immune — user-
-        // verified to stop the refresh on 2026-07-17. sizeThatFits reports
-        // the intrinsic icon size so the system wraps it in the same round
-        // glass as a plain toolbar icon (fixes the earlier capsule).
+    /// Keep the UIKit menu open and its actions stable while the VM streams.
+    func trailingMenuButton(speed: SpeedControl) -> ChatTrailingMenuButton {
         return ChatTrailingMenuButton(
             messagesEmpty: vm.messages.isEmpty,
             hasSession: vm.sessionId != nil,
@@ -71,9 +34,9 @@ extension AIChatView {
             speakEnabled: cached.vm.speakEnabled,
             showEnhancedCacheToggle: cached.vm.showEnhancedCacheToggle,
             enhancedCacheEnabled: cached.vm.enhancedCacheEnabled,
-            showFastModeToggle: activeModelSupportsFastMode,
-            speedTier: displayedSpeedTier,
-            showUltrafast: activeModelSupportsUltrafast,
+            showFastModeToggle: speed.offered,
+            speedTier: speed.tier,
+            showUltrafast: speed.ultra,
             keepAwakeEnabled: keepAwakeThisChat,
             screenSaverNowEnabled: screenSaverNowThisChat,
             // [T-chat-menu-compact-entry] Same effect as the /compact slash

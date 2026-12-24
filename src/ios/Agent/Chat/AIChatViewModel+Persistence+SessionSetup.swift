@@ -79,7 +79,7 @@ extension AIChatViewModel {
                 SessionActivityTracker.shared.setInactive(did, source: src + " (migrate off draftId)")
             }
         }
-        let userSetThinkingLevel = flushPendingThinkingLevel()
+        flushPendingThinkingLevel()
         // Cache this draft VM now that it has a session ID
         ViewModelCache.shared.cacheDraft(self, sessionId: session.id)
         logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] ensureSession CREATED sessionId=\(session.id) draftId=\(self.draftId ?? "nil")")
@@ -90,7 +90,7 @@ extension AIChatViewModel {
         )
         mountPsyche(for: session.id)
 
-        await createInitialBinding(for: session.id, preserveThinkingLevel: userSetThinkingLevel)
+        await applySessionDefaults(for: session.id, savedModelId: session.modelId)
 
         // Notify sidebar to replace placeholder with the real session.
         // Include draftId so the receiver can verify this came from the active draft.
@@ -104,11 +104,11 @@ extension AIChatViewModel {
     /// [WP-4] Bind this view model to the Bot that owns `sessionId`.
     ///
     /// Runs from `loadSession` before the empty-session early return, so a
-    /// fresh segment is fully configured before its first turn. Seeds only
-    /// values the user has not set explicitly: an existing SessionModelBinding
-    /// or SessionInferenceConfig always wins over the Bot's defaults.
+    /// fresh segment and a restored conversation use the same defaults.
     func hydrateBotContext(for sessionId: String) async {
         let session = await ChatStore.shared.getSession(sessionId)
+        cachedSessionModelId = session?.modelId ?? ""
+        if session?.title != nil { titleGenAttempts = 3 }
         if let source = session?.source {
             sessionSource = source
         }
@@ -122,6 +122,7 @@ extension AIChatViewModel {
             activeBotSegmentIndex = nil
             if helperConfig == nil {
                 PsycheFsRouter.shared.registerBotBinding(sessionId: sessionId, botId: nil, isPrivate: false)
+                await applySessionDefaults(for: sessionId, savedModelId: session?.modelId)
             }
             return
         }
@@ -144,54 +145,41 @@ extension AIChatViewModel {
             memoryEnabled = false
         }
 
-        let store = ProviderConfigStore.shared
-        // Explicit user/model binding wins; seed only when none exists.
-        if store.binding(for: sessionId) == nil, let id = bot.modelIdOverride,
-           let entry = store.availableEntry(id) ?? store.chatEntries.first(where: { $0.model.id == id }) {
-            bind(entry, to: sessionId)
-        }
-        // Seed the Bot's thinking level only when this session has no explicit
-        // config yet. SessionInferenceConfig has no memberwise init, so build
-        // the default and set the level.
-        if store.inferenceConfig(for: sessionId) == nil, let level = bot.thinkingLevelOverride {
-            var config = SessionInferenceConfig()
-            config.thinkingLevel = level
-            store.setInferenceConfig(config, for: sessionId)
-        }
+        await applySessionDefaults(for: sessionId, savedModelId: session?.modelId)
     }
 
-    private func bind(_ entry: ModelEntry, to sessionId: String) {
+    /// Keep the per-device snapshot useful for helpers and shortcuts. Sending
+    /// still resolves inherited selections against the live Bot and app defaults.
+    func applySessionDefaults(for sessionId: String, savedModelId: String?) async {
         let store = ProviderConfigStore.shared
-        cachedSessionModelId = entry.model.id
+        let bot = activeBotProfile
+        let settings = store.inferenceConfig(for: sessionId)
+        if settings == nil || settings?.inheritsThinkingLevel == true {
+            let level = bot?.thinkingLevelOverride ?? .off
+            if settings?.thinkingLevel != level, settings != nil || bot?.thinkingLevelOverride != nil {
+                store.setInferenceConfig(SessionInferenceConfig(inheriting: level), for: sessionId)
+            }
+        }
+
+        let existing = store.binding(for: sessionId)
+        guard existing?.inheritsPrimary != false,
+              let entry = try? store.chatModel(sessionId: sessionId, botModelId: bot?.modelIdOverride).get()
+        else { return }
+        if let existing, existing.inheritsPrimary == nil,
+           store.entry(for: existing.primarySource.preferredReference)?.id == entry.id {
+            // Valid legacy selection. Its origin is unknown until a Bot edit.
+            return
+        }
         let binding = SessionModelBinding(
             sessionId: sessionId,
             primarySource: entry.sessionSource,
-            subModelSource: nil
+            subModelSource: existing?.subModelSource,
+            inheritsPrimary: true
         )
-        store.setBinding(binding, for: sessionId)
-    }
-
-    func ensureSessionBindingFromDefaults(sessionId: String) {
-        let store = ProviderConfigStore.shared
-        guard store.binding(for: sessionId) == nil else { return }
-        if let entry = store.defaultPrimaryEntry {
-            bind(entry, to: sessionId)
-        }
-    }
-
-    func createInitialBinding(for sessionId: String, preserveThinkingLevel: Bool = false) async {
-        let store = ProviderConfigStore.shared
-        guard store.binding(for: sessionId) == nil else { return }
-        let bot = activeBotProfile
-        if !preserveThinkingLevel, let level = bot?.thinkingLevelOverride {
-            var settings = SessionInferenceConfig()
-            settings.thinkingLevel = level
-            store.setInferenceConfig(settings, for: sessionId)
-        }
-        if let entry = store.availableEntry(bot?.modelIdOverride) ?? store.defaultPrimaryEntry {
-            bind(entry, to: sessionId)
+        if existing != binding { store.setBinding(binding, for: sessionId) }
+        cachedSessionModelId = entry.model.id
+        if savedModelId != entry.model.id {
             await ChatStore.shared.updateSessionModelId(sessionId, modelId: entry.model.id)
-            return
         }
     }
 }

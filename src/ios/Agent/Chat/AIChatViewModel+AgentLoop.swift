@@ -160,11 +160,23 @@ extension AIChatViewModel {
         // model.
         pendingModelSwitch = false
 
-        // Resolve provider from ProviderConfigStore
-        guard let entry = resolveCurrentEntry() else {
-            let errMsg = ChatMessage(role: .assistant, content: "", blocks: [])
-            errMsg.error = AppLocalized("No model configured. Add a provider in Settings.")
-            messages.append(errMsg)
+        // A configuration error precedes any request. Keep this turn intact
+        // so Retry can answer it without appending a second copy of the user.
+        let entry: ModelEntry
+        switch resolveChatModel() {
+        case .success(let resolved):
+            entry = resolved
+        case .failure(let issue):
+            // Rerunning a user turn can reserve a typing row before this
+            // check. Retire only that empty row, never partial assistant work.
+            if let index = existingMsgIdx, messages.indices.last == index,
+               let tail = messages.last, tail.role == .assistant,
+               tail.blocks.isEmpty, tail.content.isEmpty, tail.usage == nil,
+               messages.dropLast().last?.role == .user {
+                messages.removeLast()
+            }
+            errorMessage = issue.message
+            modelRetryMessageID = messages.last?.id
             return
         }
         var provider = await makeAgentProvider(for: entry)

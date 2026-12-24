@@ -914,7 +914,7 @@ struct CameraFloatingSheet: View {
 
     private func flashGlyph(for mode: CameraFlashMode) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            PsycheIconView(systemName: mode.symbolName, size: 20, fallbackWeight: .semibold)
+            PsycheIconView(systemName: mode.symbolName, size: 20)
             if mode == .auto {
                 Text(verbatim: "A")
                     .font(.system(size: 8, weight: .heavy, design: .rounded))
@@ -934,7 +934,7 @@ struct CameraFloatingSheet: View {
             controller.switchCamera()
         } label: {
             glassCircleGlyph(
-                PsycheIconView(systemName: "arrow.triangle.2.circlepath.camera", size: 20, fallbackWeight: .semibold),
+                PsycheIconView(systemName: "arrow.triangle.2.circlepath.camera", size: 20),
                 style: .onMedia,
                 disabled: isDisabled
             )

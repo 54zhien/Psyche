@@ -216,6 +216,9 @@ extension AIChatView {
             .padding(.top, PsycheSpacing.xs + ComposerPullUpSheetMetrics.reservedTopHeight)
             .padding(.bottom, insets.bottom)
             .animation(reduceMotion ? nil : composerAttachmentPanel.raisedAnimation, value: raised)
+            // Include the floating notice in the existing composer measurement.
+            // Keyboard and attachment changes then keep the last bubble visible.
+            .modifier(ComposerModelNotice(vm: vm, maxWidth: maxContentWidth))
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
             // GeometryReader scaffold (async-renderer SIGTRAP — see the
             // floating-bar site). Fires with the initial value too, so the
@@ -508,5 +511,108 @@ extension AIChatView {
                     }
             )
         }
+    }
+}
+
+/// Configuration errors precede a reply, so they follow the composer and
+/// resolve against the current selection even after a trip to Settings.
+@MainActor
+private struct ComposerModelNotice: ViewModifier {
+    let vm: AIChatViewModel
+    let maxWidth: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openComposerModels) private var openModels
+
+    private let visible: Bool
+    private let issue: ChatModelIssue?
+    private let isProcessing: Bool
+
+    init(vm: AIChatViewModel, maxWidth: CGFloat?) {
+        self.vm = vm
+        self.maxWidth = maxWidth
+        visible = vm.modelRetryMessageID != nil && vm.modelRetryMessageID == vm.messages.last?.id
+        isProcessing = visible && vm.isProcessing
+        if visible, case .failure(let issue) = vm.resolveChatModel() {
+            self.issue = issue
+        } else {
+            self.issue = nil
+        }
+    }
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            if visible {
+                notice
+                    .frame(maxWidth: maxWidth)
+                    .padding(.horizontal, PsycheMetrics.Composer.outerMarginH)
+                    .padding(.bottom, PsycheSpacing.xs)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            }
+            content
+        }
+        .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: visible)
+    }
+
+    private var notice: some View {
+        HStack(spacing: PsycheSpacing.sm) {
+            switch issue {
+            case nil:
+                PsycheIconView(.checkCircle, size: 20)
+                    .foregroundStyle(PsycheColors.statusSuccessText)
+                    .accessibilityHidden(true)
+                Text("Model ready. Retry your message.")
+                    .fixedSize(horizontal: false, vertical: true)
+            case .some(let issue):
+                let needsProvider = issue == .noProvider || issue == .disabled || issue == .missingCredential
+                Button {
+                    if needsProvider {
+                        DeepLinkCoordinator.shared.pendingSettingsTarget = .providers
+                    } else {
+                        openModels()
+                    }
+                } label: {
+                    HStack(spacing: PsycheSpacing.sm) {
+                        PsycheIconView(.warning, size: 20)
+                            .foregroundStyle(PsycheColors.statusErrorText)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: issue.message)
+                            Text(needsProvider ? AppLocalized("Settings") : AppLocalized("Select Model"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PsycheColors.textSecondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+            }
+            Spacer(minLength: 0)
+            Button { vm.retry() } label: {
+                PsycheLabel("Retry", icon: .restore, iconSize: 17)
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, PsycheSpacing.md)
+                    .frame(minHeight: 34)
+                    .background(PsycheColors.bgUserBubble, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(isProcessing)
+            Button { vm.errorMessage = nil } label: {
+                PsycheIconView(.close, size: 17)
+                    .foregroundStyle(PsycheColors.iconSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Dismiss error"))
+        }
+        .font(.footnote)
+        .foregroundStyle(PsycheColors.textPrimary)
+        .buttonStyle(.plain)
+        .padding(.vertical, PsycheSpacing.xs)
+        .padding(.leading, PsycheSpacing.lg)
+        .padding(.trailing, PsycheSpacing.xs)
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
     }
 }

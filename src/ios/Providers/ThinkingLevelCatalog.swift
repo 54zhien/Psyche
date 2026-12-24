@@ -2,20 +2,9 @@ import Foundation
 
 enum ThinkingLevelCatalog {
     private static let rules: [(match: (String) -> Bool, max: ThinkingLevel)] = [
-        // GPT-5.6 sol/terra/luna all reach .max. (.ultra is a client-side
-        // "Max + orchestration" concept — the wire effort tops out at "max",
-        // reasoningEffort(for:level:) maps both .max and .ultra to "max".)
-        // gpt-6-astra advertises an "ultra" wire level too; deliberately NOT
-        // special-cased — same .max ceiling as gpt-5.6-sol/terra, the wire
-        // mapping (.max/.ultra → "max") is shared and unchanged.
+        // Family rules supply fallback ceilings. Show Ultra only if the
+        // selected endpoint declares that distinct wire value.
         ({ $0.hasPrefix("gpt-6-astra") }, .max),
-        // [T-gpt6-sol-luna] gpt-6-sol / gpt-6-luna: same .max ceiling, same
-        // reasoning as astra above. Sol's registry entry drops "ultra" from its
-        // declared levels (the backend rejects that tier, exactly as for
-        // gpt-5.6-sol) — and a `.max` ceiling is precisely how that is
-        // expressed here: `selectableThinkingLevels` stops at .max, so .ultra is
-        // never offered, and the wire mapping folds .max/.ultra to "max" anyway.
-        // No separate ultra-exclusion is needed or wanted.
         ({ $0.hasPrefix("gpt-6-sol") || $0.hasPrefix("gpt-6-luna") }, .max),
         // [T-gpt61-sol] gpt-6.1-sol: its own rule because "gpt-6-sol" is not a
         // prefix of "gpt-6.1-sol" (the rule above never matched it, leaving the

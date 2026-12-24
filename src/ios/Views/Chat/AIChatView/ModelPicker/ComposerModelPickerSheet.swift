@@ -45,16 +45,18 @@ struct ComposerModelPickerSheet: View {
     @MainActor
     private enum BaseSnapshotCache {
         private(set) static var revision: UInt?
+        private static var providerIDs = Set<String>()
         private(set) static var snapshot: BaseSnapshot?
 
-        static func read(revision current: UInt) -> BaseSnapshot? {
-            guard revision == current else { return nil }
+        static func read(revision current: UInt, available: Set<String>) -> BaseSnapshot? {
+            guard revision == current, providerIDs == available else { return nil }
             return snapshot
         }
 
-        static func write(_ value: BaseSnapshot, revision current: UInt) {
+        static func write(_ value: BaseSnapshot, revision current: UInt, available: Set<String>) {
             snapshot = value
             revision = current
+            providerIDs = available
         }
     }
 
@@ -74,18 +76,14 @@ struct ComposerModelPickerSheet: View {
     private static let searchDebounce: Duration = .milliseconds(120)
     private static let maxSearchResults = 150
 
-    // MARK: - Current selection (mirrors SessionModelPicker)
+    // MARK: - Current selection
 
     private var currentEntryId: String? {
-        if let sid = sessionId, let binding = store.binding(for: sid) {
-            return store.entry(for: binding.primarySource.preferredReference)?.id
-        }
-        return store.defaultPrimaryEntry?.id
+        vm.resolveCurrentEntry()?.id
     }
 
     private var currentSelectionSummary: String? {
-        guard let currentEntryId, let entry = store.entry(for: currentEntryId) else { return nil }
-        return entry.model.displayName
+        vm.resolveCurrentEntry()?.model.displayName
     }
 
     private var trimmedQuery: String {
@@ -137,6 +135,9 @@ struct ComposerModelPickerSheet: View {
             scheduleSearch(newValue)
         }
         .onChange(of: store.configRevision) { _ in
+            refreshBase()
+        }
+        .onChange(of: store.authRevision) { _ in
             refreshBase()
         }
         .onDisappear {
@@ -295,11 +296,18 @@ struct ComposerModelPickerSheet: View {
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.textSecondary)
                 .multilineTextAlignment(.center)
+            if !isSearching {
+                Button("Settings") {
+                    onDismiss()
+                    DeepLinkCoordinator.shared.pendingSettingsTarget = .providers
+                }
+                .buttonStyle(.bordered)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, PsycheSpacing.xl)
         .padding(.vertical, PsycheSpacing.xl)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: - Providers
@@ -346,7 +354,7 @@ struct ComposerModelPickerSheet: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(PsycheColors.bgUserBubble)
-                    PsycheIconView(systemName: symbol, size: 14, fallbackWeight: .medium)
+                    PsycheIconView(systemName: symbol, size: 14)
                         .foregroundStyle(supportsReasoning ? PsycheColors.iconPrimary : PsycheColors.iconSecondary)
                 }
                 .frame(width: 30, height: 30)
@@ -443,13 +451,15 @@ struct ComposerModelPickerSheet: View {
 
     private func refreshBase() {
         let revision = store.configRevision
-        if let cached = BaseSnapshotCache.read(revision: revision) {
+        // Keychain synchronization can unlock a provider without a config write.
+        let available = Set(store.instances.lazy.filter { $0.isEnabled && $0.hasAnyCredential }.map(\.id))
+        if let cached = BaseSnapshotCache.read(revision: revision, available: available) {
             base = cached
             applyFilter(query: trimmedQuery, base: cached)
             return
         }
-        let base = buildBase()
-        BaseSnapshotCache.write(base, revision: revision)
+        let base = buildBase(available: available)
+        BaseSnapshotCache.write(base, revision: revision, available: available)
         self.base = base
         applyFilter(query: trimmedQuery, base: base)
     }
@@ -507,10 +517,9 @@ struct ComposerModelPickerSheet: View {
         displayed = DisplaySnapshot(sections: capped, totalMatchCount: totalMatches)
     }
 
-    private func buildBase() -> BaseSnapshot {
-        let enabledInstanceIds = Set(store.instances.lazy.filter(\.isEnabled).map(\.id))
+    private func buildBase(available: Set<String>) -> BaseSnapshot {
         let enabledEntries = store.modelEntries.filter { entry in
-            !entry.isHidden && enabledInstanceIds.contains(entry.providerInstanceId)
+            !entry.isHidden && available.contains(entry.providerInstanceId)
         }
         let grouped = Dictionary(grouping: enabledEntries, by: { $0.providerInstanceId })
         var sections: [ProviderSection] = []
@@ -530,7 +539,7 @@ struct ComposerModelPickerSheet: View {
         return BaseSnapshot(sections: sections)
     }
 
-    // MARK: - Non-text output guard (mirrors SessionModelPicker)
+    // MARK: - Non-text output guard
 
     private func nonTextOutputLabel(for model: LLMModel) -> String? {
         guard let modality = model.modalityOverride else { return nil }
@@ -563,6 +572,10 @@ struct ComposerModelPickerSheet: View {
         Task { @MainActor in
             defer { isBinding = false }
             guard let sid = await resolveSessionId() else { return }
+            guard store.availableEntry(entry.id) != nil else {
+                refreshBase()
+                return
+            }
             let source = entry.sessionSource
             let existing = store.binding(for: sid)
             let binding = SessionModelBinding(

@@ -402,43 +402,34 @@ extension CollectionViewMessageListV3.Coordinator {
                       let last = messages.last, last.role == .user else { return nil }
                 return last.id
             }()
-            // [T-assistant-header-dedup] The avatar + name header opens a
-            // reply to the PERSON: it is emitted only for the first assistant
-            // message after a real user turn. Consecutive assistant messages
-            // (tool-result message → text summary) share one header, and an
-            // agent callback — user role on the wire, but written by the
-            // system — does not restart the sequence either. compactDivider /
-            // systemInfo are not turns, so they leave the state untouched.
-            // The first message of a transcript gets a header (nothing to
-            // compare against).
-            var lastSpeakerWasUser = true
             let lastAssistantId = messages.last(where: { $0.role == .assistant })?.id
+            var bubbleSides: [MessageListItem: BubbleSide] = [:]
             var waitingID: UUID?
             for message in messages {
                 switch message.role {
                 case .user, .compactDivider, .systemInfo:
-                    newItems.append(.wholeMessage(message.id))
+                    let item = MessageListItem.wholeMessage(message.id)
+                    newItems.append(item)
+                    if message.role == .user, !message.isCompactedHistory,
+                       message.agentCallback == nil, message.botHandoffEnvelope == nil,
+                       message.attachments.isEmpty, message.inputAttachments.isEmpty,
+                       !message.content.isEmpty {
+                        bubbleSides[item] = .outgoing
+                    }
                     if message.id == orphanTailUserId {
                         newItems.append(.assistantFooter(message.id))
-                    }
-                    if message.role == .user, message.agentCallback == nil {
-                        lastSpeakerWasUser = true
                     }
                 case .assistant:
                     if message.isUnanswered {
                         if vm.isProcessing && message.id == lastAssistantId { waitingID = message.id }
                         continue
                     }
-                    if lastSpeakerWasUser {
-                        newItems.append(.assistantHeader(message.id))
-                    }
-                    lastSpeakerWasUser = false
                     // [T-subagent-control-row] Control calls are no longer
                     // skipped here. They used to be: rendering one as an
                     // EmptyView was not enough, because each block is its
                     // own cell and an empty one still measured full height,
                     // leaving a band of blank space. They now draw a real
-                    // real tool capsule, so the cell has content matching
+                    // tool capsule, so the cell has content matching
                     // its height and the gap cannot recur.
                     //
                     // [T-fold-consecutive-tools] A folded run becomes one
@@ -471,8 +462,29 @@ extension CollectionViewMessageListV3.Coordinator {
                             bi += 1
                             continue
                         }
-                        newItems.append(.assistantBlock(message.id, blocks[bi].id))
+                        let block = blocks[bi]
+                        let item = MessageListItem.assistantBlock(message.id, block.id)
                         bi += 1
+                        if block.kind == .text {
+                            // Wait for the first visible token. An empty cell would steal
+                            // the avatar and introduce an extra gap before a tool row.
+                            guard !block.content.isEmpty else { continue }
+                            if !message.isCompactedHistory {
+                                bubbleSides[item] = .incoming
+                                // Consecutive assistant records can belong to a single
+                                // visible run. Keep one action strip at its end, while
+                                // preserving user-opened usage details and errors.
+                                if newItems.count >= 2,
+                                   case .assistantFooter(let previousID) = newItems.last,
+                                   bubbleSides[newItems[newItems.count - 2]] == .incoming,
+                                   let previousIndex = messageIndex[previousID],
+                                   messages[previousIndex].error == nil,
+                                   cellBridges[previousID]?.showUsage != true {
+                                    newItems.removeLast()
+                                }
+                            }
+                        }
+                        newItems.append(item)
                     }
                     // Only emit a footer cell when it will actually render
                     // content. A footer with zero visible content was leaving a
@@ -504,29 +516,10 @@ extension CollectionViewMessageListV3.Coordinator {
             // duplicate row instead of a crash.
             newItems = Self.uniqueItems(newItems, caller: caller)
 
-            var groups: [UUID: BubbleNeighbors] = [:]
-            var joinedAfter: Set<Int> = []
-            var prior: UUID?
-            for (i, item) in newItems.enumerated() {
-                guard case .wholeMessage(let id) = item,
-                      let idx = messageIndex[id], messages.indices.contains(idx),
-                      messages[idx].role == .user, messages[idx].agentCallback == nil,
-                      messages[idx].botHandoffEnvelope == nil, !messages[idx].isCompactedHistory,
-                      messages[idx].attachments.isEmpty, messages[idx].inputAttachments.isEmpty else {
-                    prior = nil
-                    continue
-                }
-                if let prior {
-                    groups[prior, default: BubbleNeighbors()].below = true
-                    groups[id, default: BubbleNeighbors()].above = true
-                    joinedAfter.insert(i - 1)
-                }
-                prior = id
-            }
-            let changedBubbles = Set(groups.keys).union(bubbleGroups.keys).compactMap { id -> MessageListItem? in
-                groups[id] != bubbleGroups[id] ? .wholeMessage(id) : nil
-            }
-            bubbleGroups = groups
+            let groups = BubbleGroups(items: newItems) { bubbleSides[$0] }
+            let changedBubbles = groups.changes(from: bubbleGroups)
+            let joinedAfter = groups.joinedAfter
+            bubbleGroups = groups.neighbors
 
             // Remap height cache + set accurate estimates for ALL item types
             if let layout = viewController?.messageListLayout {
@@ -644,6 +637,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 streamGeneration &+= 1
 
                 let cvWidth = viewController?.collectionView.bounds.width ?? 390
+                let effWidth = effectiveRowWidth(cvWidth)
                 // [T-ios-listsessions-perf] Reset the height-cache tally for
                 // this pass; the summary is logged once the loop finishes.
                 heightCacheHits = 0
@@ -736,9 +730,6 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
 
                     switch item {
-                    case .assistantHeader:
-                        layout.setEstimatedHeight(layout.headerEstimate(width: cvWidth), at: i)
-
                     case .assistantFooter:
                         // Seed the fixed-height action strip before the cell
                         // enters view. Banners and usage still self-size.
@@ -828,12 +819,8 @@ extension CollectionViewMessageListV3.Coordinator {
                                     if cacheable { attrStringHeightCache[key] = height }
                                     heightCacheMisses += 1
                                 }
-                                // height includes the text view's 8pt insets;
-                                // +4 = the SwiftUI wrapper's .padding(.vertical, 2)
-                                // that the historical "+8" never accounted for
-                                // (the constant +5 first-measure growth in the
-                                // debug.scrollMetrics traces = this 4pt + ceil).
-                                layout.setPrecalcHeight(height + 2 * BotBubbleMetrics.outerVertical, at: i)
+                                let rowHeight = BotBubbleMetrics.rowHeight(markdownHeight: height)
+                                layout.setPrecalcHeight(rowHeight, at: i)
                                 #if DEBUG
                                 // [T-ios-scroll-metrics-ring] Record content
                                 // features at the seed site (the only place the
@@ -844,49 +831,17 @@ extension CollectionViewMessageListV3.Coordinator {
                                     let c = block.content
                                     let feats = "code=\(c.contains("```") ? 1 : 0)|tbl=\(c.contains("|") ? 1 : 0)|list=\(c.range(of: #"(?m)^\s*[-*+] "#, options: .regularExpression) != nil ? 1 : 0)|head=\(c.range(of: #"(?m)^#{1,6} "#, options: .regularExpression) != nil ? 1 : 0)|icode=\(c.contains("`") ? 1 : 0)|bold=\(c.contains("**") ? 1 : 0)|nl=\(c.filter { $0 == "\n" }.count)|n=\(c.count)"
                                     ScrollMetricsRecorder.shared.record(
-                                        kind: "seed", idx: i, a: height + 2 * BotBubbleMetrics.outerVertical,
+                                        kind: "seed", idx: i, a: rowHeight,
                                         key: contentKey, src: "tv", note: feats,
                                         tag: Self.stableCellTag(for: item, messages: messages, messageIndex: messageIndex))
                                 }
                                 #endif
-                            } else if block.content.isEmpty {
-                                // [T-ios-empty-textblock-gap] A content-less text
-                                // block renders EmptyView (AssistantBlockView gates
-                                // on !content.isEmpty), so it must occupy 0pt — the
-                                // heuristic's one-line floor made it a phantom
-                                // blank row above the next tool capsule while
-                                // streaming defers the corrective measure. When
-                                // content arrives, blockContentFilledSignal
-                                // invalidates the height and reconfigures the cell.
-                                layout.setEstimatedHeight(0, at: i)
                             } else {
-                                // Streaming text — no cachedAttributedString yet,
-                                // so use the char-count heuristic.
-                                //
-                                // [T-ios-stream-bubble-spacing] The measured path
-                                // above adds +8 (the bubble's .padding(.vertical, 2)
-                                // plus the TextKit↔SwiftUI line-height delta). The
-                                // heuristic's estimateTextBlockHeight only seeds
-                                // `total = 4`, so a streaming text cell came out
-                                // ~4pt short on its vertical padding — the bubble
-                                // looked cramped/edge-to-edge until a later layout
-                                // pass ran the real systemLayoutSizeFitting measure
-                                // (which includes the padding) and "snapped" the
-                                // spacing back. Add the same +4 here so the first
-                                // streamed frame already reserves that padding.
-                                // The +4 padding compensation now lives inside
-                                // estimateTextBlockHeight, so all estimate paths
-                                // agree — no per-call-site fudge here.
-                                let est = Self.estimateItemHeight(item, messages: messages, width: cvWidth)
-                                layout.setEstimatedHeight(est, at: i)
+                                let estimate = Self.estimateTextBlockHeight(block.content, width: effWidth)
+                                layout.setEstimatedHeight(estimate, at: i)
                             }
                         case .thinking:
-                            // Estimator returns 36pt collapsed (matches header-only rendering),
-                            // or header + capped content height when expanded. Hard-coded 88
-                            // caused a -48pt correction per cell on first render, producing a
-                            // contentSize-shrink jitter chain when scrolling through history.
-                            let est = Self.estimateItemHeight(item, messages: messages, width: cvWidth)
-                            layout.setEstimatedHeight(est, at: i)
+                            layout.setEstimatedHeight(0, at: i)
                         case .readImageTool:
                             // In V3 block cells, readImageTool renders as a
                             // ToolCapsuleView (36pt), same as other tool types.
@@ -902,7 +857,7 @@ extension CollectionViewMessageListV3.Coordinator {
                             // the first time it scrolled into view. Estimate only:
                             // no measuring, and a memoized height wins above.
                             layout.setEstimatedHeight(
-                                Self.estimateItemHeight(item, messages: messages, width: cvWidth), at: i)
+                                Self.estimateItemHeight(item, messages: messages, width: effWidth), at: i)
                         default:
                             // Tool capsules (execute, browser, etc.) are 36pt
                             layout.setEstimatedHeight(36, at: i)
@@ -930,13 +885,12 @@ extension CollectionViewMessageListV3.Coordinator {
                         // cell lands at its true height and contentSize stays
                         // stable through the glide. Falls back to the coarse
                         // estimator for compactDivider / systemInfo / empty.
-                        if let msg = messages.first(where: { $0.id == msgId }),
-                           msg.role == .user {
+                        if let msgIndex = messageIndex[msgId], messages[msgIndex].role == .user {
+                            let msg = messages[msgIndex]
                             // Real wrap is bounded by maxContentWidth (the
                             // .frame(maxWidth:) on BridgedWholeMessageV3); using
                             // the wider cvWidth would under-wrap → under-estimate
                             // on iPad. Use the effective width.
-                            let effWidth = maxContentWidth > 0 ? min(cvWidth, maxContentWidth) : cvWidth
                             let h = Self.measureUserBubbleHeight(for: msg, cvWidth: effWidth,
                                                                  cache: &userBubbleHeightCache)
                             if let h {
@@ -958,11 +912,11 @@ extension CollectionViewMessageListV3.Coordinator {
                             } else {
                                 // empty text (attachment-only) — coarse estimate
                                 layout.setEstimatedHeight(
-                                    Self.estimateItemHeight(item, messages: messages, width: cvWidth), at: i)
+                                    Self.estimateItemHeight(item, messages: messages, width: effWidth), at: i)
                             }
                         } else {
                             // compactDivider / systemInfo — coarse estimate is fine
-                            let est = Self.estimateItemHeight(item, messages: messages, width: cvWidth)
+                            let est = Self.estimateItemHeight(item, messages: messages, width: effWidth)
                             layout.setEstimatedHeight(est, at: i)
                         }
                     }
@@ -1012,11 +966,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                                                      isProcessing: true))
                 var ranges: [Range<Int>] = []
                 for id in streamingIds {
-                    // [T-assistant-header-dedup] A message without its own
-                    // header starts at its first block.
-                    guard let start = newItems.firstIndex(where: {
-                        $0 == .assistantHeader(id) || Self.item($0, belongsTo: id)
-                    }) else { continue }
+                    guard let start = newItems.firstIndex(where: { Self.item($0, belongsTo: id) }) else { continue }
                     var end = start + 1
                     while end < newItems.count, Self.item(newItems[end], belongsTo: id) {
                         end += 1
@@ -1078,6 +1028,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 // [T-fold-tool-notes] Same items, but a run's count or time may
                 // have changed under its row. Group rows have a fixed height,
                 // so a plain reconfigure is enough — no height invalidation.
+                if !changedBubbles.isEmpty { viewController?.messageListLayout?.invalidateLayout() }
                 if !changedToolGroupItems.isEmpty || !changedBubbles.isEmpty, let ds = dataSource {
                     var snap = ds.snapshot()
                     snap.reconfigureItems((changedToolGroupItems + changedBubbles).filter { snap.indexOfItem($0) != nil })
@@ -1155,6 +1106,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // `AppLogger.debug` is `#if DEBUG` internally AND takes an
             // @autoclosure, so in Release neither the log nor the string
             // interpolation that builds it exists.
+            #if DEBUG
             let snapLog = AppLogger(category: "SnapshotDiag")
             let blockItems = newItems.filter { if case .assistantBlock = $0 { return true }; return false }
             if let lastAssistant = messages.last(where: { $0.role == .assistant }) {
@@ -1165,6 +1117,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     snapLog.debug("[SnapshotDiag]   block[\(i)] kind=\(block.kind) id=\(block.id.uuidString.prefix(8)) contentLen=\(contentLen) tail=\"\(tail)\"")
                 }
             }
+            #endif
 
             var snapshot = NSDiffableDataSourceSnapshot<Section, MessageListItem>()
             snapshot.appendSections([.main])
@@ -1257,7 +1210,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 // footer height applied to a new text block), leading to overlap.
                 if !inserted.isEmpty, let layout = snapshotLayout {
                     for item in inserted {
-                        if let idx = newItems.firstIndex(of: item) {
+                        if let idx = itemToIndex[item] {
                             layout.invalidateHeight(at: idx)
                         }
                     }

@@ -202,7 +202,7 @@ struct BackupDestinationPicker: View {
     // MARK: - Helpers
 
     private func icon(_ name: String, _ colour: Color) -> some View {
-        PsycheIconView(systemName: name, size: 13, fallbackWeight: .semibold)
+        PsycheIconView(systemName: name, size: 13)
             .foregroundStyle(.white)
             .frame(width: 28, height: 28)
             .background(colour, in: Circle())

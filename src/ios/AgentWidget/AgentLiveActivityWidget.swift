@@ -14,7 +14,7 @@ struct AgentLiveActivityWidget: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 3) {
-                        WidgetPsycheIconView(systemName: "sparkles", size: 11)
+                        WidgetPsycheIconView(systemName: "sparkles")
                         Text(context.state.soulName.isEmpty ? "Psyche" : context.state.soulName)
                             .font(.caption.bold())
                     }
@@ -26,7 +26,7 @@ struct AgentLiveActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     if context.state.allCompleted {
                         HStack(spacing: 3) {
-                            WidgetPsycheIconView(systemName: "checkmark.circle.fill", size: 12)
+                            WidgetPsycheIconView(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                             Text("\(context.state.sessions.count)")
                                 .font(.caption.bold())
@@ -53,7 +53,7 @@ struct AgentLiveActivityWidget: Widget {
                     if let session = context.state.currentSession {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 0) {
-                                WidgetPsycheIconView(systemName: "bubble.left.fill", size: 13)
+                                WidgetPsycheIconView(systemName: "bubble.left.fill")
                                     .foregroundStyle(.blue)
                                     .padding(.trailing, 5)
                                 Text(session.title)
@@ -96,7 +96,7 @@ struct AgentLiveActivityWidget: Widget {
                             }
                             if session.isCompleted {
                                 HStack(alignment: .top, spacing: 5) {
-                                    WidgetPsycheIconView(systemName: "checkmark.circle.fill", size: 12)
+                                    WidgetPsycheIconView(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(.green)
                                     if !session.lastMessage.isEmpty {
                                         Text(session.lastMessage)
@@ -115,7 +115,7 @@ struct AgentLiveActivityWidget: Widget {
                                 }
                             } else {
                                 HStack(spacing: 5) {
-                                    WidgetPsycheIconView(systemName: session.toolIcon, size: 13)
+                                    WidgetPsycheIconView(systemName: session.toolIcon)
                                         .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                         .id(session.toolIcon)
                                         .transition(.opacity.animation(.easeInOut(duration: 0.35)))
@@ -170,7 +170,7 @@ struct AudioTogglePill: View {
         // play/pause reads as "media player". State-indicating (what IS happening),
         // matching how Apple's own audio controls behave — wave = currently
         // speaking, slash = muted/paused.
-        WidgetPsycheIconView(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.slash.fill", size: 12)
+        WidgetPsycheIconView(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.slash.fill")
             .foregroundStyle(.white)
             // The two speaker glyphs have different intrinsic widths (the wave
             // variant is wider), so a fixed 16pt box would clip one of them and
@@ -208,7 +208,7 @@ struct AgentLockScreenView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 HStack(spacing: 3) {
-                    WidgetPsycheIconView(systemName: "sparkles", size: 11)
+                    WidgetPsycheIconView(systemName: "sparkles")
                     Text(state.soulName.isEmpty ? "Psyche" : state.soulName)
                         .font(.caption.bold())
                 }
@@ -252,7 +252,7 @@ struct AgentLockScreenView: View {
             if let session = state.currentSession {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
-                        WidgetPsycheIconView(systemName: "bubble.left.fill", size: 13)
+                        WidgetPsycheIconView(systemName: "bubble.left.fill")
                             .foregroundStyle(.blue)
                         Text(session.title)
                             .font(.subheadline.bold())
@@ -286,7 +286,7 @@ struct AgentLockScreenView: View {
                     }
                     if session.isCompleted {
                         HStack(alignment: .top, spacing: 5) {
-                            WidgetPsycheIconView(systemName: "checkmark.circle.fill", size: 12)
+                            WidgetPsycheIconView(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                             if !session.lastMessage.isEmpty {
                                 Text(session.lastMessage)
@@ -297,7 +297,7 @@ struct AgentLockScreenView: View {
                         }
                     } else {
                         HStack(spacing: 5) {
-                            WidgetPsycheIconView(systemName: session.toolIcon, size: 13)
+                            WidgetPsycheIconView(systemName: session.toolIcon)
                                 .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                 .id(session.toolIcon)
                                 .transition(.opacity.animation(.easeInOut(duration: 0.35)))
@@ -335,13 +335,13 @@ struct MinimalIconView: View {
 
     var body: some View {
         if state.minimalShowsTool && !state.latestToolIcon.isEmpty {
-            WidgetPsycheIconView(systemName: state.latestToolIcon, size: 13)
+            WidgetPsycheIconView(systemName: state.latestToolIcon)
                 .foregroundStyle(.blue)
                 .id(state.latestToolIcon)
                 .transition(.opacity.animation(.easeInOut(duration: 0.35)))
         } else {
             ZStack {
-                WidgetPsycheIconView(systemName: "list.bullet.circle", size: 13)
+                WidgetPsycheIconView(systemName: "list.bullet.circle")
                 Text("\(state.activeSessionCount)")
                     .font(.system(size: 7, weight: .bold).monospacedDigit())
                     .offset(x: 6, y: -6)
@@ -365,7 +365,7 @@ struct CompactTrailingView: View {
     }
 }
 
-/// Renders native SF Symbols in the widget extension.
+/// Shares the app’s Keyline template assets with the Lock Screen and Dynamic Island.
 @available(iOSApplicationExtension 16.2, *)
 private struct WidgetPsycheIconView: View {
     let systemName: String
@@ -377,8 +377,8 @@ private struct WidgetPsycheIconView: View {
     }
 
     var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: size))
+        PsycheKeylineIconView(assetName: PsycheKeylineIcons.assetName(forSystemName: systemName),
+                             size: size)
     }
 }
 

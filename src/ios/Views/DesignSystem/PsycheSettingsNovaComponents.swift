@@ -122,47 +122,6 @@ struct PsycheSettingsNovaSection<Content: View>: View {
     }
 }
 
-/// Standalone capsule-pill stack for individual pill options separated by 12pt spacing.
-struct PsycheSettingsCapsuleGroup<Content: View>: View {
-    let title: LocalizedStringKey?
-    let footer: LocalizedStringKey?
-    @ViewBuilder let content: () -> Content
-
-    init(
-        _ title: LocalizedStringKey? = nil,
-        footer: LocalizedStringKey? = nil,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.title = title
-        self.footer = footer
-        self.content = content
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let title {
-                Text(title)
-                    .font(PsycheTypography.bodyMedium.weight(.medium))
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.bottom, 8)
-                    .accessibilityAddTraits(.isHeader)
-            }
-
-            VStack(spacing: 0) {
-                content()
-            }
-
-            if let footer {
-                Text(footer)
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.top, PsycheSpacing.sm)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 /// Wraps any single settings row as an individual 28pt capsule pill with a crisp 1pt hairline border.
 struct PsycheSettingsCapsulePillModifier: ViewModifier {
     func body(content: Content) -> some View {
@@ -482,45 +441,5 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
             alignment: .leading
         )
         .contentShape(Rectangle())
-    }
-}
-
-/// Compact hero account/soul row usable inside the top outlined capsule card (avatar on left, label, trailing name + chevron).
-struct PsycheSettingsProfileCard<Avatar: View, Destination: View>: View {
-    let name: String
-    let subtitle: String
-    @ViewBuilder let avatar: () -> Avatar
-    @ViewBuilder let destination: () -> Destination
-
-    var body: some View {
-        NavigationLink(destination: destination) {
-            HStack(spacing: 14) {
-                avatar()
-                    .frame(width: 30, height: 30)
-                    .clipShape(Circle())
-
-                Text(name)
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    .lineLimit(1)
-
-                Spacer(minLength: PsycheSpacing.sm)
-
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(PsycheTypography.bodyLarge)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .lineLimit(1)
-                }
-
-                PsycheIconView(.chevronRight, size: 16)
-                    .foregroundStyle(PsycheColors.iconDisclosure.opacity(0.75))
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PsychePressableButtonStyle())
     }
 }

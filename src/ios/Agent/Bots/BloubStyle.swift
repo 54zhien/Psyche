@@ -37,8 +37,4 @@ struct BloubStyle: Equatable {
     let scale: CGFloat
     let border: UIColor
     let width: CGFloat
-
-    func image(face: BloubActivity) -> UIImage {
-        BloubEngine.still(self, face)
-    }
 }

@@ -337,7 +337,7 @@ struct ComposerAttachmentGlyph: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        PsycheIconView(.plus, size: 25)
+        PsycheIconView(.plus, size: PsycheIconMetrics.prominent)
             .rotationEffect(.degrees(panel.keyboardGlyphExpanded ? 45 : 0))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: panel.keyboardGlyphExpanded)
     }

@@ -3,13 +3,13 @@
 //  PsycheApp
 //
 //  [T-queued-candidate-spacing] The two rules that keep a queued candidate
-//  bubble (dashed outline, withdraw button) at the normal distance from the
+//  bubble with its withdraw button at the normal distance from the
 //  "is thinking…" row and from the tool rows above it. Pure: they see flags and
 //  heights only, so they are unit-tested without the list
 //  (PsycheTests/Standalone/QueuedCandidateSpacingTests).
 //
 
-import CoreGraphics
+import Foundation
 
 /// Which message the running turn is writing into.
 ///
