@@ -256,7 +256,10 @@ ck("isProcessing untouched", !idle.isProcessing)
 
 print("\n▶️  source invariants")
 
-func read(_ p: String) -> String? { try? String(contentsOfFile: p, encoding: .utf8) }
+func read(_ path: String) -> String? {
+    let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    return try? String(contentsOf: directory.appendingPathComponent(path), encoding: .utf8)
+}
 guard let vm = Optional(chatViewModelSource()), !vm.isEmpty,
       let titleGen = read("../../Agent/Chat/AIChatViewModel+TitleGeneration.swift"),
       let picker = read("../../Views/Chat/AIChatView/ModelPicker/ComposerModelPickerSheet.swift") else {
