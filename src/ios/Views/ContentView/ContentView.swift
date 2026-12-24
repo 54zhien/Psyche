@@ -103,6 +103,7 @@ struct ContentView: View {
     @State var showBotEditor = false
     @State var editingBot: BotProfile? = nil
     @State var newBotInitiallyPrivate: Bool = false
+    @State var deletingRoom: BotRoom?
     @State var deletingBot: BotProfile? = nil
     @State var roomSettingsRoom: BotRoom? = nil
     @State var roomLastMessagePreviews: [String: String] = [:]
@@ -166,6 +167,7 @@ struct ContentView: View {
     @State var homeDockClearance: CGFloat = 0
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
+    @State var historySessionTarget: HistorySessionTarget?
     /// The visible compact conversation, either the Nova root or a pushed chat.
     @State var currentStackSessionId: String?
     /// Outgoing pushed destination used to suspend its VM during a stack change.
@@ -569,6 +571,7 @@ struct ContentView: View {
             if let top {
                 novaChatAppeared(top, isPushed: true)
             } else if navigationPath.isEmpty {
+                historySessionTarget = nil
                 AIChatViewModel.activeSessionId = nil
                 AlwaysOnController.shared.chatSelectionChanged(to: nil)
                 currentStackSessionId = nil
@@ -655,6 +658,7 @@ struct ContentView: View {
                     // Guard against rapid bg→fg→bg: if scenePhase already
                     // changed back, skip the stale .active work.
                     guard scenePhase == .active else { return }
+                    RoomCloudSync.shared.schedule()
                     // [T-ios-bg-nav-push-watchdog] Commit any push that arrived
                     // while backgrounded. Runs here — after the `Task.yield()`
                     // that keeps .active work off the synchronous callback — so

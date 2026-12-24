@@ -28,12 +28,9 @@ struct BackupSettingsView: View {
     /// §3.4 per-file cap, in MB. Persisted so the choice survives leaving the
     /// screen — it is a preference, not a per-run decision.
     ///
-    /// Default 100 MB rather than §3.4's "unlimited": an unlimited backup of a
-    /// chat history with large attachments can run to many GB, which is slow to
-    /// produce and awkward to move around. A file over the cap is NOT silently
-    /// dropped — it leaves a tombstone the restore surfaces — so the trade-off
-    /// is visible rather than lossy-and-quiet.
-    @AppStorage("backup.maxFileSizeMB") private var maxFileSizeMB: Int = 100
+    /// Full migrations include files of every size by default. A chosen cap
+    /// records excluded files so the restore can report them.
+    @AppStorage("backup.maxFileSizeMB") private var maxFileSizeMB: Int = 0
 
     /// Sentinel for "no cap" (§3.4's `maxFileBytes == nil`).
     static let unlimitedTag = 0
@@ -50,26 +47,13 @@ struct BackupSettingsView: View {
     /// deliberately excluded instead of silently missing.
     static let noFilesTag = -1
 
-    /// [T-backup-credentials-without-encryption] Categories whose export puts
-    /// real credentials in the package, and therefore the ones whose selection
-    /// makes the unencrypted warning worth showing.
-    ///
-    /// `.mcpServers` belongs here for a reason that is easy to miss:
-    /// `mcp_servers.json` is copied verbatim, so any custom header the user
-    /// authored — an `Authorization: Bearer …` among them — travels in the
-    /// clear whether or not `.providers` was selected.
-    static let credentialCarryingCategories: Set<BackupCategory> = [
-        .providers, .environmentVariables, .mcpServers,
-    ]
+    @State private var roomInventory: (rooms: Int, attachments: Int)?
 
-    /// Whether to encrypt. Defaults OFF, so the common case — back up, keep the
-    /// file — takes no passphrase and nothing to forget.
-    ///
-    /// The trade-off is stated rather than hidden: with encryption off the
-    /// package carries no credentials (secrets.json is base64, an encoding, not
-    /// protection), and the footer says so whenever Providers is selected. A
-    /// user who wants their API keys to travel turns this on.
-    @AppStorage("backup.encrypt") private var encryptBackup: Bool = false
+    /// Full migrations include credentials and always require encryption.
+    /// A copy without credentials is an explicit choice.
+    @State private var includeCredentials = true
+    @AppStorage("backup.encrypt") private var encryptBackup: Bool = true
+    private var isEncrypted: Bool { includeCredentials || encryptBackup }
 
     @State private var isExporting = false
     @State private var statusText = ""
@@ -137,6 +121,7 @@ struct BackupSettingsView: View {
             if let result { resultSection(result) }
         }
         .scrollDismissesKeyboard(.immediately)
+        .task { roomInventory = await ChatStore.shared.roomBackupInventory() }
         .modifier(StandaloneTitle(title: AppLocalized("Backup"),
                                  active: !embedded))
         .onAppear {
@@ -257,8 +242,12 @@ struct BackupSettingsView: View {
                 }
             }
             .settingsNovaFooter()
-            if selected.contains(.bots) {
-                Text("Bot backups include profiles and selected files. Group chat history, routines and findings are excluded.")
+            if selected.contains(.chats) {
+                if let totals = roomInventory {
+                    Text(AppLocalized("Group chats: \(totals.rooms) · Attachment references: \(totals.attachments)"))
+                        .settingsNovaFooter()
+                }
+                Text("Chats includes shared room history and attachments. Restore Bots as well to recover room members.")
                     .settingsNovaFooter()
             }
         }
@@ -273,23 +262,20 @@ struct BackupSettingsView: View {
     }
 
     private var encryptionSection: some View {
-        // Encryption is a CHOICE; the passphrase only appears once it's on.
-        //
-        // The constraint that actually exists is narrower than "always
-        // encrypt": credentials must never ship in the clear, because
-        // secrets.json is base64 — an encoding, not protection. So
-        // encryption is optional, and turning it OFF drops credentials from
-        // the package rather than exposing them. The exporter enforces the
-        // same rule independently (it refuses credentials without a
-        // passphrase), so this is the UI expressing a real invariant, not
-        // inventing one.
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheSettingsNovaSection("Encryption") {
-                Toggle("Encrypt Backup", isOn: $encryptBackup.animation(reduceMotion ? nil : .default))
+                Toggle("Include credentials", isOn: $includeCredentials)
                     .tint(.green)
                     .settingsNovaControlRow()
+                PsycheSettingsNovaDivider()
+                Toggle("Encrypt Backup", isOn: Binding(
+                    get: { isEncrypted }, set: { encryptBackup = $0 }
+                ).animation(reduceMotion ? nil : .default))
+                    .tint(.green)
+                    .disabled(includeCredentials)
+                    .settingsNovaControlRow()
             }
-            if encryptBackup {
+            if isEncrypted {
                 SecureField("Passphrase", text: $passphrase)
                     .textContentType(.newPassword)
                     .settingsNovaField("Passphrase")
@@ -304,27 +290,13 @@ struct BackupSettingsView: View {
                     }
                 }
             }
-            Group {
-                if encryptBackup {
-                    // Both halves are load-bearing: what the passphrase covers,
-                    // and that losing it is final. A user who doesn't
-                    // understand the second can lose everything.
-                    Text("This passphrase encrypts the entire backup, including chats, files, and credentials. There is no way to recover a forgotten passphrase — the backup cannot be opened without it.")
-                } else if selected.contains(where: Self.credentialCarryingCategories.contains) {
-                    // [T-backup-credentials-without-encryption] This used to
-                    // read "API keys are left out", which was the old
-                    // behaviour. Now they are IN, so the footer has to say the
-                    // opposite — and say it as a warning, because the risk has
-                    // moved from "my backup is useless" to "my keys are
-                    // readable by anyone holding this file".
-                    PsycheLabel("This backup contains your API keys, OAuth tokens and environment variable values, and it is NOT encrypted — anyone with the file can read them. Turn on encryption to protect it.",
-                                icon: .warningFilled, iconSize: 13)
-                        .foregroundStyle(PsycheColors.statusWarningText)
-                } else {
-                    Text("Without encryption the backup is not protected — anyone with the file can read its contents.")
-                }
+            if includeCredentials {
+                Text("Full migration includes selected credentials and requires a passphrase. A forgotten passphrase cannot be recovered.")
+                    .settingsNovaFooter()
+            } else {
+                Text("The copy omits credentials, custom request fields and thinking rules. Chats and files can still contain sensitive information.")
+                    .settingsNovaFooter()
             }
-            .settingsNovaFooter()
         }
     }
 
@@ -342,10 +314,10 @@ struct BackupSettingsView: View {
                 } else if selected.isEmpty {
                     Text("Choose at least one thing to include.")
                         .settingsNovaFooter()
-                } else if encryptBackup && passphrase.isEmpty {
+                } else if isEncrypted && passphrase.isEmpty {
                     Text("Set a passphrase to encrypt this backup.")
                         .settingsNovaFooter()
-                } else if encryptBackup && passphrase != confirmPassphrase {
+                } else if isEncrypted && passphrase != confirmPassphrase {
                     Text("Confirm the passphrase to continue.")
                         .settingsNovaFooter()
                 }
@@ -450,11 +422,6 @@ struct BackupSettingsView: View {
 
     // MARK: - Validation
 
-    /// A passphrase is now unconditionally required.
-    ///
-    /// §3.3 made it conditional on credentials being included; credentials are
-    /// no longer optional, so the condition collapsed. The exporter enforces
-    /// this too — this only stops the user reaching a button that would fail.
     /// Whether anywhere outside this app's sandbox has been configured to
     /// receive the backup.
     ///
@@ -468,11 +435,7 @@ struct BackupSettingsView: View {
     }
 
     private var passphraseValid: Bool {
-        // A passphrase is required ONLY when encryption is on. With it off the
-        // package simply ships without credentials, which is a legitimate
-        // choice — blocking it made "Start Backup" permanently un-tappable for
-        // anyone who left encryption off (the default).
-        guard encryptBackup else { return true }
+        guard isEncrypted else { return true }
         return !passphrase.isEmpty && passphrase == confirmPassphrase
     }
 
@@ -840,23 +803,15 @@ struct BackupSettingsView: View {
             maxFileBytes: maxFileSizeMB == Self.unlimitedTag ? nil
                 : maxFileSizeMB == Self.noFilesTag ? 0
                 : Int64(maxFileSizeMB) * 1024 * 1024,
-            // [T-backup-credentials-without-encryption] Credentials always
-            // ship. They used to be tied to `encryptBackup`, so the default
-            // (encryption off) produced a backup that restored providers with
-            // no keys and environment variables with no values — the one thing
-            // a backup exists to carry. secrets.json is still base64, i.e. an
-            // encoding and not protection, so the cost of this is disclosed in
-            // the encryption footer below rather than enforced by dropping the
-            // user's data.
-            includeCredentials: true,
-            passphrase: encryptBackup && !passphrase.isEmpty ? passphrase : nil,
+            includeCredentials: includeCredentials,
+            passphrase: isEncrypted && !passphrase.isEmpty ? passphrase : nil,
             allowResume: resuming)
 
         // Opened BEFORE the work starts, so a run that crashes mid-flight still
         // leaves a record — that is exactly the case a user needs to see.
         let runId = BackupHistory.shared.begin(
             backupId: "", categories: selected.map(\.rawValue).sorted(),
-            encrypted: encryptBackup)
+            encrypted: isEncrypted)
         // Attach the real record id to the task the caller already registered,
         // and make sure the running state clears on EVERY exit path —
         // including cancellation.

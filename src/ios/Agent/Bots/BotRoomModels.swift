@@ -492,6 +492,20 @@ final class BotRoomTurnStallRegistry: @unchecked Sendable {
 
 // MARK: - Room Model
 
+struct RoomDelivery: Equatable, Identifiable, Sendable {
+    enum State: String, Sendable {
+        case queued, running, unstarted, interrupted, failed
+    }
+    let messageId: String
+    let botId: String
+    let roomId: String
+    let state: State
+    let note: String
+    let createdAt: Date
+    var id: String { "\(messageId.utf8.count):\(messageId)\(botId)" }
+    var needsAttention: Bool { state == .failed || state == .interrupted || state == .unstarted }
+}
+
 struct BotRoom: Codable, Equatable, Identifiable, Sendable {
     static func sessionId(roomId: String, botId: String) -> String {
         "room-\(roomId)-\(botId)"
@@ -535,6 +549,8 @@ struct BotRoom: Codable, Equatable, Identifiable, Sendable {
     var feedSince: Double?
     var pointed: BotRoomPointed?
 
+    // Hydrated separately, excluded from CodingKeys and room settings.
+    var deliveries: [RoomDelivery] = []
     var isPinned: Bool { pinnedAt != nil }
 
     static let maxActivityEntries: Int = 100

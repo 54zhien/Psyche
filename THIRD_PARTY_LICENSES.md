@@ -45,6 +45,7 @@ Transitive packages (pinned in `Package.resolved`), all **Apache-2.0**, maintain
 | jieba dictionaries | iOS bundle | **MIT** (cppjieba distribution) |
 | [models.dev](https://github.com/sst/models.dev) catalogue snapshot | iOS bundle (`assets/models-dev-api.json`, an offline copy of `https://models.dev/api.json`, refreshed at run time) | **MIT** |
 | [tiktoken](https://github.com/openai/tiktoken) `cl100k_base` BPE ranks | iOS `src/ios/Shared/cl100k_base.tiktoken`; the tokenizer in `BPETokenizer.swift` is ported from tiktoken | **MIT** |
+| [theSVG](https://github.com/glincker/thesvg) provider marks | [Pinned source SVGs](branding/provider-logos/sources.json), rendered into the iOS asset catalog | [MIT](branding/provider-logos/theSVG-LICENSE.txt). Brand names and marks remain the property of their respective owners. |
 
 ## Upstream behavior ports
 

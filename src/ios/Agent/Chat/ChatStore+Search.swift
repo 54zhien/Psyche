@@ -309,6 +309,7 @@ extension ChatStore {
             case room(id: String)
         }
         let id: String
+        let messageId: String
         let destination: Destination
         let date: Date
         let snippet: String
@@ -344,7 +345,7 @@ extension ChatStore {
           FROM bot_room_messages
          WHERE sender_kind IN ('person', 'bot')
            AND \(SearchKeywords.anyLike("text", termCount: n))
-        ORDER BY 4 DESC
+        ORDER BY 4 DESC, 1 DESC
         """
     }
 
@@ -394,7 +395,7 @@ extension ChatStore {
             seen.insert(key)
             let plain = MarkdownStripper.plainText(line, inlinePassCap: MarkdownStripper.inlinePassCap)
             let snippet = SearchKeywords.firstHit(in: plain, terms: terms) == nil ? line : plain
-            hits.append(HomeHit(id: key, destination: destination,
+            hits.append(HomeHit(id: key, messageId: id, destination: destination,
                                 date: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3)), snippet: snippet))
         }
         return hits

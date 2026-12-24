@@ -39,7 +39,7 @@ extension AIChatViewModel {
             ),
             AgentToolDefinition(
                 name: postToRoomToolName,
-                description: "Post a message into a group room. Use @Name to mention specific room members if you want them to respond. Respects room holds and the anti-loop circuit breaker; if refused, do not retry — report the refusal to the user.",
+                description: "Post a message to a different group room. Your final reply already appears in your current room, so never use this tool to answer there. Use @Name to mention specific room members if you want them to respond. Respects room holds and the anti-loop circuit breaker; if refused, do not retry — report the refusal to the user.",
                 parameters: [
                     "tool_title": AgentToolParam(
                         type: .string,
@@ -312,7 +312,8 @@ extension AIChatViewModel {
             roomId: targetRoom.id,
             fromBot: selfBot,
             text: message,
-            triggerResponders: triggerResponders
+            triggerResponders: triggerResponders,
+            sourceSessionId: sessionId
         )
 
         if outcome.ok {

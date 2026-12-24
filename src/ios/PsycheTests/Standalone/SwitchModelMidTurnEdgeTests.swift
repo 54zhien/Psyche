@@ -20,7 +20,6 @@
 //   D. Invariants the next-request switch depends on (all pass today):
 //      - the ladder counter is cleared as soon as a stream opens, so a switch
 //        during a HEALTHY retried stream is not mistaken for a ghost retry;
-//      - the picker writes the binding BEFORE posting the notification;
 //      - setBinding bumps configRevision, the resolve-cache key includes it, so
 //        the loop head cannot read a cached pre-switch entry;
 //      - every system-prompt builder starts with base + capability + behaviour,
@@ -120,9 +119,8 @@ let vm = chatViewModelSource()
 let fb = source("Agent/Chat/AIChatViewModel+Fallback.swift")
 let factory = source("Agent/Chat/AIChatViewModel+ProviderFactory.swift")
 let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
-let picker = source("Views/Chat/AIChatView/ModelPicker/ComposerModelPickerSheet.swift")
 
-guard !vm.isEmpty, !fb.isEmpty, !factory.isEmpty, !store.isEmpty, !picker.isEmpty else {
+guard !vm.isEmpty, !fb.isEmpty, !factory.isEmpty, !store.isEmpty else {
     print("  ❌ shipping sources not found — run from src/ios/PsycheTests/Standalone")
     exit(1)
 }
@@ -149,15 +147,6 @@ if let retry = body(of: "func streamWithAutoRetry(", in: fb).map(code) {
     check("streamWithAutoRetry clears autoRetryAttempt the moment the stream opens",
           openAt != nil && resetAt != nil && openAt! < resetAt!)
 } else { check("streamWithAutoRetry found", false) }
-
-for fn in ["private func bindToEntry("] {
-    if let b = body(of: fn, in: picker) {
-        let set = offset("store.setBinding(binding, for: sid)", in: b)
-        let post = offset("name: .sessionModelBindingChanged", in: b)
-        check("\(fn) writes the binding before posting the switch",
-              set != nil && post != nil && set! < post!)
-    } else { check("\(fn) found", false) }
-}
 
 check("setBinding persists through save()",
       store.contains("func setBinding(_ binding: SessionModelBinding, for sessionId: String) {\n        config.sessionBindings[sessionId] = binding\n        save()"))

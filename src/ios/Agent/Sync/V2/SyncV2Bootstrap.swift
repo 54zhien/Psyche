@@ -76,6 +76,7 @@ enum SyncV2Bootstrap {
         // but background CKQuery traffic continues. Re-enabling still
         // requires a relaunch because boot wiring is non-idempotent.
         if prev == true && enabled == false {
+            Task { @MainActor in RoomCloudSync.shared.stop() }
             if #available(iOS 17.0, *) {
                 Task { await SyncCore.shared.stop() }
             }
@@ -181,6 +182,7 @@ enum SyncV2Bootstrap {
 
         logger.info("[SyncCore] v2 startup STEP=begin")
 
+        RoomCloudSync.shared.schedule()
         // 1. Register all Syncable types.
         SyncedTypesBootstrap.registerAll()
         logger.info("[SyncCore] v2 startup STEP=typesRegistered count=\(SyncableTypeRegistry.shared.count)")

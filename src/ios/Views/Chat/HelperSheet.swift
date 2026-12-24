@@ -436,7 +436,6 @@ private struct HelperTranscript: View {
         GeometryReader { geo in
             CollectionViewMessageListV3(
                 vm: vm,
-                inputFocused: false,
                 onBrowserTakeover: { vm.browserTakeoverActive = true },
                 onTakeoverDone: { vm.resumeFromBrowserTakeover() },
                 maxContentWidth: geo.size.width,

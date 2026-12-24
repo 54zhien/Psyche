@@ -433,7 +433,7 @@ private struct PsycheFileChipView: View {
 
 
 /// Displays user-attached files above the message bubble.
-/// Uses the same 64×64 tile style as the input bar: image/video thumbnails + file icon tiles.
+/// Single media expands on send. File and grid tiles keep their composer size.
 struct AsyncImageTile: View {
     let meta: AttachmentMeta
     let tileSize: CGFloat

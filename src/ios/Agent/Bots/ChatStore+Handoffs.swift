@@ -45,7 +45,7 @@ extension ChatStore {
               origin.roomId == roomId else { return false }
         let reply = BotRoomEngine.roomTurnReply([text])
         guard !reply.isEmpty else { return false }
-        appendRoomMessage(BotRoomMessage(
+        return appendRoomMessage(BotRoomMessage(
             id: "handoff-\(parent.id)-\(parent.executions)",
             roomId: roomId,
             senderKind: .bot,
@@ -53,7 +53,6 @@ extension ChatStore {
             senderName: origin.bot.name,
             text: reply
         ))
-        return true
     }
 
     /// Keep provider errors and internal envelopes out of the public room.
@@ -61,7 +60,7 @@ extension ChatStore {
         guard parent.parentId == nil, let roomId = parent.roomId,
               let origin = handoffEndpoint(botId: parent.assigneeBotId, threadId: parent.assigneeThreadId),
               origin.roomId == roomId else { return false }
-        appendRoomMessage(BotRoomMessage(
+        return appendRoomMessage(BotRoomMessage(
             id: "handoff-\(parent.id)-\(parent.executions)",
             roomId: roomId,
             senderKind: .system,
@@ -69,7 +68,6 @@ extension ChatStore {
             senderName: origin.bot.name,
             text: AppLocalized("Unable to deliver the reply. Please try again.")
         ))
-        return true
     }
 
     // MARK: - Writes

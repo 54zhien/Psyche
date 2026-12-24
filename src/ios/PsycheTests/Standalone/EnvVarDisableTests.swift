@@ -301,11 +301,11 @@ print("▶️  backup values restore with their own category [T-envvar-backup-va
 let secretsImp = read("Agent/Backup/BackupSecretsImporter.swift")
 check("environment variables restore their values from secrets.json before creating the variables",
       ordered(importer, ["decoder.decode([EnvVarBackupEntry].self, from: data)",
-                         "BackupSecretsImporter.restoreEnvVarValues(from: root)",
+                         "BackupSecretsImporter.restoreEnvVarValues(from: root, allowedNames: Set(incoming.map(\\.key)))",
                          "store.add(key: entry.key, value: value, note: entry.note)"]))
-check("one value writer, never overwriting (shared by the Providers credential pass)",
-      secretsImp.contains("static func restoreEnvVarValues(from root: URL) -> (restored: Int, kept: Int) {")
-      && secretsImp.contains("let env = restoreEnvVarValues(secrets.envVars)")
+check("value writer is scoped to selected names and never overwrites existing entries",
+      secretsImp.contains("static func restoreEnvVarValues(from root: URL, allowedNames: Set<String>)")
+      && secretsImp.contains("allowedNames.contains($0.name) && !existing.contains($0.name)")
       && ordered(secretsImp, ["private static func restoreEnvVarValues(_ envVars:", "if EnvVarStore.loadValueSync(forKey: e.name) == nil {",
                               "EnvVarStore.saveValueSync(value, forKey: e.name)"]))
 

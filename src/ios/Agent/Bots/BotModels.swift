@@ -120,6 +120,29 @@ enum BotApprovalMode: String, Codable, CaseIterable, Equatable, Hashable, Sendab
     }
 }
 
+/// The initial choice applies only to a newly seeded Main Bot.
+enum BotFirstRunAccess: String, CaseIterable {
+    case ask
+    case full
+
+    static let pendingKey = "psyche.bootstrap.mainBotAccessPending"
+
+    static func shouldRequest(existingBots: Int, existingSessions: Int, hasLegacySoul: Bool) -> Bool {
+        existingBots == 0 && existingSessions == 0 && !hasLegacySoul
+    }
+
+    var approvalMode: BotApprovalMode {
+        switch self {
+        case .ask: .ask
+        case .full: .full
+        }
+    }
+}
+
+struct BotAccessChoiceRequired: LocalizedError {
+    var errorDescription: String? { "Choose the Main Bot's model and permissions in its chat before running it." }
+}
+
 /// Granular safe-operation auto-approval rules for a Bot. Mirrors upstream's
 /// conservative grants: own-file reads and web search are on by default;
 /// shell and browser read-only rules are opt-in because they can reach data

@@ -186,10 +186,6 @@ extension AIChatView {
                 .overlay {
                     ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
                 }
-                // Lets the pull-up sheet host anchor its handle and sheet to the
-                // capsule's actual frame (keyboard, voice, edit, attachments,
-                // multiline growth), instead of a hard-coded bottom offset.
-                .composerPullUpSheetAnchor()
                 // [T-ios-de-voice-toolbar] Observe the usable control row width.
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width - 2 * PsycheComposerGeometry.horizontalPadding
@@ -211,14 +207,19 @@ extension AIChatView {
             .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
             .frame(maxWidth: maxContentWidth)
             .padding(.horizontal, insets.leading)
-            // Reserve the pull-up handle band above the capsule. The extra
-            // space grows the bar upward (capsule stays bottom-anchored).
-            .padding(.top, PsycheSpacing.xs + ComposerPullUpSheetMetrics.reservedTopHeight)
+            .padding(.top, PsycheSpacing.xs)
             .padding(.bottom, insets.bottom)
             .animation(reduceMotion ? nil : composerAttachmentPanel.raisedAnimation, value: raised)
             // Include the floating notice in the existing composer measurement.
             // Keyboard and attachment changes then keep the last bubble visible.
-            .modifier(ComposerModelNotice(vm: vm, maxWidth: maxContentWidth, horizontalInset: insets.leading))
+            .modifier(ConversationRecoveryNotice(vm: vm, maxWidth: maxContentWidth, horizontalInset: insets.leading) {
+                dismissChatKeyboard()
+                if let bot = vm.activeBotProfile {
+                    editingChatBot = BotStore.shared.bot(id: bot.id) ?? bot
+                } else {
+                    DeepLinkCoordinator.shared.pendingSettingsTarget = .providers
+                }
+            })
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
             // GeometryReader scaffold (async-renderer SIGTRAP — see the
             // floating-bar site). Fires with the initial value too, so the
@@ -514,35 +515,48 @@ extension AIChatView {
     }
 }
 
-/// Configuration errors precede a reply, so they follow the composer and
-/// resolve against the current selection even after a trip to Settings.
+/// One measured notice for cold recovery, failed replies and provider errors.
+/// It belongs to the composer even if the last persisted row is a user message.
 @MainActor
-private struct ComposerModelNotice: ViewModifier {
-    let vm: AIChatViewModel
+private struct ConversationRecoveryNotice: ViewModifier {
+    @ObservedObject var vm: AIChatViewModel
     let maxWidth: CGFloat?
     let horizontalInset: CGFloat
+    let editBot: () -> Void
+    @ObservedObject private var tracker = SessionActivityTracker.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openComposerModels) private var openModels
+    @State private var dismissed: UUID?
+    @ObservedObject private var retryLog = RetryLogStore.shared
+    @State private var showRetryLog = false
 
-    private let visible: Bool
-    private let issue: ChatModelIssue?
-    private let isProcessing: Bool
-    private let peerRequest: Bool
+    private var retrying: Bool {
+        vm.autoRetryAttempt > 0 || (vm.isProcessing && retryLog.isRetrying(key: vm.retryLogKey))
+    }
 
-    init(vm: AIChatViewModel, maxWidth: CGFloat?, horizontalInset: CGFloat) {
-        self.horizontalInset = horizontalInset
-        self.vm = vm
-        self.maxWidth = maxWidth
-        visible = vm.modelRetryMessageID != nil && vm.modelRetryMessageID == vm.messages.last?.id
-        isProcessing = visible && vm.isProcessing
-        peerRequest = visible && vm.currentTurnIsPeerAssignment
-        if visible, case .failure(let issue) = vm.resolveChatModel() {
-            self.issue = issue
-        } else {
-            self.issue = nil
-        }
+    private var modelNotice: Bool {
+        vm.modelRetryMessageID != nil && vm.modelRetryMessageID == vm.messages.last?.id
+    }
+
+    private var failure: String? {
+        guard let tail = vm.messages.last, tail.role == .assistant else { return nil }
+        return tail.error
+    }
+
+    private var interrupted: Bool { !modelNotice && failure == nil && vm.canResume }
+    private var visible: Bool {
+        guard let tail = vm.messages.last, !vm.isLoadingSession, !tail.isQueued else { return false }
+        if retrying { return true }
+        guard !vm.isProcessing, dismissed != tail.id else { return false }
+        if modelNotice || failure != nil { return true }
+        if let sid = vm.sessionId, tracker.isActive(sid) { return false }
+        return interrupted && !vm.currentTurnIsPeerAssignment
+    }
+
+    private var issue: ChatModelIssue? {
+        if modelNotice, case .failure(let issue) = vm.resolveChatModel() { return issue }
+        return nil
     }
 
     func body(content: Content) -> some View {
@@ -557,9 +571,17 @@ private struct ComposerModelNotice: ViewModifier {
             content
         }
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: visible)
+        .onChange(of: vm.isProcessing) { running in
+            if running { dismissed = nil }
+        }
+        .onChange(of: vm.modelRetryMessageID) { _ in dismissed = nil }
+        .sheet(isPresented: $showRetryLog) {
+            RetryLogSheet(key: vm.retryLogKey)
+        }
     }
 
     private var noticeTint: Color {
+        if interrupted { return Color.orange.opacity(reduceTransparency ? 0.75 : 0.23) }
         if reduceTransparency {
             return scheme == .dark
                 ? Color(red: 0.29, green: 0.07, blue: 0.09)
@@ -569,65 +591,88 @@ private struct ComposerModelNotice: ViewModifier {
     }
 
     private var notice: some View {
-        HStack(spacing: 0) {
-            switch issue {
-            case nil:
-                PsycheIconView(.checkCircle, size: 20)
-                    .foregroundStyle(PsycheColors.statusSuccessText)
-                    .accessibilityHidden(true)
-                Text(peerRequest ? AppLocalized("Ask the requesting Bot to try again.") : AppLocalized("Model ready. Retry your message."))
-                    .fixedSize(horizontal: false, vertical: true)
-            case .some(let issue):
-                let needsProvider = issue == .noProvider || issue == .disabled || issue == .missingCredential
-                Button {
-                    if needsProvider {
-                        DeepLinkCoordinator.shared.pendingSettingsTarget = .providers
-                    } else {
-                        openModels()
-                    }
-                } label: {
+        let peer = vm.currentTurnIsPeerAssignment
+        return HStack(spacing: PsycheSpacing.sm) {
+            if retrying {
+                Button { showRetryLog = true } label: {
                     HStack(spacing: PsycheSpacing.sm) {
-                        PsycheIconView(.warning, size: 20)
-                            .foregroundStyle(PsycheColors.statusErrorText)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: issue.message).font(.subheadline.weight(.medium))
-                            Text(peerRequest ? AppLocalized("Ask the requesting Bot to try again.") : (needsProvider ? AppLocalized("Settings") : AppLocalized("Select Model")))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(PsycheColors.textPrimary.opacity(0.82))
+                        ProgressView().controlSize(.small)
+                        if vm.autoRetryAttempt > 0 {
+                            Text("Retry in \(vm.autoRetryCountdown)s (\(vm.autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
+                        } else {
+                            Text("Retrying")
                         }
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Capsule())
                 }
-            }
-            Spacer(minLength: PsycheSpacing.sm)
-            if !peerRequest {
-                Button { vm.retry() } label: {
-                    HStack(spacing: 4) {
-                        PsycheIconView(.restore, size: 16)
-                        Text("Retry").font(.footnote.weight(.semibold))
+                .accessibilityHint(Text("Retry details"))
+            } else {
+                if let issue {
+                    let provider = issue == .noProvider || issue == .disabled || issue == .missingCredential
+                    Button {
+                        if provider { DeepLinkCoordinator.shared.pendingSettingsTarget = .providers }
+                        else { editBot() }
+                    } label: {
+                        HStack(spacing: PsycheSpacing.sm) {
+                            PsycheIconView(.warning, size: 20)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: issue.message).font(.subheadline.weight(.medium))
+                                Text(provider ? AppLocalized("Settings") : AppLocalized("Select Model"))
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .multilineTextAlignment(.leading)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .fixedSize()
-                    .foregroundStyle(Color.black)
-                    .padding(.horizontal, PsycheSpacing.md)
-                    .frame(minHeight: 34)
-                    .background(Color.yellow, in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                } else if interrupted {
+                    PsycheIconView(systemName: "pause.circle.fill", size: 20)
+                    Text("Interrupted — tap Resume to continue")
+                } else if let failure {
+                    PsycheIconView(.warning, size: 20)
+                    Text(verbatim: failure)
+                        .lineLimit(3)
+                        .contextMenu {
+                            Button("Copy Error") { UIPasteboard.general.string = failure }
+                        }
+                } else {
+                    PsycheIconView(.checkCircle, size: 20)
+                    Text(peer ? AppLocalized("Ask the requesting Bot to try again.") : AppLocalized("Model ready. Retry your message."))
                 }
-                .disabled(isProcessing)
+                Spacer(minLength: 0)
+                if !peer {
+                    Button {
+                        if interrupted { vm.resume() } else { vm.retry() }
+                        vm.forceScrollToBottom.send()
+                    } label: {
+                        HStack(spacing: 4) {
+                            PsycheIconView(systemName: interrupted ? "play.fill" : "arrow.clockwise", size: 14)
+                            Text(interrupted ? AppLocalized("Resume") : AppLocalized("Retry"))
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .fixedSize()
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, PsycheSpacing.md)
+                        .frame(minHeight: 34)
+                        .background(Color.yellow, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(vm.isProcessing)
+                }
+                Button {
+                    dismissed = vm.messages.last?.id
+                    if modelNotice { vm.errorMessage = nil }
+                } label: {
+                    PsycheIconView(.close, size: 20)
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Dismiss error"))
             }
-            Button { vm.errorMessage = nil } label: {
-                PsycheIconView(.close, size: 22)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(Text("Dismiss error"))
         }
+        .accessibilityIdentifier("chat.recovery")
         .font(.footnote)
         .foregroundStyle(PsycheColors.textPrimary)
         .buttonStyle(.plain)

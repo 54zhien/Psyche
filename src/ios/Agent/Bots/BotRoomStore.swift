@@ -30,6 +30,7 @@ final class BotRoomStore: ObservableObject {
         guard !hasBootstrapped, !isBootstrapping else { return }
         isBootstrapping = true
         defer { isBootstrapping = false }
+        await ChatStore.shared.recoverRoomDeliveries()
         await reload()
         hasBootstrapped = true
     }
@@ -68,6 +69,7 @@ final class BotRoomStore: ObservableObject {
         revision &+= 1
         rooms = current
         NotificationCenter.default.post(name: .botRoomsDidChange, object: self)
+        RoomCloudSync.shared.schedule()
     }
 
     func room(id: String) -> BotRoom? {
@@ -130,7 +132,7 @@ final class BotRoomStore: ObservableObject {
         return .success(room)
     }
 
-    func updateRoom(_ room: BotRoom) async -> Result<BotRoom, RoomStoreError> {
+    func updateRoom(_ room: BotRoom, expectedMembers: [String]? = nil, editingMembers: Bool = true) async -> Result<BotRoom, RoomStoreError> {
         guard let validName = BotRoomValidator.validateRoomName(room.name) else {
             return .failure(.emptyName)
         }
@@ -188,7 +190,14 @@ final class BotRoomStore: ObservableObject {
         }
         updated.updatedAt = Date()
 
-        guard await ChatStore.shared.upsertRoom(updated) else { return .failure(.saveFailed) }
+        guard let previous = await ChatStore.shared.getRoom(room.id) else { return .failure(.roomNotFound) }
+        let saved = await ChatStore.shared.saveRoomEdit(updated, expectedMembers: editingMembers
+            ? (expectedMembers ?? previous.memberBotIds) : updated.memberBotIds)
+        guard saved else { return .failure(.saveFailed) }
+        let removed = Set(previous.memberBotIds).subtracting(updated.memberBotIds)
+        if let active = BotRoomOrchestrator.shared.activeSpeakerByRoom[room.id], removed.contains(active) {
+            BotRoomOrchestrator.shared.stopRound(roomId: room.id)
+        }
         await reload()
         return .success(updated)
     }
@@ -198,7 +207,7 @@ final class BotRoomStore: ObservableObject {
     func togglePin(roomId: String) async {
         guard var targetRoom = await resolveRoom(roomId) else { return }
         targetRoom.pinnedAt = targetRoom.isPinned ? nil : Date()
-        await ChatStore.shared.upsertRoom(targetRoom)
+        _ = await ChatStore.shared.saveRoomEdit(targetRoom, expectedMembers: targetRoom.memberBotIds)
         await reload()
     }
 
@@ -214,7 +223,7 @@ final class BotRoomStore: ObservableObject {
             return .failure(.roomNotFound)
         }
         mutate(&targetRoom)
-        return await updateRoom(targetRoom)
+        return await updateRoom(targetRoom, editingMembers: false)
     }
 
     func updateRoomContextSettings(
@@ -237,14 +246,11 @@ final class BotRoomStore: ObservableObject {
         threadId: String = "",
         note: String? = nil
     ) async -> Result<BotRoom, RoomStoreError> {
-        await mutateRoom(roomId: roomId) { room in
-            room.recordActivity(BotRoomActivityEntry(
-                botId: botId,
-                threadId: threadId,
-                activity: activity,
-                note: note
-            ))
-        }
+        let entry = BotRoomActivityEntry(botId: botId, threadId: threadId, activity: activity, note: note)
+        guard let updated = await ChatStore.shared.recordLiveRoomActivity(roomId: roomId, entry: entry)
+        else { return .failure(.saveFailed) }
+        await reload()
+        return .success(updated)
     }
 
     func setRoomSteerAddressee(
@@ -339,7 +345,6 @@ final class BotRoomStore: ObservableObject {
     }
 
     private func resolveRoom(_ roomId: String) async -> BotRoom? {
-        if let cached = room(id: roomId) { return cached }
         return await ChatStore.shared.getRoom(roomId)
     }
 
@@ -359,10 +364,11 @@ final class BotRoomStore: ObservableObject {
             return .failure(.noValidMembers)
         }
 
+        let expected = targetRoom.memberBotIds
         if !targetRoom.memberBotIds.contains(trimmedBotId) {
             targetRoom.memberBotIds.append(trimmedBotId)
         }
-        return await updateRoom(targetRoom)
+        return await updateRoom(targetRoom, expectedMembers: expected)
     }
 
     func removeMember(botId: String, fromRoom roomId: String) async -> Result<BotRoom, RoomStoreError> {
@@ -370,6 +376,7 @@ final class BotRoomStore: ObservableObject {
             return .failure(.roomNotFound)
         }
 
+        let expected = targetRoom.memberBotIds
         targetRoom.memberBotIds.removeAll { $0 == botId }
         targetRoom.holds.removeValue(forKey: botId)
         if targetRoom.steerAddressee == botId { targetRoom.steerAddressee = nil }
@@ -380,17 +387,22 @@ final class BotRoomStore: ObservableObject {
         if targetRoom.memberBotIds.isEmpty {
             return .failure(.noValidMembers)
         }
-        return await updateRoom(targetRoom)
+        return await updateRoom(targetRoom, expectedMembers: expected)
     }
 
-    func deleteRoom(id: String) async {
-        await ChatStore.shared.deleteRoom(id)
+    @discardableResult
+    func deleteRoom(id: String) async -> Bool {
+        BotRoomOrchestrator.shared.stopRound(roomId: id)
+        let deleted = await ChatStore.shared.deleteRoom(id)
         await reload()
+        return deleted
     }
 
-    func appendMessage(_ message: BotRoomMessage) async {
-        await ChatStore.shared.appendRoomMessage(message)
+    @discardableResult
+    func appendMessage(_ message: BotRoomMessage) async -> Bool {
+        guard await ChatStore.shared.appendRoomMessage(message) else { return false }
         await reload()
+        return true
     }
 
     func messages(for roomId: String, limit: Int = 100) async -> [BotRoomMessage] {

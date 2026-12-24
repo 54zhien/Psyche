@@ -249,6 +249,7 @@ extension CollectionViewMessageListV3.Coordinator {
 
         func cancelBottomJump() {
             jumpGeneration &+= 1
+            jumpAnimator.cancel()
             isAnimatingScrollToBottom = false
             pendingJumpToBottom = false
             idleSettleTimer?.invalidate()
@@ -259,7 +260,7 @@ extension CollectionViewMessageListV3.Coordinator {
 
         func scrollToBottomNow(animated: Bool = false) {
             guard !transcriptHidden, let cv = viewController?.collectionView, cv.bounds.height > 0,
-                  scrollMode == .autoScrolling, !isInteracting(cv),
+                  scrollMode == .autoScrolling, (animated || !isInteracting(cv)),
                   !isAnimatingScrollToBottom else { return }
             absorbPendingComposerShrink(caller: "scrollToBottom")
             updateBottomInset()
@@ -267,16 +268,12 @@ extension CollectionViewMessageListV3.Coordinator {
             let remaining = abs(targetY - cv.contentOffset.y)
             if remaining > 0.5 {
                 let target = CGPoint(x: cv.contentOffset.x, y: targetY)
-                // Do not construct hundreds of SwiftUI cells on a long jump.
-                if animated && remaining <= cv.bounds.height * 1.5 && !UIAccessibility.isReduceMotionEnabled {
+                if animated {
                     isAnimatingScrollToBottom = true
-                    let generation = jumpGeneration
-                    cv.setContentOffset(target, animated: true)
-                    // UIKit can omit the completion callback on interruption.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-                        guard let self, self.jumpGeneration == generation else { return }
-                        self.finishBottomAnimation()
-                    }
+                    jumpAnimator.start(in: cv, destination: { [weak self, weak cv] in
+                        guard let self, let cv else { return 0 }
+                        return self.geometry(cv).bottom
+                    }, completion: { [weak self] in self?.finishBottomAnimation() })
                     return
                 }
                 cv.setContentOffset(target, animated: false)
@@ -328,15 +325,12 @@ extension CollectionViewMessageListV3.Coordinator {
 
         func jumpToLatest() {
             guard !transcriptHidden, let cv = viewController?.collectionView else { return }
-            let interrupted = isAnimatingScrollToBottom || cv.isDecelerating
+            // A repeated jump must not re-enable layout pinning between animations.
+            scrollMode = .userBrowsing
             cancelBottomJump()
-            if interrupted && !cv.isTracking && !cv.isDragging {
-                cv.setContentOffset(cv.contentOffset, animated: false)
-            }
+            ConversationScrollAnimator.stopUserScrolling(in: cv)
             pendingJumpToBottom = true
-            if isInteracting(cv) {
-                scheduleIdleSettle()
-            } else if viewController?.messageListLayout?.deferSelfSizing == true {
+            if !isInteracting(cv), viewController?.messageListLayout?.deferSelfSizing == true {
                 settleAfterInteraction(cv)
             } else {
                 commitBottomJump(in: cv)
@@ -344,7 +338,7 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         func commitBottomJump(in cv: UICollectionView) {
-            guard pendingJumpToBottom, !transcriptHidden, !isInteracting(cv) else { return }
+            guard pendingJumpToBottom, !transcriptHidden else { return }
             pendingJumpToBottom = false
             vm?.setStreamingUIUpdatesSuspended(false)
             cv.layoutIfNeeded()

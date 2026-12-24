@@ -77,7 +77,7 @@ struct AIDataSharingConsentView: View {
                                 .foregroundStyle(PsycheColors.textPrimary)
 
                             VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
-                                dataItem("API keys and tokens are stored only in the iOS Keychain on your device and are never sent to us")
+                                dataItem("API keys and tokens are stored in Keychain. They can be included in encrypted backups you choose to export.")
                                 dataItem("Data is sent only to the specific provider you choose for each conversation")
                                 dataItem("You can remove any provider and its credentials at any time from Settings")
                                 dataItem("No data is shared with Psyche or any other party beyond the provider you select")
@@ -200,6 +200,7 @@ struct AddProviderView: View {
     /// title, supplied by the step that opened it. Nil means "the provider type
     /// is the vendor", and the title falls back to `selectedType.displayName`.
     @State private var configuringVendorName: String?
+    @State private var configuringVoiceTemplateID: String?
     @State private var customBaseURLInput = ""
     @State private var appendV1SuffixInput = true
     @State private var useResponsesAPI = false
@@ -510,7 +511,6 @@ struct AddProviderView: View {
     private var typePickerSection: some View {
         Section {
             ForEach(visibleProviderTypes, id: \.self) { type in
-                let visual = PsycheProviderVisuals.icon(for: type)
                 Button {
                     selectedType = type
                     // Only seed the label when the user hasn't typed
@@ -527,7 +527,7 @@ struct AddProviderView: View {
                     }
                 } label: {
                     HStack(spacing: PsycheSpacing.md) {
-                        PsycheSettingsIconBadge(systemImage: visual.systemImage, tint: visual.tint)
+                        ProviderBrandMark(brand: ProviderBrand.forType(type))
 
                         VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                             Text(providerPickerLabel(type))
@@ -592,10 +592,7 @@ struct AddProviderView: View {
                     applyVoiceTemplate(template)
                 } label: {
                     HStack(spacing: PsycheSpacing.md) {
-                        PsycheSettingsIconBadge(
-                            systemImage: template.symbol,
-                            tint: PsycheProviderVisuals.tint(forVoiceTemplateId: template.id)
-                        )
+                        ProviderBrandMark(brand: ProviderBrand.forVoiceTemplate(template.id))
 
                         VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                             Text(template.name)
@@ -647,6 +644,7 @@ struct AddProviderView: View {
         // speaks. Hand the name to the configure step rather than letting it
         // guess from the type.
         configuringVendorName = template.name
+        configuringVoiceTemplateID = template.id
     }
 
     // MARK: - Step 2: Pick Credential Type
@@ -698,8 +696,32 @@ struct AddProviderView: View {
 
     // MARK: - Step 3: Configure
 
+    /// Keep the provider identity and authentication method visible above the
+    /// form. The same outer guide is used by the outlined settings rows.
+    private var configureBrandHeader: some View {
+        Group {
+            if let type = selectedType, let credential = selectedCredential {
+                Section {
+                    ProviderBrandHeader(
+                        brand: enteredViaVoiceTemplate
+                            ? ProviderBrand.forVoiceTemplate(configuringVoiceTemplateID ?? "")
+                            : ProviderBrand.forType(type),
+                        title: configuringDisplayName,
+                        credential: credential
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: PsycheSpacing.md, leading: PsycheSpacing.lg,
+                                              bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
+                }
+                .listSectionSeparator(.hidden)
+            }
+        }
+    }
+
     private var configureSection: some View {
         Group {
+            configureBrandHeader
             Section {
                 TextField("Provider label", text: $labelInput)
                     // [T-provider-label-keyboard] Declare the keyboard EXPLICITLY.
@@ -880,7 +902,8 @@ struct AddProviderView: View {
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                 .disabled((apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !emptyKeyAllowedForCurrentInput) || isSaving)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: 0, bottom: PsycheSpacing.xs, trailing: 0))
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
+                                          bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
             }
             .listSectionSeparator(.hidden)
         }
@@ -953,7 +976,8 @@ struct AddProviderView: View {
                 }
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: 0, bottom: PsycheSpacing.xs, trailing: 0))
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
+                                          bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
             }
         } header: {
             Text("OAuth")
@@ -973,22 +997,28 @@ struct AddProviderView: View {
         // minted from a GitHub OAuth token and lives ~25 minutes.
         if selectedType != .antigravity && selectedType != .githubCopilot && !pendingOAuthDone {
             Section {
-                TextField(defaultBaseURL, text: $customBaseURLInput)
-                    .font(PsycheTypography.code)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .settingsNovaListCardRow()
+                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                    Text("Custom API Base (Optional)")
+                        .font(PsycheTypography.labelSmall)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                    TextField(defaultBaseURL, text: $customBaseURLInput)
+                        .font(PsycheTypography.code)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
+                .settingsNovaListCardRow()
 
-                SecureField("Bearer Token", text: $manualOAuthTokenInput)
-                    .font(PsycheTypography.code)
-                    // [T-provider-label-keyboard] Same AutoFill opt-out as the
-                    // API Key field — this SecureField is in the same form as
-                    // the Label field and would otherwise trigger the identical
-                    // username/password pairing.
-                    .textContentType(.oneTimeCode)
-                    .settingsNovaListCardRow()
+                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                    Text("Bearer Token")
+                        .font(PsycheTypography.labelSmall)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                    SecureField("Bearer Token", text: $manualOAuthTokenInput)
+                        .font(PsycheTypography.code)
+                        .textContentType(.oneTimeCode)
+                }
+                .settingsNovaListCardRow()
 
                 Button {
                     saveManualOAuthInstance()
@@ -1003,7 +1033,8 @@ struct AddProviderView: View {
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                 .disabled(manualOAuthTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: PsycheSpacing.sm, leading: 0, bottom: PsycheSpacing.xs, trailing: 0))
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.sm, leading: PsycheSpacing.lg,
+                                          bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
             } header: {
                 Text("Or Configure Manually")
                     .psycheSectionHeaderText()
@@ -1025,7 +1056,8 @@ struct AddProviderView: View {
                 }
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: 0, bottom: PsycheSpacing.xs, trailing: 0))
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
+                                          bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
             }
             .listSectionSeparator(.hidden)
         }
@@ -1213,6 +1245,7 @@ struct AddProviderView: View {
         if enteredViaVoiceTemplate {
             enteredViaVoiceTemplate = false
             configuringVendorName = nil
+            configuringVoiceTemplateID = nil
             selectedType = nil
             selectedCredential = nil
             apiKeyInput = ""

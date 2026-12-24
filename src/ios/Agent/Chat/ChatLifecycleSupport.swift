@@ -716,6 +716,9 @@ final class ViewModelCache {
     }
 
     /// Get an existing cached ViewModel without creating a new one.
+    // Drawing a roster entry must not change cache eviction order or load a session.
+    func portraitMotion(for sessionID: String) -> BotWorkMotion? { cache[sessionID]?.portraitMotion }
+
     func get(for sessionId: String) -> AIChatViewModel? {
         if cache[sessionId] != nil { touch(sessionId) }
         return cache[sessionId]

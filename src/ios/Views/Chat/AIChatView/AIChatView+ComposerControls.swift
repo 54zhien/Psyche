@@ -104,6 +104,7 @@ extension AIChatView {
             ComposerInputRowLayout(showsSend: showsSend) {
                 attachmentGlyphButton
                 textInputField
+                    .background { ComposerSendOrigin(source: sendSource) }
                 composerCenterSlot
                     .offset(x: hiddenShift)
                     .animation(push, value: showsSend)

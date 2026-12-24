@@ -35,6 +35,90 @@ final class BotRoomStoreTests: XCTestCase {
         }
     }
 
+    func testMissingSecondFileRollsBackCopiesAndRetainsDraft() async throws {
+        let roomID = UUID().uuidString
+        let file = root.appendingPathComponent("first.txt")
+        try Data("first".utf8).write(to: file)
+        defer { BotRoomAttachmentStorage.removeRoomDirectory(forRoomId: roomID) }
+        let drafts = [file, root.appendingPathComponent("second.txt")].map {
+            InputAttachment(id: UUID(), fileName: $0.lastPathComponent, cacheURL: $0, kind: .document, loadState: .ready)
+        }
+        do {
+            _ = try await RoomDraftAttachmentImporter.persist(drafts, roomId: roomID)
+            XCTFail("A partial selection must not be submitted")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("second.txt"))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        let folder = BotRoomAttachmentStorage.directory(forRoomId: roomID)
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [], [])
+    }
+
+    func testRoomDeletionRejectsStaleWritesAndRemovesWorker() async {
+        await insertMembers(["a", "b"])
+        let room = BotRoom(name: "Research", memberBotIds: ["a", "b"])
+        await store.upsertRoom(room)
+        let session = await store.ensureBotRoomSession(botId: "b", roomId: room.id, roomName: room.name, modelId: "test")
+        let deleted = await store.deleteRoom(room.id)
+        XCTAssertTrue(deleted)
+        let recreated = await store.upsertRoom(room)
+        let late = await store.appendRoomMessage(BotRoomMessage(roomId: room.id, senderKind: .bot,
+            senderId: "b", senderName: "B", text: "late"))
+        let worker = await store.getSession(session.id)
+        XCTAssertFalse(recreated)
+        XCTAssertFalse(late)
+        XCTAssertNil(worker)
+    }
+
+    func testDeliveryAndMessageCommitTogetherAndCanBeResumedOnlyOnce() async throws {
+        await insertMembers(["a", "b"])
+        let room = BotRoom(name: "Group", memberBotIds: ["a", "b"])
+        await store.upsertRoom(room)
+        let m = BotRoomMessage(roomId: room.id, senderKind: .person, senderId: "user", senderName: "U", text: "Hi")
+        store.exec("CREATE TEMP TRIGGER refuse_insert BEFORE INSERT ON bot_room_messages BEGIN SELECT RAISE(ABORT, 'test'); END")
+        let refused = await store.appendRoomMessage(m, pending: ["a", "b"])
+        let empty = await store.getRoom(room.id)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(empty?.deliveries.count, 0)
+        store.exec("DROP TRIGGER refuse_insert")
+        let accepted = await store.appendRoomMessage(m, pending: ["a", "b"])
+        XCTAssertTrue(accepted)
+        let claimed = await store.claimRoomDelivery(messageId: m.id, botId: "a")
+        XCTAssertTrue(claimed)
+        await store.recoverRoomDeliveries()
+        let recovered = await store.getRoom(room.id)
+        let work = try XCTUnwrap(recovered?.deliveries)
+        XCTAssertEqual(work.first { $0.botId == "a" }?.state, .interrupted)
+        XCTAssertEqual(work.first { $0.botId == "b" }?.state, .unstarted)
+        let item = try XCTUnwrap(work.first { $0.botId == "a" })
+        let original = await store.retryRoomDelivery(item)
+        let duplicate = await store.retryRoomDelivery(item)
+        XCTAssertEqual(original?.id, m.id)
+        XCTAssertNil(duplicate)
+        var reduced = room
+        reduced.memberBotIds = ["a"]
+        await store.upsertRoom(reduced)
+        let late = await store.appendRoomMessage(BotRoomMessage(roomId: room.id, senderKind: .bot,
+            senderId: "b", senderName: "B", text: "late"))
+        XCTAssertFalse(late)
+        let snapshot = await store.getRoom(room.id)
+        XCTAssertEqual(snapshot?.deliveries.map(\.botId), ["a"])
+    }
+
+    func testRestoreIsIdempotentAndNeverExecutesHistoricalMessages() async {
+        await insertMembers(["a", "b"])
+        let room = BotRoom(name: "Archive", memberBotIds: ["b", "a"], pinnedAt: Date())
+        let m = BotRoomMessage(roomId: room.id, senderKind: .bot, senderId: "past", senderName: "Former", text: "Hi")
+        for _ in 0..<2 {
+            let restored = await store.restoreRoom(room, messages: [m])
+            XCTAssertTrue(restored)
+        }
+        let result = await store.roomArchive(roomId: room.id)
+        XCTAssertEqual(result?.room.memberBotIds, ["b", "a"])
+        XCTAssertEqual(result?.messages.map(\.id), [m.id])
+        XCTAssertEqual(result?.room.deliveries.count, 0)
+    }
+
     func testRoomWriteRollsBackWhenAMemberDisappearsOrBecomesPrivate() async {
         await insertMembers(["first", "second", "gone-private"])
         let original = BotRoom(name: "Original", memberBotIds: ["first", "second"])
@@ -117,12 +201,32 @@ final class BotRoomStoreTests: XCTestCase {
 
         let matches = await store.homeHistory(query: "日本", excluding: [])
         XCTAssertEqual(matches.map(\.id), ["room:m5", "bot:m2", "bot:m1"])
+        XCTAssertEqual(matches.map(\.messageId), ["m5", "m2", "m1"])
         let locked = await store.homeHistory(query: "日本", excluding: [session.id])
         XCTAssertEqual(locked.map(\.id), ["room:m5"])
         for query in ["100%", "https://example.org/a"] {
             let result = await store.homeHistory(query: query, excluding: [])
             XCTAssertEqual(result.map(\.id), ["bot:m1"])
         }
+    }
+
+    func testRoomHistoryPageIncludesTargetAndKeepsEqualTimestampOrder() async throws {
+        let member = BotProfile(id: "history-bot", name: "History Bot")
+        _ = await store.upsertBot(member)
+        let room = BotRoom(id: "history-room", name: "History", memberBotIds: [member.id])
+        _ = await store.upsertRoom(room)
+        let date = Date(timeIntervalSince1970: 1_760_000_000)
+        for index in 0..<205 {
+            await store.appendRoomMessage(BotRoomMessage(id: "history-\(index)", roomId: room.id,
+                senderKind: .person, senderId: "person", senderName: "Person", text: "Message \(index)",
+                createdAt: date))
+        }
+        let page = await store.roomHistoryPage(roomId: room.id, containing: "history-2", limit: 4)
+        XCTAssertEqual(page?.map(\.id), ["history-2", "history-3", "history-4", "history-5"])
+        let older = await store.roomHistoryPage(roomId: room.id, before: "history-2", limit: 4)
+        XCTAssertEqual(older?.map(\.id), ["history-0", "history-1"])
+        let deleted = await store.roomHistoryPage(roomId: room.id, containing: "missing", limit: 4)
+        XCTAssertNil(deleted)
     }
 
     func testChatStoreRoomsOrderingMemberHydrationAndDelete() async {

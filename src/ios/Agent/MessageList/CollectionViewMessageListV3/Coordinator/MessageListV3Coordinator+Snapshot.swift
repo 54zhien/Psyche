@@ -334,20 +334,6 @@ extension CollectionViewMessageListV3.Coordinator {
 
             // Build items
             var newItems: [MessageListItem] = []
-            // [T-ios-orphan-user-tail GH#262/#263] The Resume banner lives in
-            // the assistant FOOTER cell, and a user row never gets one — so a
-            // transcript ending on a user turn that never received a reply had
-            // canResume=true with nowhere to draw the button. Emit a footer
-            // after that trailing user row, reusing the cell that already knows
-            // how to size and render the banner rather than teaching the user
-            // bubble (whose contentKey and height estimate are content-only) to
-            // grow one. Scoped to the LAST message and to canResume, so an
-            // ordinary user turn mid-history is untouched.
-            let orphanTailUserId: UUID? = {
-                guard vm.canResume, !vm.isProcessing,
-                      let last = messages.last, last.role == .user else { return nil }
-                return last.id
-            }()
             let lastAssistantId = messages.last(where: { $0.role == .assistant })?.id
             var bubbleSides: [MessageListItem: BubbleSide] = [:]
             var waitingID: UUID?
@@ -379,9 +365,6 @@ extension CollectionViewMessageListV3.Coordinator {
                        !message.content.isEmpty {
                         bubbleSides[item] = .outgoing
                     }
-                    if message.id == orphanTailUserId {
-                        newItems.append(.assistantFooter(message.id))
-                    }
                 case .assistant:
                     let isLastAssistant = message.id == lastAssistantId
                     let hidden = replyOnly && message.error == nil
@@ -389,8 +372,6 @@ extension CollectionViewMessageListV3.Coordinator {
                     if message.isUnanswered || hidden {
                         if vm.isProcessing && isLastAssistant {
                             waitingID = message.id
-                        } else if vm.canResume && message.id == messages.last?.id {
-                            newItems.append(.assistantFooter(message.id))
                         }
                         continue
                     }
@@ -431,17 +412,6 @@ extension CollectionViewMessageListV3.Coordinator {
                             guard !block.content.isEmpty else { continue }
                             if !message.isCompactedHistory {
                                 bubbleSides[item] = .incoming
-                                // Consecutive assistant records can belong to a single
-                                // visible run. Keep one action strip at its end, while
-                                // preserving user-opened usage details and errors.
-                                if newItems.count >= 2,
-                                   case .assistantFooter(let previousID) = newItems.last,
-                                   bubbleSides[newItems[newItems.count - 2]] == .incoming,
-                                   let previousIndex = messageIndex[previousID],
-                                   messages[previousIndex].error == nil,
-                                   cellBridges[previousID]?.showUsage != true {
-                                    newItems.removeLast()
-                                }
                             }
                         }
                         newItems.append(item)
@@ -452,10 +422,9 @@ extension CollectionViewMessageListV3.Coordinator {
                     // footer IS needed later (e.g. showUsage toggled by
                     // double-tap), the toggle triggers a snapshot refresh
                     // which re-evaluates this condition.
-                    let needsFooter = (isLastAssistant && !timeline.handlingPeerRequest && (!replyOnly || vm.isProcessing || vm.canResume))
-                        || message.error != nil
+                    let needsFooter = (isLastAssistant && !timeline.handlingPeerRequest && (!replyOnly || vm.isProcessing))
+                        || (message.error != nil && (!replyOnly || message.id != messages.last?.id))
                         || (cellBridges[message.id]?.showUsage == true)
-                        || isReplyActionCandidate(message, vm: vm)
                     if needsFooter {
                         newItems.append(.assistantFooter(message.id))
                     }
@@ -550,12 +519,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // piece: the seed (an estimate, only consulted when no
                     // measured height exists), the block-count edge (this hook,
                     // which cleared caches), and `FooterHeightShape` (which never
-                    // ran at all — `updateBridge` is driven by
-                    // `CombineLatest4(isProcessing, autoRetryAttempt,
-                    // autoRetryCountdown, canResume)`, and a block arriving moves
-                    // none of those four, so the comparison was dead code for
-                    // this transition; that is why `[footer-shape]` logged zero
-                    // times in the last capture).
+                    // ran for a block arriving without a processing-state change).
                     //
                     // Deferred to the next runloop turn: this runs inside
                     // `applySnapshot`, and calling `reconfigureItems` +
@@ -634,13 +598,13 @@ extension CollectionViewMessageListV3.Coordinator {
                     // already measured would skip it and fall back to the
                     // default hug, re-gluing a prominent banner on the next
                     // prepare(). Hug ONLY when the footer shows the quiet
-                    // meta/usage row (or nothing); error banner / resume banner
+                    // meta/usage row (or nothing); historical error
                     // / typing indicator keep the full itemSpacing (user report
                     // 2026-07-21). Mirrors BridgedAssistantFooterV3's sections.
                     // [T-interrupt-banner-gap] The policy itself lives in
                     // `isFooterProminent` (+FooterHeight), shared with
                     // `updateBridge`, which re-applies it when the footer's
-                    // shape flips without a snapshot apply (Stop → resume banner).
+                    // shape changes independently of the snapshot.
                     var footerProminent = false
                     var footerLayout: ReplyFooterLayout?
                     if case .assistantFooter(let footerMsgId) = item {
@@ -650,22 +614,23 @@ extension CollectionViewMessageListV3.Coordinator {
                         footerProminent = isFooterProminent(footerMsgId, footerMessage: footerMsg,
                                                             messages: messages, vm: vm)
                         layout.setFooterHug(!footerProminent, at: i)
-                        if let footerMsg {
-                            let showsActions = !growingIds.contains(footerMsgId)
-                                && isReplyActionCandidate(footerMsg, vm: vm)
-                            footerLayout = ReplyFooterLayout(
-                                showsActions: showsActions, prominent: footerProminent,
-                                showsUsage: cellBridges[footerMsgId]?.showUsage == true
-                            )
-                            if showsActions, i + 1 < newItems.count,
-                               case .wholeMessage(let nextId) = newItems[i + 1],
-                               let nextIndex = messageIndex[nextId],
-                               messages[nextIndex].role == .user,
-                               messages[nextIndex].agentCallback == nil,
-                               !messages[nextIndex].isQueued && !messages[nextIndex].awaitingHistoryEntry {
-                                layout.insertTurnSpacingAfter(i)
-                            }
-                        }
+                        footerLayout = ReplyFooterLayout(
+                            prominent: footerProminent,
+                            showsUsage: cellBridges[footerMsgId]?.showUsage == true
+                        )
+                    }
+
+                    // Keep the inter-turn gap on the final bubble, or on its
+                    // expanded usage row when the user has opened one.
+                    if i + 1 < newItems.count,
+                       case .wholeMessage(let nextId) = newItems[i + 1],
+                       let nextIndex = messageIndex[nextId],
+                       messages[nextIndex].role == .user,
+                       messages[nextIndex].agentCallback == nil,
+                       !messages[nextIndex].isQueued && !messages[nextIndex].awaitingHistoryEntry,
+                       bubbleSides[item] == .incoming ||
+                        (footerLayout?.showsUsage == true && i > 0 && bubbleSides[newItems[i - 1]] == .incoming) {
+                        layout.insertTurnSpacingAfter(i)
                     }
 
                     guard layout.cachedHeight(at: i) == nil else { continue }
@@ -679,8 +644,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // Re-entry seed: if we have a real measured height for this
                     // exact content key at this width, use it as precalc — the
                     // cell lands at its true height with zero on-screen jump.
-                    // A footer's content key stays the same when its buttons
-                    // appear. A cached empty footer is never a valid seed.
+                    // A footer can change visibility without changing its content key.
                     if footerLayout == nil {
                         if !isGrowing, let memo = layout.measuredHeight(forKey: contentKey, width: cvWidth) {
                             layout.setPrecalcHeight(memo, at: i)
@@ -701,8 +665,6 @@ extension CollectionViewMessageListV3.Coordinator {
 
                     switch item {
                     case .assistantFooter:
-                        // Seed the fixed-height action strip before the cell
-                        // enters view. Banners and usage still self-size.
                         let footerEstimate = footerLayout?.estimate ?? 4
                         layout.setEstimatedHeight(footerEstimate, at: i)
                         #if DEBUG
@@ -713,7 +675,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         //
                         // It is also the only item whose height is driven by
                         // transient state rather than content: 48pt while
-                        // `isProcessing` (typing indicator / resume / error
+                        // `isProcessing` (typing indicator / historical error
                         // banner), ~4pt once quiet. If it is seeded at 48 and
                         // the real content turns out shorter — or the estimate
                         // is never corrected because the cell is off-screen when
@@ -993,6 +955,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // skip-return below so it stays in lockstep with messageIndex.
             // [T-ios-blocks-lost-render]
             snapshotMessages = messages
+            defer { navigateToHistoryMessage() }
             // Skip diffable-data-source apply when items haven't changed —
             // avoids expensive UIKit cell creation/layout on redundant snapshots.
             if newItems == previousSnapshotIds {

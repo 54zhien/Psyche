@@ -5,14 +5,14 @@ struct BridgedAssistantAvatarV3: View {
     @ObservedObject private var bots = BotStore.shared
     let name: String
     let botID: String?
-    let activity: BloubActivity
+    @ObservedObject var work: BotWorkMotion
     let messageID: UUID
     @ObservedObject var playback: ReplyPlayback
     let onOpenSoulSettings: (() -> Void)?
 
     var body: some View {
         let profile = botID.flatMap { bots.bot(id: $0) }
-        let mode: BloubActivity = playback.messageID == messageID && playback.phase == .playing ? .play : activity
+        let mode: BloubActivity = playback.messageID == messageID && playback.phase == .playing ? .play : work.phase
         Button {
             onOpenSoulSettings?()
         } label: {

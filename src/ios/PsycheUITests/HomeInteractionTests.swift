@@ -3,11 +3,43 @@ import XCTest
 final class HomeInteractionTests: XCTestCase {
     #if HOME_FIXTURE
     @MainActor
+    func testPendingAccessKeepsTheUnsentDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkSendFocus", "-pendingAccess"]
+        app.launch()
+        let field = app.textFields["chat.draft"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Pending")
+        app.buttons["chat.submit"].tap()
+        let draft = app.staticTexts["chat.pendingAccessDraft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.label, "Pending")
+        XCTAssertEqual(field.value as? String, "Pending")
+    }
+
+    @MainActor
+    func testHistoryOpensTheMatchedMessage() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let search = app.textFields["home.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("Alpha")
+        let history = app.buttons["home.history.message"]
+        XCTAssertTrue(history.waitForExistence(timeout: 6))
+        history.tap()
+        let opened = app.staticTexts["home.history.opened"]
+        XCTAssertTrue(opened.waitForExistence(timeout: 4))
+        XCTAssertEqual(opened.label, "message")
+    }
+
+    @MainActor
     func testConsecutiveSendsKeepKeyboardFocus() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-checkSendFocus"]
         app.launch()
-        let field = app.descendants(matching: .any).matching(identifier: "chat.draft").firstMatch
+        let field = app.textFields["chat.draft"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         let keyboard = app.keyboards.firstMatch
@@ -19,6 +51,22 @@ final class HomeInteractionTests: XCTestCase {
             XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 4))
             XCTAssertTrue(keyboard.exists)
         }
+    }
+
+    @MainActor
+    func testTextAndAttachmentMoveTogetherThenLeaveNoOverlay() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkSendFocus", "-sendMotion"]
+        app.launch()
+        let send = app.buttons["chat.submit"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        send.tap()
+        XCTAssertTrue(waitForState("fixture.sentMotion", label: "landed", in: app))
+        XCTAssertTrue(app.staticTexts["PsycheMotion"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Text and attachment at rest"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     @MainActor
@@ -99,11 +147,21 @@ final class HomeInteractionTests: XCTestCase {
         shot.name = "Group settings and member checks"
         shot.lifetime = .keepAlways
         add(shot)
+        let add = app.buttons["room.members.add"]
+        XCTAssertTrue(add.exists)
         a.tap()
-        XCTAssertFalse(a.isSelected)
+        XCTAssertTrue(a.waitForNonExistence(timeout: 3))
         b.tap()
+        XCTAssertTrue(b.waitForNonExistence(timeout: 3))
         XCTAssertFalse(save.isEnabled)
-        b.tap()
+        add.tap()
+        let candidate = app.buttons["room.candidate.b"]
+        XCTAssertTrue(candidate.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["room.candidate.p"].exists)
+        candidate.tap()
+        app.buttons["room.members.confirm"].tap()
+        XCTAssertTrue(b.waitForExistence(timeout: 4))
+        XCTAssertFalse(a.exists)
         XCTAssertTrue(save.isEnabled)
         save.tap()
         let saved = app.staticTexts["room.savedMembers"]
@@ -130,6 +188,13 @@ final class HomeInteractionTests: XCTestCase {
         app.buttons["room.member.a"].tap()
         app.buttons["room.member.b"].tap()
         XCTAssertTrue(create.waitForExistence(timeout: 3))
+        search.tap()
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertFalse(app.buttons["room.remove.b"].exists)
+        XCTAssertTrue(app.buttons["room.remove.a"].exists)
+        XCTAssertFalse(create.exists)
+        app.buttons["room.member.b"].tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 3))
         let picker = XCTAttachment(screenshot: app.screenshot())
         picker.name = "Selected Bot capsules"
         picker.lifetime = .keepAlways
@@ -146,36 +211,31 @@ final class HomeInteractionTests: XCTestCase {
     }
 
     @MainActor
-    func testActionsStayBelowReplyAndRespondInPlace() throws {
+    func testLongPressMemberInsertsEditableMention() {
         let app = XCUIApplication()
         app.launchArguments = ["-checkChatControls"]
         app.launch()
-        let bubble = app.descendants(matching: .any).matching(identifier: "incoming.last").firstMatch
-        let copy = app.buttons["reply.copy"]
-        let refresh = app.buttons["reply.refresh"]
-        let play = app.buttons["reply.play"]
-        XCTAssertTrue(copy.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(copy.frame.minY, bubble.frame.maxY - 1)
-        XCTAssertEqual(copy.frame.midX - 8, bubble.frame.minX, accuracy: 1)
-        XCTAssertEqual(refresh.frame.midX - copy.frame.midX, 28, accuracy: 1)
-        XCTAssertEqual(play.frame.midX - refresh.frame.midX, 28, accuracy: 1)
-        copy.tap()
-        let confirmation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Copied'"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [confirmation], timeout: 2), .completed)
+        let status = app.descendants(matching: .any).matching(identifier: "room.reply.status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        status.press(forDuration: 0.6)
+        let member = app.descendants(matching: .any).matching(identifier: "room.reply.b").firstMatch
+        XCTAssertTrue(member.waitForExistence(timeout: 4))
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Copy confirmation below reply"
+        shot.name = "Expanded room speakers"
         shot.lifetime = .keepAlways
         add(shot)
-        let reset = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Copy reply'"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [reset], timeout: 4), .completed)
-        play.tap()
-        XCTAssertEqual(play.label, "Stop")
-        play.tap()
-        XCTAssertEqual(play.label, "Read aloud")
-        refresh.tap()
-        let requests = app.staticTexts["reply.requests"]
-        XCTAssertTrue(requests.waitForExistence(timeout: 3))
-        XCTAssertEqual(requests.label, "1")
+        status.tap()
+        let avatar = app.buttons["@Alpha"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: 10))
+        avatar.press(forDuration: 0.6)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("123")
+        let draft = app.staticTexts["room.mentionDraft"]
+        XCTAssertEqual(draft.label, "a|@Alpha 123")
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        XCTAssertEqual(draft.label, "a|@Alpha")
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(draft.label, "|")
     }
 
     @MainActor
@@ -193,6 +253,7 @@ final class HomeInteractionTests: XCTestCase {
         let tail = app.descendants(matching: .any).matching(identifier: "outgoing.last").firstMatch
         XCTAssertTrue(reply.exists && tail.exists)
         XCTAssertEqual(reply.frame.maxX, tail.frame.maxX, accuracy: 1)
+        XCTAssertEqual(reply.frame.minY - last.frame.maxY, 24, accuracy: 1)
 
         let high = app.buttons["bot.thinking.high"]
         let medium = app.buttons["bot.thinking.medium"]
@@ -279,4 +340,58 @@ final class HomeInteractionTests: XCTestCase {
             XCTAssertTrue(search.waitForExistence(timeout: 4))
         }
     }
+
+    #if HOME_FIXTURE
+    // On a loaded simulator the accessibility snapshot itself can take
+    // several seconds. Query the final state rather than retaining an element
+    // whose transient label was captured before the animation settled.
+    @MainActor
+    private func waitForState(_ id: String, label: String, in app: XCUIApplication) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", id, label))
+            .firstMatch.waitForExistence(timeout: 15)
+    }
+
+    @MainActor
+    func testRoomJumpAnimatesAndHidesItsButton() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkConversationScroll"]
+        app.launch()
+        let table = app.tables.firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 10))
+        table.swipeDown()
+        table.swipeDown()
+        let jump = app.buttons["chat.jumpToLatest"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        XCTAssertTrue(jump.isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Jump button above the composer"
+        shot.lifetime = .keepAlways
+        add(shot)
+        jump.tap()
+        XCTAssertTrue(waitForState("fixture.motion", label: "moving", in: app))
+        // A fading UIKit button remains mounted after it becomes hidden.
+        // Check the actual control state and final offset reported by the host.
+        XCTAssertTrue(waitForState("fixture.jump", label: "hidden at bottom", in: app))
+        if jump.exists { XCTAssertFalse(jump.isHittable) }
+        table.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        XCTAssertTrue(jump.isHittable)
+    }
+
+    @MainActor
+    func testRoomJumpYieldsToANewDrag() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkConversationScroll", "-interruptConversationJump"]
+        app.launch()
+        let table = app.tables.firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 10))
+        table.swipeDown()
+        table.swipeDown()
+        let jump = app.buttons["chat.jumpToLatest"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        jump.tap()
+        XCTAssertTrue(waitForState("fixture.interruption", label: "held", in: app))
+        XCTAssertTrue(jump.isHittable)
+    }
+    #endif
 }

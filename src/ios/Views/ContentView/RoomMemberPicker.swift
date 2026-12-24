@@ -1,4 +1,11 @@
 import SwiftUI
+import UIKit
+
+enum RoomPickerSelectionPolicy {
+    static func removesSelection(text: String, hasMarkedText: Bool) -> Bool {
+        text.isEmpty && !hasMarkedText
+    }
+}
 
 /// Group membership is scoped to the new room. A Bot can be in any number of rooms.
 struct RoomMemberPicker: View {
@@ -14,7 +21,7 @@ struct RoomMemberPicker: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var appeared = false
     @State private var requestedInitialFocus = false
-    @FocusState private var focused: Bool
+    @State private var focused = false
 
     private var members: [BotProfile] {
         selected.compactMap { botStore.bot(id: $0) }.filter { !$0.isPrivate }
@@ -45,7 +52,8 @@ struct RoomMemberPicker: View {
                             .padding(.horizontal, 16)
                             .frame(height: 46)
                             .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                            .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                            .modifier(PsycheFloatingGlassSurface(
+                                shape: Capsule(), tint: PsycheColors.interactivePrimaryBg, interactive: true))
                     }
                     .accessibilityIdentifier("room.create")
                     .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
@@ -118,19 +126,17 @@ struct RoomMemberPicker: View {
                             .accessibilityIdentifier("room.remove." + bot.id)
                             .accessibilityLabel(Text("Remove from selection") + Text(verbatim: " " + bot.name))
                         }
-                        TextField(members.isEmpty ? AppLocalized("Search Bots") : "", text: $query)
-                            .accessibilityLabel(Text("Search Bots"))
-                            .focused($focused)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                            .onSubmit {
+                        RoomPickerSearchField(text: $query, focused: $focused,
+                            placeholder: members.isEmpty ? AppLocalized("Search Bots") : "",
+                            onEmptyBackspace: removeLastSelection,
+                            onSubmit: {
                                 let results = matches
                                 if results.count == 1, let first = results.first, !selected.contains(first.id) {
                                     toggle(first)
                                 }
-                            }
+                            })
                             .frame(width: members.isEmpty ? max(70, geometry.size.width - 52)
-                                   : (query.isEmpty ? 15 : max(90, geometry.size.width * 0.55)))
+                                   : (query.isEmpty ? 30 : max(90, geometry.size.width * 0.55)))
                             .frame(height: 48)
                             .accessibilityIdentifier("room.search")
                             .id("room.search")
@@ -194,6 +200,15 @@ struct RoomMemberPicker: View {
         focused = true
     }
 
+    private func removeLastSelection() {
+        guard !selected.isEmpty else { return }
+        failure = nil
+        withAnimation(PsycheMotion.resolved(.spring(response: 0.28, dampingFraction: 0.84),
+                                            reduceMotion: reduceMotion)) {
+            _ = selected.popLast()
+        }
+    }
+
     private func create() async {
         let bots = members
         guard !saving, bots.count >= 2 else { return }
@@ -207,6 +222,77 @@ struct RoomMemberPicker: View {
             onCreated(room)
         case .failure(let error):
             failure = error.localizedDescription
+        }
+    }
+}
+
+/// UIKit exposes deletion on an empty field and marked text from input methods.
+private struct RoomPickerSearchField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+    let placeholder: String
+    let onEmptyBackspace: () -> Void
+    let onSubmit: () -> Void
+
+    final class Field: UITextField {
+        var onEmptyBackspace: (() -> Void)?
+        override func deleteBackward() {
+            if RoomPickerSelectionPolicy.removesSelection(text: text ?? "", hasMarkedText: markedTextRange != nil) {
+                onEmptyBackspace?()
+            } else {
+                super.deleteBackward()
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: RoomPickerSearchField
+        init(_ parent: RoomPickerSearchField) { self.parent = parent }
+        @objc func changed(_ field: UITextField) {
+            guard field.markedTextRange == nil else { return }
+            parent.text = field.text ?? ""
+        }
+        func textFieldDidChangeSelection(_ textField: UITextField) {
+            DispatchQueue.main.async { [weak self, weak textField] in
+                guard let self, let textField, textField.markedTextRange == nil else { return }
+                self.changed(textField)
+            }
+        }
+        func textFieldDidBeginEditing(_ textField: UITextField) { parent.focused = true }
+        func textFieldDidEndEditing(_ textField: UITextField) { parent.focused = false }
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            guard textField.markedTextRange == nil else { return true }
+            parent.text = textField.text ?? ""
+            parent.onSubmit()
+            return false
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        field.autocorrectionType = .no
+        field.returnKeyType = .search
+        field.font = .preferredFont(forTextStyle: .subheadline)
+        field.textColor = UIColor(PsycheColors.textPrimary)
+        field.accessibilityLabel = AppLocalized("Search Bots")
+        field.accessibilityIdentifier = "room.search"
+        return field
+    }
+    func updateUIView(_ field: Field, context: Context) {
+        context.coordinator.parent = self
+        field.placeholder = placeholder
+        field.onEmptyBackspace = onEmptyBackspace
+        if field.markedTextRange == nil && field.text != text { field.text = text }
+        if focused && !field.isFirstResponder {
+            DispatchQueue.main.async { [weak field] in
+                guard let field, field.window != nil, !field.isFirstResponder else { return }
+                field.becomeFirstResponder()
+            }
+        } else if !focused && field.isFirstResponder {
+            DispatchQueue.main.async { [weak field] in field?.resignFirstResponder() }
         }
     }
 }

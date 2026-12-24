@@ -37,8 +37,8 @@ extension ContentView {
             controls: homeControls,
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
-            topInset: topHeight + 4,
-            bottomInset: max(homeDockClearance, restingInset + HomeDockMetrics.pillHeight) + 20,
+            topInset: topHeight + 14,
+            bottomInset: max(homeDockClearance, restingInset + HomeDockMetrics.pillHeight) + 34,
             botPreviewText: { botPreviewText($0) },
             botTimestamp: { botTimestamp($0) },
             onOpenBot: { openBot($0) },
@@ -66,17 +66,22 @@ extension ContentView {
                     await botRoomStore.togglePin(roomId: room.id)
                 }
             },
-            onDeleteRoom: { room in
-                Task { @MainActor in
-                    await botRoomStore.deleteRoom(id: room.id)
-                }
-            },
+            onDeleteRoom: { deletingRoom = $0 },
             onRoomSettings: { room in
                 searchFocused = false
                 dismissNovaKeyboard()
                 roomSettingsRoom = room
             },
-            onOpenSession: { switchToSession($0, animated: true) }
+            onOpenSession: { switchToSession($0, animated: true) },
+            onOpenHistory: { hit in
+                searchFocused = false
+                switch hit.destination {
+                case .bot(_, let session):
+                    openHistorySession(session, message: hit.messageId)
+                case .room(let id):
+                    navigationPath.append(HomeNavRoute.historyRoom(room: id, message: hit.messageId))
+                }
+            }
         )
         .overlay(alignment: .top) {
             HomeTopFade(height: topHeight)
@@ -115,6 +120,21 @@ extension ContentView {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: botRoomStore.revision) {
             await refreshRoomLastMessagePreviews()
+        }
+        .alert("Delete Room?", isPresented: Binding(
+            get: { deletingRoom != nil }, set: { if !$0 { deletingRoom = nil } }
+        ), presenting: deletingRoom) { room in
+            Button("Delete", role: .destructive) {
+                Task {
+                    if !(await botRoomStore.deleteRoom(id: room.id)) {
+                        PsycheToast.show(AppLocalized("Couldn't delete the room."), duration: 2.4,
+                                         systemImage: "exclamationmark.triangle.fill")
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { room in
+            Text("This permanently deletes \"\(room.name)\" and its room messages.")
         }
     }
 
@@ -287,6 +307,7 @@ private struct HomeBotListScrollBody: View {
     let onDeleteRoom: (BotRoom) -> Void
     let onRoomSettings: (BotRoom) -> Void
     let onOpenSession: (String) -> Void
+    var onOpenHistory: (ChatStore.HomeHit) -> Void = { _ in }
 
     @Namespace private var avatarMotion
     @ObservedObject private var locks = SessionLockStore.shared
@@ -363,7 +384,7 @@ private struct HomeBotListScrollBody: View {
                     }
                     if isSearching {
                         HomeHistoryResults(query: searchQuery, hasNameMatches: !result.rows.isEmpty,
-                                           onOpenSession: onOpenSession, onOpenRoom: onOpenRoom)
+                                           onOpenHit: onOpenHistory)
                     }
                 }
                 .padding(.top, topInset)
@@ -570,6 +591,7 @@ private struct HomeBottomSearchDock: View {
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("Inbox"))
+        .accessibilityIdentifier("home.inbox")
     }
 
     private var filterMenu: some View {
@@ -582,15 +604,19 @@ private struct HomeBottomSearchDock: View {
                 .accessibilityIdentifier("home.filter." + kind.rawValue)
             }
         } label: {
-            PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
-                .foregroundStyle(controls.filter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
-                .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
-                .clipShape(Circle())
-                .modifier(PsycheFloatingGlassSurface(
-                    shape: Circle(),
-                    tint: controls.filter != nil ? PsycheColors.interactivePrimaryBg : nil,
-                    interactive: true
-                ))
+            // Keep the glass material stable while the menu dismisses. Changing
+            // its tint in place used to swap UIKit's snapshot mid-transition.
+            ZStack {
+                Circle()
+                    .fill(PsycheColors.interactivePrimaryBg)
+                    .opacity(controls.filter == nil ? 0 : 1)
+                PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
+                    .foregroundStyle(controls.filter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
+            }
+            .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
+            .animation(PsycheMotion.resolved(.easeInOut(duration: 0.18), reduceMotion: reduceMotion),
+                       value: controls.filter != nil)
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("Filter"))

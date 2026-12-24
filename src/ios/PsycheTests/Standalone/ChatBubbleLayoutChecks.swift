@@ -7,6 +7,9 @@ import CoreGraphics
 @main
 enum ChatBubbleLayoutChecks {
     static func main() {
+        precondition(UserMessageBubbleMetrics.tileSide(count: 1, isMedia: true) == 144)
+        precondition(UserMessageBubbleMetrics.tileSide(count: 1, isMedia: false) == 64)
+        precondition(UserMessageBubbleMetrics.tileSide(count: 2, isMedia: true) == 64)
         let size = CGSize(width: 132, height: 77)
         let single = BubbleNeighbors()
         let first = BubbleNeighbors(below: true)

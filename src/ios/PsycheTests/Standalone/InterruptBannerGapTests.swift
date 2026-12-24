@@ -1,26 +1,6 @@
 #!/usr/bin/env swift
-// [T-interrupt-banner-gap] Session "产品官方X账号注册指南" (2026-10-08 11:11):
-// after Stop, the "Interrupted — tap Resume" banner sat ~2pt under the
-// next-step (user_ask) card above it; after reopening the session the gap was
-// the normal ~10pt (8pt itemSpacing + the footer's 2pt padding), the same as
-// every other pair of rows.
-//
-// The footer's "hug" policy (no itemSpacing above a quiet meta/usage footer,
-// full itemSpacing above a prominent one — typing row, error, resume banner)
-// was written only by the snapshot seed loop. The log shows the order:
-//   11:11:36.161 footer-shape active true→false   (turn ends)
-//   11:11:36.176 [footer] prominent=false + SKIP (items unchanged)
-//   11:11:36.538 Case 1 (tool cancel) … canResume=true
-//   11:11:36.570 footer-shape changed — height caches dropped, NO apply
-// so the banner kept the quiet-footer policy until a fresh apply on reopen
-// (`[footer] idx=136 seeded=48 prominent=true`).
-//
-// Source guards:
-//   - one prominence function, used by the snapshot seed and updateBridge
-//   - a footer shape flip re-applies the policy and re-lays out on change
-//   - setFooterHug reports a change against the layout's default (hug)
-//
-// Run: swift InterruptBannerGapTests.swift
+// The foreground conversation recovers above the composer. Historical errors
+// and the live typing row still take part in the transcript spacing policy.
 import Foundation
 
 var failures = 0
@@ -59,24 +39,27 @@ check("sources readable", ![footerHeight, bridges, snapshot, layout, view].conta
 
 print("[1] One prominence rule")
 let prominent = between(footerHeight, "func isFooterProminent(", "func refreshFooterHug(") ?? ""
-check("resume banner counts as prominent on the last message",
-      prominent.contains("let showsResume = isLastMsg && !hasError\n                && vm.canResume && !vm.isProcessing")
-      && prominent.contains("return hasError || showsResume || isActive"))
+let composer = source("Views/Chat/AIChatView/AIChatView+InputBar.swift")
+check("only historical errors and live activity reserve space in normal chat",
+      prominent.contains("let hasError = footerMsg?.error != nil && !(replyOnly && isLastMsg)")
+      && prominent.contains("return hasError || isActive"))
 check("the snapshot seed uses it (no second copy)",
       snapshot.contains("footerProminent = isFooterProminent(footerMsgId, footerMessage: footerMsg,")
       && !snapshot.contains("let showsResume = isLastMsg"))
-check("premise: the view shows the banner on the same condition",
-      view.contains("if bridge.canResume && message.error == nil {\n                resumeBanner"))
+check("recovery is a floating capsule even on entry",
+      !view.contains("resumeBanner") && composer.contains("vm.canResume")
+      && composer.contains("PsycheFloatingGlassSurface(shape: Capsule()")
+      && composer.contains("if interrupted { vm.resume() } else { vm.retry() }"))
 
 print("[2] A shape flip re-applies the policy")
 let flip = between(bridges, "if !isInitialBridgeSetup, afterShape != beforeShape {", "AppLogger(") ?? ""
 check("updateBridge refreshes the hug next to the height invalidation",
       ordered(flip, ["invalidateFooterHeightCaches(messageId: message.id)",
                      "refreshFooterHug(messageId: message.id, message: message, in: messages)"]))
-check("canResume is part of the footer shape",
-      (between(bridges, "struct FooterHeightShape: Equatable {", "init(") ?? "").contains("let canResume: Bool"))
+check("historical errors participate in the footer shape",
+      (between(bridges, "struct FooterHeightShape: Equatable {", "init(") ?? "").contains("let historicalError: Bool"))
 let refresh = between(footerHeight, "func refreshFooterHug(", "func invalidateFooterHeightCaches(") ?? ""
-check("refresh: update height even if showing actions preserves the hug",
+check("refresh the height even if the spacing policy stays the same",
       ordered(refresh, ["indexPath(for: .assistantFooter(messageId))?.item",
                         "isFooterProminent(messageId, footerMessage: message, messages: messages, vm: vm)",
                         "layout.setEstimatedHeight(footer.estimate, at: idx)",

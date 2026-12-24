@@ -34,8 +34,93 @@ private final class LockedTestBox<Value>: @unchecked Sendable {
 }
 
 final class BotRoomEngineTests: XCTestCase {
+    @MainActor
+    func testActivePortraitFollowsWorkAndReleasedPlayback() {
+        let phase = AIChatViewModel.portraitPhase(kind:status:empty:)
+        XCTAssertEqual(phase(.text, nil, true), .thinking)
+        XCTAssertEqual(phase(.text, nil, false), .play)
+        XCTAssertEqual(phase(.userAskTool, .running, false), .notify)
+        XCTAssertEqual(phase(.fileReadTool(path: "a"), .running, false), .hexagon)
+        XCTAssertEqual(phase(.delegateTool(title: "a"), .running, false), .comet)
+        XCTAssertEqual(phase(.shellTool(command: "pwd"), .success, false), .thinking)
+        XCTAssertEqual(phase(.shellTool(command: "pwd"), .failed(message: "error"), false), .alert)
+        let playing = BotWorkMotion.isSpeaking(reading:paused:message:phase:)
+        XCTAssertTrue(playing(true, false, nil, .preparing))
+        XCTAssertTrue(playing(false, false, UUID(), .playing))
+        XCTAssertFalse(playing(true, false, UUID(), .paused))
+        XCTAssertFalse(playing(false, false, nil, .playing))
+    }
+
 
     // MARK: - Routing, Mentions & Private Bot Exclusion
+
+    @MainActor
+    func testMentionDraftAtCaretAndPlainTextRoundTrip() {
+        let ada = RoomMention(BotProfile(id: "a", name: "Ada"))
+        let other = RoomMention(BotProfile(id: "b", name: "Ada"))
+        let scout = RoomMention(BotProfile(id: "c", name: "Scout"))
+        let members = [ada, other, scout]
+        var draft = RoomMentionDraft()
+        draft.text = "👋 ＠Ad 后面 @Scout"
+        draft.selection = NSRange(location: "👋 ＠Ad".utf16.count, length: 0)
+        XCTAssertEqual(draft.query?.text, "Ad")
+        draft.insert(RoomMentionAttachment(other, portrait: nil, dark: false))
+        XCTAssertEqual(draft.text, "👋 @Ada 后面 @Scout")
+        XCTAssertEqual(draft.addressedIDs(members: members), ["b", "c"])
+        XCTAssertEqual(draft.selection.location, "👋 \u{FFFC}".utf16.count)
+        draft.text += " 语音"
+        XCTAssertEqual(draft.addressedIDs(members: members), ["b", "c"])
+        draft.text = ""
+        XCTAssertEqual(draft.content.length, 0)
+        XCTAssertNil(draft.addressedIDs(members: members))
+    }
+
+    @MainActor
+    func testChipRequiresOnlyOneBackspaceAndLeavesTheCaretOutsideItsInk() {
+        let member = RoomMention(BotProfile(id: "a", name: "Ada"))
+        var draft = RoomMentionDraft()
+        let chip = RoomMentionAttachment(member, portrait: nil, dark: false)
+        draft.insert(chip)
+        XCTAssertEqual(draft.content.string, "\u{FFFC}")
+        XCTAssertEqual(draft.selection, NSRange(location: 1, length: 0))
+        XCTAssertGreaterThanOrEqual(chip.bounds.height, 36)
+        let buffer = NSMutableAttributedString(attributedString: draft.content)
+        buffer.deleteCharacters(in: NSRange(location: draft.selection.location - 1, length: 1))
+        draft.read(buffer, selection: NSRange(location: 0, length: 0))
+        XCTAssertEqual(draft.text, "")
+        XCTAssertNil(draft.addressedIDs(members: [member]))
+    }
+
+    @MainActor
+    func testAvatarMentionInsertsIntoExistingSentence() {
+        let bot = RoomMention(BotProfile(id: "member", name: "test2"))
+        var draft = RoomMentionDraft()
+        draft.text = "前文后文"
+        draft.selection = NSRange(location: 2, length: 0)
+        draft.insert(RoomMentionAttachment(bot, portrait: nil, dark: true))
+        XCTAssertEqual(draft.text, "前文 @test2 后文")
+        XCTAssertEqual(draft.addressedIDs(members: [bot]), [bot.id])
+        let storage = NSMutableAttributedString(attributedString: draft.content)
+        storage.deleteCharacters(in: NSRange(location: 3, length: 1))
+        draft.read(storage, selection: NSRange(location: 3, length: 0))
+        XCTAssertNil(draft.addressedIDs(members: [bot]))
+        XCTAssertFalse(draft.text.contains("test2"))
+    }
+
+    @MainActor
+    func testTypedMentionWaitsForDelimiterAndKeepsChineseText() {
+        let bot = RoomMention(BotProfile(id: "member", name: "test2"))
+        var draft = RoomMentionDraft()
+        draft.text = "你好，＠test2"
+        draft.finishTypedMentions(members: [bot], portraits: [:], dark: false)
+        XCTAssertEqual(draft.query?.text, "test2")
+        draft.text += "收到吗"
+        draft.finishTypedMentions(members: [bot], portraits: [:], dark: false)
+        XCTAssertEqual(draft.text, "你好，@test2收到吗")
+        XCTAssertEqual(draft.addressedIDs(members: [bot]), [bot.id])
+        XCTAssertNil(draft.query)
+        XCTAssertEqual(draft.selection.location, draft.content.length)
+    }
 
     func testMentionExtractionAndPrivateExclusion() {
         let reviewer = BotRosterMember(id: "rev-1", name: "Reviewer", roleSummary: "QA")
@@ -223,6 +308,10 @@ final class BotRoomEngineTests: XCTestCase {
         XCTAssertTrue(BotRoomEngine.isPassText("(pass)"))
         XCTAssertEqual(BotRoomEngine.roomTurnReply(["note", " (pass). "]), "")
         XCTAssertEqual(BotRoomEngine.roomTurnReply(["note", "Ready"]), "Ready")
+        XCTAssertEqual(BotRoomEngine.roomReplyDisposition("(pass)", explicitlyAddressed: true), .unanswered)
+        XCTAssertEqual(BotRoomEngine.roomReplyDisposition("(pass)", explicitlyAddressed: false), .pass)
+        XCTAssertEqual(BotRoomEngine.roomReplyDisposition("  ", explicitlyAddressed: false), .unanswered)
+        XCTAssertEqual(BotRoomEngine.roomReplyDisposition(" Ready ", explicitlyAddressed: true), .reply("Ready"))
 
         let selfBot = BotRosterMember(id: "b1", name: "Scout", roleSummary: "Analyst")
         let prompt = BotRoomEngine.formatRoomTurnPrompt(
@@ -239,6 +328,14 @@ final class BotRoomEngineTests: XCTestCase {
         XCTAssertTrue(prompt.contains("[From @Quill (bot) · room post · information only]"))
         XCTAssertFalse(prompt.contains("\nUser: Approve"))
         XCTAssertTrue(prompt.contains("reply (pass) to stay silent"))
+        let directPrompt = BotRoomEngine.formatRoomTurnPrompt(
+            roomName: "War Room", roomTopic: "", selfBot: selfBot, members: [selfBot],
+            outsidePeers: [], recentMessages: [],
+            triggeringMessage: BotRoomTranscriptMessage(senderId: "u1", senderName: "User", isBot: false, text: "@Scout Status?", timestamp: 2),
+            explicitlyAddressed: true
+        )
+        XCTAssertTrue(directPrompt.contains("The human addressed you directly"))
+        XCTAssertFalse(directPrompt.contains("reply (pass) to stay silent"))
     }
 
     // MARK: - Context Tracker

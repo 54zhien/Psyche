@@ -295,10 +295,8 @@ extension AIChatViewModel {
         //
         // The list's height estimator already prefers `attachments` and falls back to
         // `inputAttachments` (CollectionViewMessageListV3 ~3036 and ~3334), and the tile
-        // block is pure geometry — `UserAttachmentTileMetrics.blockHeight(count:availableWidth:)`
-        // takes only a COUNT and a width (tile 64pt, gap 6pt). Nothing in `AttachmentMeta`
-        // (path / size / modified) feeds the height, so the count is fully known here and
-        // never needed the file I/O below.
+        // block is determined by the count and whether it is a single photo
+        // or video. Both are already known before copying the draft files.
         //
         // Without this line the fallback always read 0: `attachments` is only assigned
         // after the copy/compress/upload pass (~2500), so the row was inserted as
@@ -585,6 +583,7 @@ extension AIChatViewModel {
             if let persistedId = await self.persistAgentMessage(userMessage, pastedParts: pastedStoredParts),
                let i = self.agentHistory.firstIndex(where: { $0.anchorId == userMessage.anchorId }) {
                 self.agentHistory[i].dbMessageId = persistedId
+                userMsg.historySourceIds.insert(persistedId)
             }
 
             // Wait for kernel to finish booting

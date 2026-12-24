@@ -737,6 +737,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     // MARK: - Published State
 
     @Published var messages: [ChatMessage] = []
+    var pendingHistoryMessageId: String?
+    var historyNavigationReady = false
+    var highlightedHistoryMessageId: UUID?
+    @Published var historyTargetMissing = false
+    let historyNavigationSignal = PassthroughSubject<Void, Never>()
     /// [T-in-chat-search] "Search in Chat" for this conversation. Not
     /// @Published: the search bar and the highlighted rows observe it
     /// directly, so typing a query never re-renders the whole chat page.
@@ -1497,6 +1502,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
 
     let speechSynthesizer = AVSpeechSynthesizer()
     let replyPlayback = ReplyPlayback()
+    lazy var portraitMotion = makePortraitMotion()
     lazy var speechDelegate = SpeechFinishedDelegate { [weak self] in
         self?.systemSpeechDidChange()
     }

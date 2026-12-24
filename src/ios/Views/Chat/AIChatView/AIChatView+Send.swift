@@ -97,6 +97,7 @@ extension AIChatView {
     /// `afterVoice`: the call that follows a finished voice wait (see
     /// `submitAfterVoice`) - it must not start another one.
     func performSend(afterVoice: Bool = false) {
+        guard !requestFirstRunAccessIfNeeded() else { return }
         if !afterVoice, deferSendUntilVoiceFinished() { return }
         // Intercept slash commands — execute instead of sending to LLM
         if !vm.isProcessing, vm.tryExecuteInputAsSlashCommand() { return }
@@ -116,11 +117,29 @@ extension AIChatView {
         // onChange binding, so doing it before send() left send() with empty text
         // → "send() GUARD FAILED" and nothing was sent. send() consumes and clears
         // inputText itself; we re-arm voice listening only AFTER it has run.
+        let outgoing = sendSource.capture(
+            text: vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines),
+            files: vm.attachments.filter { $0.loadState == .ready }.map(\.id)
+        )
+        let lastID = vm.messages.last?.id
         vm.send()
+        // The regular and follow-up paths both append synchronously. An
+        // intercepted, blocked or deferred send has no new user row.
+        if let row = vm.messages.last, row.role == .user, row.id != lastID {
+            outgoing?.register(messageID: row.id.uuidString)
+        }
         // [inline-voice] Stay in voice mode after sending — clear the recognized
         // text and re-arm listening for the next utterance (close with ✕).
         if voiceInputActive {
             voiceVM.clearAndRearm()
         }
+    }
+
+    @discardableResult
+    func requestFirstRunAccessIfNeeded() -> Bool {
+        guard !isReadOnly, vm.activeBotId == BotProfile.defaultMainId,
+              BotStore.shared.needsMainBotAccessChoice else { return false }
+        showFirstRunAccess = true
+        return true
     }
 }

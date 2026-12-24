@@ -12,6 +12,9 @@ final class BloubMotionView: UIImageView {
 
     func update(style: BloubStyle, activity: BloubActivity, enabled: Bool) {
         self.style = style
+        if self.activity != activity {
+            link?.preferredFramesPerSecond = activity == .idle ? 12 : 30
+        }
         self.activity = activity
         self.enabled = enabled
         updateClock()
@@ -31,7 +34,7 @@ final class BloubMotionView: UIImageView {
         }
         guard link == nil else { return }
         let clock = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        clock.preferredFramesPerSecond = 30
+        clock.preferredFramesPerSecond = activity == .idle ? 12 : 30
         clock.add(to: .main, forMode: .common)
         link = clock
     }

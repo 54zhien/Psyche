@@ -17,6 +17,23 @@ final class HomeRosterTests: XCTestCase {
                           search: search, timestamp: { $0.updatedAt })
     }
 
+    @MainActor
+    func testRoomFailureSurvivesOtherMemberAndFreshnessWindowUntilResolved() {
+        var room = BotRoom(id: "r", name: "Group", memberBotIds: ["a", "b"])
+        room.deliveries = [RoomDelivery(messageId: "original", botId: "a", roomId: "r",
+            state: .failed, note: "timeout", createdAt: earlier)]
+        room.recordActivity(BotRoomActivityEntry(botId: "b", activity: .idle))
+        func errors(_ value: BotRoom) -> [HomeInboxItem] {
+            HomeInboxResolver.items(bots: [], sessions: [], rooms: [value], pendingApprovals: [],
+                pendingAsks: [], persistedErrors: []).filter { $0.kind == .error }
+        }
+        XCTAssertEqual(HomeStatusSnapshot(rooms: [room]).status(for: room), .failed)
+        XCTAssertEqual(errors(room).map(\.detail), ["timeout"])
+        room.deliveries = []
+        XCTAssertEqual(HomeStatusSnapshot(rooms: [room]).status(for: room), .idle)
+        XCTAssertTrue(errors(room).isEmpty)
+    }
+
     func testPinAndUnpinKeepIdentityAndMixedOrdering() {
         let stars = roster()
         XCTAssertEqual(stars.stars.map(\.id), ["bot:primary", "room:same", "bot:same"])

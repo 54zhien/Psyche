@@ -27,6 +27,42 @@ import Combine
 
 extension CollectionViewMessageListV3.Coordinator {
 
+        /// Home history opens a persisted row, which may belong to a merged
+        /// assistant bubble. Wait for the loaded snapshot before resolving it.
+        func navigateToHistoryMessage() {
+            guard let vm, let target = vm.pendingHistoryMessageId, vm.historyNavigationReady, !vm.isLoadingSession,
+                  let ds = dataSource, let cv = viewController?.collectionView else { return }
+            let resolution = HistoryMessageResolution.resolve(target,
+                rows: vm.messages.map { ($0.id, $0.historySourceIds) }, loaded: vm.hasCompletedInitialLoad)
+            guard case .found(let messageId) = resolution else {
+                guard resolution == .missing else { return }
+                vm.pendingHistoryMessageId = nil
+                vm.historyTargetMissing = true
+                return
+            }
+            let items = ds.snapshot().itemIdentifiers
+            guard let index = items.firstIndex(where: { Self.messageId(of: $0) == messageId }) else { return }
+            vm.pendingHistoryMessageId = nil
+            vm.highlightedHistoryMessageId = messageId
+            scrollMode = .userBrowsing
+            clampAfterSessionLoad = false
+            cancelBottomJump()
+            var snapshot = ds.snapshot()
+            let highlighted = items.filter { Self.messageId(of: $0) == messageId }
+            snapshot.reconfigureItems(highlighted)
+            ds.apply(snapshot, animatingDifferences: false)
+            cv.layoutIfNeeded()
+            cv.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredVertically, animated: false)
+            syncScrollFlags()
+            DispatchQueue.main.async { [weak self, weak cv] in
+                guard let self, let cv, !cv.isTracking, !cv.isDecelerating,
+                      self.scrollMode == .userBrowsing, self.vm?.highlightedHistoryMessageId == messageId,
+                      let current = self.dataSource?.snapshot().itemIdentifiers.firstIndex(where: { Self.messageId(of: $0) == messageId }) else { return }
+                cv.layoutIfNeeded()
+                cv.scrollToItem(at: IndexPath(item: current, section: 0), at: .centeredVertically, animated: false)
+            }
+        }
+
         /// Points the conversation's search at this list.
         func bindChatSearch(_ vm: AIChatViewModel) {
             vm.chatSearch.onNavigate = { [weak self] match in

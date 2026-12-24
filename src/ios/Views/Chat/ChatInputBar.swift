@@ -161,6 +161,7 @@ struct TranscriptHeightKey: PreferenceKey {
 struct InputAttachmentGridView: View {
     let attachments: [InputAttachment]
     var loadingVideoCount: Int = 0
+    var sendSource: ComposerSendSource?
     let onRemove: (InputAttachment) -> Void
     var onMove: ((_ fromID: UUID, _ toID: UUID) -> Void)?
 
@@ -179,7 +180,7 @@ struct InputAttachmentGridView: View {
                     onRemove(attachment)
                 }, onPreview: {
                     previewTarget = AttachmentPreviewTarget(id: attachment.id)
-                })
+                }, sendSource: sendSource)
                 .opacity(draggingID == attachment.id ? 0.4 : 1)
                 .onDrag {
                     draggingID = attachment.id
@@ -296,6 +297,7 @@ struct AttachmentChip: View {
     /// [T-input-attachment-preview-index] Tap on a loaded chip; the grid
     /// presents the preview.
     let onPreview: () -> Void
+    var sendSource: ComposerSendSource?
     @State private var cachedImage: UIImage? = nil
 
     var body: some View {
@@ -322,6 +324,11 @@ struct AttachmentChip: View {
                     thumbnailChip(image: cachedImage, isVideo: true)
                 } else {
                     fileChip
+                }
+            }
+            .background {
+                if let sendSource {
+                    ComposerSendOrigin(source: sendSource, file: attachment.id, preview: cachedImage, name: attachment.fileName)
                 }
             }
             .onAppear { loadThumbnailIfNeeded() }
@@ -695,8 +702,26 @@ private struct CodeBlockCopyButton: View {
 /// landed. Both sides now read the same numbers; changing a tile's size here
 /// updates the estimator by construction.
 enum UserAttachmentTileMetrics {
-    /// Rendered tile edge length (square).
-    static let tile: CGFloat = 64
+    static let tile = UserMessageBubbleMetrics.tileSide(count: 2, isMedia: false)
+
+    static func side(_ files: [AttachmentMeta]) -> CGFloat {
+        UserMessageBubbleMetrics.tileSide(count: files.count,
+            isMedia: files.first.map { $0.isImage || $0.isVideo } ?? false)
+    }
+
+    static func side(_ files: [InputAttachment]) -> CGFloat {
+        UserMessageBubbleMetrics.tileSide(count: files.count,
+            isMedia: files.first.map { $0.kind == .image || $0.kind == .video } ?? false)
+    }
+
+    static func side(for message: ChatMessage) -> CGFloat {
+        message.attachments.isEmpty ? side(message.inputAttachments) : side(message.attachments)
+    }
+
+    static func cacheKey(for message: ChatMessage) -> String {
+        let count = message.attachments.isEmpty ? message.inputAttachments.count : message.attachments.count
+        return String(count) + (side(for: message) > tile ? "m" : "")
+    }
     /// FlowLayout hSpacing / vSpacing between tiles.
     static let gap: CGFloat = 6
     /// Spacing between the tile block and the text bubble in `userRow`'s VStack.
@@ -712,8 +737,9 @@ enum UserAttachmentTileMetrics {
 
     /// Total height of the tile block (excluding the text bubble), including
     /// the VStack spacing that separates it from the bubble.
-    static func blockHeight(count: Int, availableWidth: CGFloat) -> CGFloat {
+    static func blockHeight(count: Int, side: CGFloat, availableWidth: CGFloat) -> CGFloat {
         guard count > 0 else { return 0 }
+        if count == 1 { return side + vStackSpacing }
         let perRow = tilesPerRow(availableWidth: availableWidth)
         let rows = ceil(CGFloat(count) / CGFloat(perRow))
         return rows * tile + (rows - 1) * gap + vStackSpacing
@@ -728,7 +754,7 @@ struct UserAttachmentList: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.openImageGallery) private var openImageGallery
 
-    private let tileSize: CGFloat = UserAttachmentTileMetrics.tile
+    private var tileSize: CGFloat { UserAttachmentTileMetrics.side(attachments) }
 
     /// All image attachments in this message, in original order. Used to
     /// populate the paged gallery when the user taps any single image tile.
@@ -739,21 +765,26 @@ struct UserAttachmentList: View {
     var body: some View {
         FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
             ForEach(attachments) { meta in
-                if meta.isImage {
-                    AsyncImageTile(meta: meta, tileSize: tileSize) {
-                        openGallery(startingAt: meta)
-                    }
-                } else if meta.isVideo {
-                    AsyncVideoTile(meta: meta, tileSize: tileSize)
-                } else if meta.pastedId != nil {
-                    pastedTile(meta)
-                } else {
-                    fileTile(meta, searchKey: searchMessageId.flatMap { mid in
-                        attachments.firstIndex(where: { $0.id == meta.id }).map {
-                            ChatSearchUnitKey(messageId: mid, blockId: nil, field: .attachmentName($0))
+                Group {
+                    if meta.isImage {
+                        AsyncImageTile(meta: meta, tileSize: tileSize) {
+                            openGallery(startingAt: meta)
                         }
-                    })
+                    } else if meta.isVideo {
+                        AsyncVideoTile(meta: meta, tileSize: tileSize)
+                    } else if meta.pastedId != nil {
+                        pastedTile(meta)
+                    } else {
+                        fileTile(meta, searchKey: searchMessageId.flatMap { mid in
+                            attachments.firstIndex(where: { $0.id == meta.id }).map {
+                                ChatSearchUnitKey(messageId: mid, blockId: nil, field: .attachmentName($0))
+                            }
+                        })
+                    }
                 }
+                .sendDestination(searchMessageId?.uuidString, part: .file(
+                    attachments.firstIndex { $0.id == meta.id } ?? -1
+                ))
             }
         }
     }
@@ -918,21 +949,27 @@ private struct WebAppAddToHomeMenuModifier: ViewModifier {
 /// Async image tile — loads and decodes off the main thread, caches via NativeMediaImageCache.
 struct QueuedAttachmentPreview: View {
     let attachments: [InputAttachment]
+    var messageID: UUID?
 
-    private let tileSize: CGFloat = UserAttachmentTileMetrics.tile
+    private var tileSize: CGFloat { UserAttachmentTileMetrics.side(attachments) }
 
     var body: some View {
         FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
             ForEach(attachments) { attachment in
-                switch attachment.kind {
-                case .image:
-                    AsyncCacheURLImageTile(cacheURL: attachment.cacheURL, tileSize: tileSize)
-                        .opacity(0.7)
-                case .video:
-                    placeholderTile(icon: "film", fileName: attachment.fileName)
-                case .document:
-                    placeholderTile(icon: "doc.fill", fileName: attachment.fileName)
+                Group {
+                    switch attachment.kind {
+                    case .image:
+                        AsyncCacheURLImageTile(cacheURL: attachment.cacheURL, tileSize: tileSize)
+                            .opacity(0.7)
+                    case .video:
+                        placeholderTile(icon: "film", fileName: attachment.fileName)
+                    case .document:
+                        placeholderTile(icon: "doc.fill", fileName: attachment.fileName)
+                    }
                 }
+                .sendDestination(messageID?.uuidString, part: .file(
+                    attachments.firstIndex { $0.id == attachment.id } ?? -1
+                ))
             }
         }
     }

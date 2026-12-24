@@ -17,6 +17,7 @@ import UIKit
 struct RoomMessageAttachmentsView: View {
     let attachments: [BotRoomAttachment]
     var alignment: HorizontalAlignment = .trailing
+    var messageID: String?
 
     @State private var previewContext: RoomAttachmentPreviewContext?
 
@@ -61,6 +62,7 @@ struct RoomMessageAttachmentsView: View {
                             RoomAttachmentFileRow(attachment: attachment)
                         }
                         .buttonStyle(PsychePressableButtonStyle())
+                        .sendDestination(messageID, part: .file(index(of: attachment)))
                         .accessibilityLabel(Text("Preview attachment: \(displayName(for: attachment))"))
                     }
                 }
@@ -73,6 +75,10 @@ struct RoomMessageAttachmentsView: View {
                 onDone: { previewContext = nil }
             )
         }
+    }
+
+    private func index(of attachment: BotRoomAttachment) -> Int {
+        attachments.firstIndex { $0.id == attachment.id } ?? -1
     }
 
     // MARK: - Media Grid
@@ -132,6 +138,7 @@ struct RoomMessageAttachmentsView: View {
             }
         }
         .buttonStyle(PsychePressableButtonStyle())
+        .sendDestination(messageID, part: .file(index(of: attachment)))
         .accessibilityLabel(Text("Preview attachment: \(displayName(for: attachment))"))
     }
 

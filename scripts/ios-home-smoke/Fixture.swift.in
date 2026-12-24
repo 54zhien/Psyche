@@ -11,6 +11,8 @@ struct FixtureApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
                 ChatControlsFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkConversationScroll") {
+                ConversationScrollFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkGroupControls") {
                 GroupControlsFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkRoomSettings") {
@@ -19,6 +21,94 @@ struct FixtureApp: App {
                 SendFocusFixture()
             } else {
                 Fixture()
+            }
+        }
+    }
+}
+
+/// Exercises the production room transcript and jump visibility in the smoke host.
+private struct ConversationScrollFixture: View {
+    private struct Row: Identifiable, Equatable { let id: Int }
+    // More than four viewports while keeping XCTest snapshots fast.
+    private let rows = (0..<56).map { Row(id: $0) }
+    @State private var indicator = ChatScrollIndicator.Source()
+    @State private var away = false
+    @State private var jump = 0
+    @State private var startOffset: CGFloat?
+    @State private var observedMotion = false
+    @State private var hiddenAtBottom = false
+
+    private func jumpControl(in view: UIView) -> ConversationJumpButton.Control? {
+        if let button = view as? ConversationJumpButton.Control { return button }
+        for child in view.subviews {
+            if let found = jumpControl(in: child) { return found }
+        }
+        return nil
+    }
+    @State private var interruption = "waiting"
+
+    private func jumpToBottom() {
+        startOffset = indicator.scrollView?.contentOffset.y
+        observedMotion = false
+        hiddenAtBottom = false
+        jump += 1
+        if ProcessInfo.processInfo.arguments.contains("-interruptConversationJump") {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard let scroll = indicator.scrollView else { return }
+                // Deliver the same delegate event a new drag delivers.
+                scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+                let y = max(-scroll.contentInset.top, scroll.contentOffset.y - 60)
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
+                interruption = "interrupted"
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                interruption = abs(scroll.contentOffset.y - y) < 2 ? "held" : "moved"
+            }
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            RoomTranscript(rows: rows, style: 0, top: 60, bottom: 80, jump: jump,
+                           indicator: indicator, away: $away) { row in
+                Text("Message \(row.id)")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 72)
+                    .accessibilityIdentifier("fixture.row.\(row.id)")
+            }
+            Text("Composer")
+                .frame(maxWidth: .infinity)
+                .frame(height: 64)
+                .background { ConversationBottomFade() }
+            VStack(spacing: 0) {
+                Text(observedMotion ? "moving" : "waiting")
+                    .accessibilityIdentifier("fixture.motion")
+                Text(interruption).accessibilityIdentifier("fixture.interruption")
+                Text(hiddenAtBottom ? "hidden at bottom" : "not settled")
+                    .accessibilityIdentifier("fixture.jump")
+                Spacer()
+            }
+            .frame(height: 50)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            ConversationJumpButton(visible: away, action: jumpToBottom)
+                .frame(width: 44, height: 44)
+                .padding(.trailing, 16)
+                .padding(.bottom, 72)
+        }
+        .onReceive(Timer.publish(every: 1 / 60, on: .main, in: .common).autoconnect()) { _ in
+            guard jump > 0, !hiddenAtBottom, let scroll = indicator.scrollView else { return }
+            let y = scroll.contentOffset.y
+            let bottom = max(-scroll.contentInset.top, scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height)
+            if observedMotion, !away, abs(bottom - y) < 2, let window = scroll.window,
+               let button = jumpControl(in: window), button.isHidden, !button.isUserInteractionEnabled {
+                hiddenAtBottom = true
+            }
+            if let startOffset, abs(y - startOffset) > 10 && abs(bottom - y) > 10 {
+                observedMotion = true
+                self.startOffset = nil
             }
         }
     }
@@ -56,7 +146,7 @@ struct ChatStore {
     func homeHistory(query: String, excluding locked: Set<String>) async -> [HomeHit] {
         let text = "Recheck Alpha tomorrow"
         guard SearchKeywords.firstHit(in: text, terms: SearchKeywords.terms(query)) != nil else { return [] }
-        return [HomeHit(id: "message", destination: .bot(id: "b", session: "sample"), date: Date(), snippet: text)]
+        return [HomeHit(id: "message", messageId: "message", destination: .bot(id: "b", session: "sample"), date: Date(), snippet: text)]
     }
 }
 
@@ -64,6 +154,7 @@ private struct Fixture: View {
     @State private var activeToolSheet: String?
     @State private var navigationPath = NavigationPath()
     @State private var homeControls = HomeListControls()
+    @State private var openedHistoryId: String?
     @State private var searchFocused = false
     @State private var keyboardTop: CGFloat?
     @State private var homeDockClearance: CGFloat = 0
@@ -108,7 +199,8 @@ private struct Fixture: View {
             onOpenBot: { _ in }, onEditBot: { _ in }, onNewBot: { _ in },
             onTogglePin: { _ in }, onDeleteBot: { _ in }, onOpenRoom: { _ in },
             onToggleRoomPin: { _ in }, onDeleteRoom: { _ in },
-            onRoomSettings: { _ in }, onOpenSession: { _ in }
+            onRoomSettings: { _ in }, onOpenSession: { _ in },
+            onOpenHistory: { openedHistoryId = $0.messageId }
         )
         // OVERLAYS
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { note in
@@ -116,6 +208,11 @@ private struct Fixture: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
             keyboardTop = nil
+        }
+        .overlay(alignment: .center) {
+            if let openedHistoryId {
+                Text(verbatim: openedHistoryId).accessibilityIdentifier("home.history.opened")
+            }
         }
         .overlay {
             if let keyboardTop {

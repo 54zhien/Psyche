@@ -64,7 +64,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ${{ inputs.intel_runner && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 40
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Run home controls in a simulator host
@@ -82,6 +82,8 @@ jobs:
           runtimes = json.load(sys.stdin)["devices"]
           print(next(d["udid"] for r in sorted(runtimes, reverse=True) if "iOS-26" in r
                      for d in runtimes[r] if d["name"].startswith("iPhone")))')
+          # A cold simulator can time out the first launch before any assertions run.
+          xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild test -project HomeSmoke.xcodeproj -scheme HomeSmoke \
             -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/Home.xcresult"
@@ -159,6 +161,15 @@ jobs:
             src/ios/PsycheTests/Standalone/BotMCPCommandGuardChecks.swift \
             -o "$RUNNER_TEMP/psyche-bot-mcp-guard-checks"
           "$RUNNER_TEMP/psyche-bot-mcp-guard-checks"
+
+      - name: Verify room writes, recovery, history and migration
+        run: |
+          set -euo pipefail
+          python3 -I scripts/ios-unit-tests/room_reliability.py
+          python3 -I scripts/ios-unit-tests/room_reliability.py --schema "$RUNNER_TEMP/rooms.sql"
+          xcrun swiftc -parse-as-library src/ios/Agent/Bots/{BotModels,BotPeerRoster,BotRoomEngine,BotRoomModels,RoomSyncDocument,ChatStore+RoomCloud,ChatStore+Rooms,ChatStore+RoomDeliveries,ChatStore+RoomHistory}.swift \
+            src/ios/Agent/Backup/{BackupFormat,BackupCrypto}.swift scripts/ios-unit-tests/room_store.swift -lsqlite3 -o "$RUNNER_TEMP/check-rooms"
+          "$RUNNER_TEMP/check-rooms" "$RUNNER_TEMP/rooms.sql"
 
       - name: Verify BackupBotRecord wire format
         run: |
@@ -349,10 +360,15 @@ jobs:
           xcrun swiftc src/ios/Agent/Bots/ConversationInputs.swift \
             src/ios/PsycheTests/Standalone/ConversationInputChecks.swift -o "$RUNNER_TEMP/psyche-input-checks"
           "$RUNNER_TEMP/psyche-input-checks"
+          xcrun swiftc src/ios/Agent/BrowserUse/BrowserAddress.swift \
+            src/ios/Views/ContentView/RoomScrollPosition.swift \
+            src/ios/Views/DesignSystem/ConversationSendMotion.swift \
+            src/ios/PsycheTests/Standalone/ConversationSurfaceChecks.swift -o "$RUNNER_TEMP/psyche-surface-checks"
+          "$RUNNER_TEMP/psyche-surface-checks"
           xcrun swiftc src/ios/Views/DesignSystem/PsycheChatBubble.swift \
             src/ios/PsycheTests/Standalone/ChatBubbleLayoutChecks.swift -o "$RUNNER_TEMP/psyche-bubble-checks"
           "$RUNNER_TEMP/psyche-bubble-checks"
-          for check in ChatModelSelectionTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests; do
+          for check in ChatModelSelectionTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests InterruptBannerGapTests RetryBadgeFooterGapTests; do
             xcrun swift "$PWD/src/ios/PsycheTests/Standalone/$check.swift"
           done
 

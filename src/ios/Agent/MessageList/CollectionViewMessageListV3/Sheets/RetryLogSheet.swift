@@ -2,8 +2,7 @@
 //  RetryLogSheet.swift
 //  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
 //
-//  Retry marker in front of "<name> is thinking…" and the retry log sheet it
-//  opens [T-retry-log-sheet].
+//  Retry log opened from the floating conversation notice.
 //
 //  File map and split rules: CollectionViewMessageListV3.swift (this folder).
 //
@@ -12,28 +11,6 @@ import SwiftUI
 import UIKit
 import Combine
 import UniformTypeIdentifiers
-
-// MARK: - Retry marker + details [T-retry-log-sheet]
-
-/// The yellow marker in front of "<name> is thinking…" while a retry is under
-/// way. Sized to the indicator's line so it never changes the footer height.
-struct RetryMarkerButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            PsycheIconView(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.black.opacity(0.75))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Color.yellow)
-                .clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Retry details"))
-    }
-}
 
 /// The current run's retry log. Live while the run goes on; if the run ends
 /// with the sheet open (the store drops the log), the last record seen stays

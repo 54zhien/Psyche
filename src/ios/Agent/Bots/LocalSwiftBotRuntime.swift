@@ -102,6 +102,15 @@ final class LocalSwiftBotRuntime: BotRuntime {
             continuation.finish()
             return
         }
+        if session.source == "room" {
+            guard let roomID = BotRoom.roomId(sessionId: session.id, botId: request.botId),
+                  await ChatStore.shared.canRunRoomTurn(roomId: roomID, botId: request.botId),
+                  !Task.isCancelled else {
+                continuation.yield(.cancelled)
+                continuation.finish()
+                return
+            }
+        }
         let baselineCount = vm.messages.count
         let turnId = UUID().uuidString
 

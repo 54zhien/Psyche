@@ -63,6 +63,17 @@ final class BackupCryptoTests: XCTestCase {
         XCTAssertEqual(try roundTrip(plaintext), plaintext)
     }
 
+    func testInMemorySecretsUseTheSameAuthenticatedFraming() throws {
+        let plaintext = Data(repeating: 0x73, count: BackupCrypto.segmentSize + 17)
+        let encrypted = try BackupCrypto.encryptData(plaintext, key: key(), path: "secrets.json.enc")
+        let src = try file("secrets.json.enc", encrypted)
+        let dest = dir.appendingPathComponent("decoded")
+        try BackupCrypto.decryptFile(at: src, to: dest, key: key(), path: "secrets.json.enc")
+        XCTAssertEqual(try Data(contentsOf: dest), plaintext)
+        XCTAssertThrowsError(try BackupCrypto.decryptFile(at: src, to: dest, key: key(),
+                                                         path: "data/other.json.enc"))
+    }
+
     /// Exactly one segment — the boundary where an off-by-one in the length
     /// prefix or the read loop would show up.
     func testExactlyOneSegmentRoundTrips() throws {

@@ -141,6 +141,29 @@ private struct HomeStarTile<Avatar: View>: View {
 
 /// Include the editable appearance in SwiftUI's inputs so an unchanged ID
 /// still invalidates both the cached still image and the live portrait.
+private struct HomeMotionAvatar: View {
+    let bot: BotProfile
+    let status: HomeFilterKind
+    let size: CGFloat
+    let roomID: String?
+    let ringWidth: CGFloat
+    @ObservedObject var work: BotWorkMotion
+    @ObservedObject private var rooms = BotRoomOrchestrator.shared
+
+    private var activity: BloubActivity {
+        if status == .needsReply { return .notify }
+        if let room = rooms.portraitMotion(botID: bot.id, roomID: roomID) { return room }
+        if work.phase != .idle && work.phase != .egg { return work.phase }
+        return status.portraitActivity
+    }
+
+    var body: some View {
+        BloubAvatar(name: bot.name, size: size, ringWidth: ringWidth, activity: activity,
+                    live: roomID == nil || activity != .idle,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+    }
+}
+
 struct HomeBotPortrait: View {
     let bot: BotProfile
     let status: HomeFilterKind
@@ -148,9 +171,8 @@ struct HomeBotPortrait: View {
     @ObservedObject private var badges = SessionBadgeStore.shared
 
     var body: some View {
-        BloubAvatar(name: bot.name, size: size,
-                    activity: status.portraitActivity, live: status == .working || status == .needsReply,
-                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+        HomeMotionAvatar(bot: bot, status: status, size: size, roomID: nil,
+                         ringWidth: 0, work: BotWorkMotion.home(for: bot))
             .overlay(alignment: .topLeading) {
                 if let id = bot.activeSessionId, badges.hasUnread(for: id) {
                     Circle().fill(Color.blue)
@@ -187,7 +209,7 @@ struct HomeRoomAvatarView: View {
     let statusForBot: (BotProfile) -> HomeFilterKind
     let size: CGFloat
 
-    private var shown: [BotProfile] { Array(members.prefix(members.count > 4 ? 3 : 4)) }
+    private var shown: [BotProfile] { Array(members.prefix(3)) }
 
     var body: some View {
         let count = members.count
@@ -202,19 +224,23 @@ struct HomeRoomAvatarView: View {
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, bot in
                 let status = statusForBot(bot)
-                BloubAvatar(name: bot.name, size: side,
-                            ringWidth: count > 1 ? HomeDockMetrics.avatarRingWidth(for: side) : 0,
-                            activity: status.portraitActivity, live: status == .working,
-                            shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                HomeMotionAvatar(bot: bot, status: status, size: side, roomID: room.id,
+                                 ringWidth: count > 1 ? HomeDockMetrics.avatarRingWidth(for: side) : 0,
+                                 work: BotWorkMotion.home(for: bot))
                     .offset(offset(i, count: count))
             }
-            if count > 4 {
+            if count > 3 {
                 Text(verbatim: "+\(count - 3)")
                     .font(.system(size: size * 0.27, weight: .bold))
                     .foregroundStyle(PsycheColors.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
-                    .frame(width: side)
+                    .frame(width: side, height: side)
+                    .background(PsycheColors.bgSecondary, in: Circle())
+                    .overlay {
+                        Circle().strokeBorder(PsycheColors.bgCanvas,
+                                              lineWidth: HomeDockMetrics.avatarRingWidth(for: side))
+                    }
                     .offset(offset(3, count: count))
                     .offset(y: size >= HomeDockMetrics.starAvatarSize ? -size * 0.10 : 0)
             }

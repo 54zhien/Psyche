@@ -22,17 +22,8 @@ extension CollectionViewMessageListV3.Coordinator {
 
         // MARK: - Footer spacing policy
 
-        func isReplyActionCandidate(_ message: ChatMessage, vm: AIChatViewModel) -> Bool {
-            onRetryLast != nil && vm.remoteDeviceId == nil && !peerControlMessageIDs.contains(message.id)
-                && message.role == .assistant && message.error == nil && !message.isCompactedHistory
-                && message.blocks.contains {
-                    if case .text = $0.kind { return $0.isReplyContent }
-                    return false
-                }
-        }
-
         /// [T-ios-footer-hug] Whether a footer shows prominent content (error
-        /// banner, resume banner, typing indicator) and so keeps the full
+        /// banner or typing indicator) and so keeps the full
         /// itemSpacing above it, instead of hugging the block above like the
         /// quiet meta/usage row. Mirrors BridgedAssistantFooterV3's sections.
         ///
@@ -41,49 +32,16 @@ extension CollectionViewMessageListV3.Coordinator {
         func isFooterProminent(_ footerMsgId: UUID, footerMessage footerMsg: ChatMessage?,
                                messages: [ChatMessage], vm: AIChatViewModel) -> Bool {
             let isLastMsg = messages.last?.id == footerMsgId
-            let hasError = footerMsg?.error != nil
-            let showsResume = isLastMsg && !hasError
-                && vm.canResume && !vm.isProcessing
-            // [T-ios-first-block-footer-gap] `isActive` must mirror
-            // the VIEW's typing-indicator condition VERBATIM, which
-            // is `bridge.isActiveMessage && !hasVisibleContent`.
-            // The `hasVisibleContent` half was missing here, so this
-            // seed said "prominent" (48pt) for the whole turn while
-            // `BridgedAssistantFooterV3` had already stopped drawing
-            // the indicator the moment the first block appeared.
-            //
-            // That mismatch is why invalidating the footer was not
-            // enough: the log shows `[footer-collapse] … invalidated`
-            // immediately followed by `[footer] seeded=48
-            // prominent=true` in the SAME pass — the seed re-applied
-            // the stale 48pt a few lines later, so the frame never
-            // actually shrank and `stale-height held=48 needs=22`
-            // kept firing.
-            //
-            // [T-ios-typing-indicator-scope] Same single source of
-            // truth the view uses, so the seeded height and the
-            // rendered row can never disagree.
-            //
-            // [T-queued-candidate-spacing] "Active" is the live
-            // tail, like the bridge: with a queued candidate
-            // below, `isLastMsg` is false for the reply in
-            // progress, so its "is thinking…" row was seeded as a
-            // quiet footer and glued to the tool row above it.
+            let hasError = footerMsg?.error != nil && !(replyOnly && isLastMsg)
             let isLiveTail = Self.liveTailMessage(in: messages)?.id == footerMsgId
             let isActive = isLiveTail && vm.isProcessing
                 && (footerMsg?.shouldShowTypingIndicator(replyOnly: replyOnly) ?? false)
-            return hasError || showsResume || isActive
+            return hasError || isActive
         }
 
         /// [T-interrupt-banner-gap] Re-apply the hug policy for one footer
         /// outside a snapshot apply.
         ///
-        /// The policy used to be written only by the snapshot seed loop. Stop
-        /// sets `canResume` AFTER the last apply of the turn (which, with the
-        /// item list unchanged, is skipped anyway), so the resume banner kept
-        /// the "quiet footer" policy and sat glued to the row above (~2pt gap
-        /// instead of the 8pt itemSpacing) until the session was reopened and
-        /// a fresh apply re-evaluated it.
         func refreshFooterHug(messageId: UUID, message: ChatMessage, in messages: [ChatMessage]) {
             guard let vm,
                   let layout = viewController?.messageListLayout,
@@ -91,19 +49,8 @@ extension CollectionViewMessageListV3.Coordinator {
                   let idx = ds.indexPath(for: .assistantFooter(messageId))?.item
             else { return }
             let prominent = isFooterProminent(messageId, footerMessage: message, messages: messages, vm: vm)
-            // Empty → action bar preserves the hug but changes the row height.
-            // Its diffable identity is unchanged, so no cell provider will
-            // run to repair the old estimate after streaming completes.
-            let bridge = cellBridges[messageId]
-            let footer = ReplyFooterLayout(
-                showsActions: bridge?.showsReplyActions == true, prominent: prominent,
-                showsUsage: bridge?.showUsage == true
-            )
+            let footer = ReplyFooterLayout(prominent: prominent, showsUsage: cellBridges[messageId]?.showUsage == true)
             layout.setEstimatedHeight(footer.estimate, at: idx)
-            if let fixed = footer.fixedHeight, let cv = viewController?.collectionView,
-               let cell = cv.cellForItem(at: IndexPath(item: idx, section: 0)) as? AssistantFooterCellV3 {
-                cell.seedMeasuredHeight(fixed, width: cv.bounds.width)
-            }
             layout.setFooterHug(!prominent, at: idx)
             layout.invalidateLayout()
             AppLogger(category: "BottomGapDiag").info(
@@ -117,8 +64,8 @@ extension CollectionViewMessageListV3.Coordinator {
         /// VISIBLE assistant-footer cell, both cell-side and layout-side.
         ///
         /// Needed because the footer's height is driven by `@Published` state on
-        /// `CellStateBridgeV2` (`showUsage`, `isActiveMessage`, `canResume`,
-        /// the auto-retry fields) rather than by the message content that forms
+        /// `CellStateBridgeV2` (`showUsage`, `isActiveMessage`, `recoveryInComposer`)
+        /// rather than by the message content that forms
         /// the diffable item identity. Those flips re-render the SwiftUI body
         /// in place without changing the snapshot, so nothing on the normal
         /// invalidation path (applyContentConfiguration / prepareForReuse) ever

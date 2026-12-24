@@ -75,16 +75,6 @@ extension AIChatViewModel {
         syncSpeechStateToGlobal()
     }
 
-    /// An inline speaker tap is a one-shot request. It must not enable
-    /// automatic read-aloud for future replies or for other conversations.
-    func toggleReplyPlayback(_ message: ChatMessage) {
-        if replyPlayback.messageID == message.id {
-            stopSpeechForThisSession()
-        } else {
-            readReplyFromStart(message)
-        }
-    }
-
     func readReplyFromStart(_ message: ChatMessage) {
         // Build the reply's plain text from its text blocks.
         let fullText = message.blocks

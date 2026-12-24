@@ -148,6 +148,13 @@ extension BackupImporter {
         var report = CategoryReport(category: BackupCategory.chats.rawValue)
         let store = ChatStore.shared
         let dataDir = root.appendingPathComponent("data", isDirectory: true)
+        let rooms = try await importRooms(root: root, fileIndex: fileIndex)
+        report.imported += rooms.imported
+        report.skipped += rooms.skipped
+        report.unreadable += rooms.unreadable
+        report.filesWritten += rooms.files
+        report.bytesWritten += rooms.bytes
+        report.missingBlobs += rooms.missing
 
         // Folders first: sessions carry a folderId, and applying the folder
         // beforehand means the reference resolves immediately.
@@ -170,6 +177,14 @@ extension BackupImporter {
                 report.unreadable += 1
                 continue
             }
+            if session.source == "room" {
+                guard let bot = session.botId,
+                      let roomId = BotRoom.roomId(sessionId: sid, botId: bot),
+                      rooms.created.contains(roomId) else {
+                    report.skipped += 1
+                    continue
+                }
+            }
             // Refuse rather than silently skip: a running agent loop owns its
             // message list, and writing under it would scramble sort_order.
             if await store.isSessionRunning(sid) {
@@ -189,7 +204,9 @@ extension BackupImporter {
         }
 
         var restoredMessageIds: [String] = []
+        let allowedSessions = Set(restoredSessionIds)
         for msg in readJSONL(dataDir, base: "messages", as: RawMessage.self) {
+            guard allowedSessions.contains(msg.sessionId) else { report.skipped += 1; continue }
             guard let partsJson = encodeParts(msg.parts) else {
                 report.unreadable += 1
                 continue
@@ -214,6 +231,7 @@ extension BackupImporter {
         }
 
         for marker in readJSONL(dataDir, base: "compact_markers", as: CompactMarker.self) {
+            guard allowedSessions.contains(marker.sessionId) else { report.skipped += 1; continue }
             switch await store.restoreCompactMarker(marker) {
             case .inserted: report.imported += 1
             case .updated: report.updated += 1
@@ -227,14 +245,15 @@ extension BackupImporter {
             destinationFor: { path in
                 // "chats/<sid>/<rel…>" → Library/PsycheChat/psyche/<sid>/<rel…>
                 let parts = path.split(separator: "/", maxSplits: 2).map(String.init)
-                guard parts.count >= 3, parts[0] == "chats" else { return nil }
+                guard parts.count >= 3, parts[0] == "chats",
+                      allowedSessions.contains(parts[1]) else { return nil }
                 return AIChatViewModel.psychePersistentBase
                     .appendingPathComponent(parts[1], isDirectory: true)
                     .appendingPathComponent(parts[2])
             })
-        report.filesWritten = files.written
-        report.bytesWritten = files.bytes
-        report.missingBlobs = files.missingBlobs
+        report.filesWritten += files.written
+        report.bytesWritten += files.bytes
+        report.missingBlobs += files.missingBlobs
 
         // §8.3: restored rows go through NORMAL dirty marking so the local sync
         // engine re-uploads them under this device's identity. They carry no
@@ -250,6 +269,100 @@ extension BackupImporter {
             await store.markDirty(recordType: "Message", recordId: mid)
         }
         return report
+    }
+
+    /// Restore a room only after its bots exist. A colliding room remains
+    /// untouched, including its files. The store inserts history without
+    /// scheduling deliveries or agent turns.
+    private func importRooms(root: URL, fileIndex: [BackupFileIndexEntry]) async throws
+        -> (created: Set<String>, imported: Int, skipped: Int, unreadable: Int,
+            files: Int, bytes: Int64, missing: Int) {
+        let dataDir = root.appendingPathComponent("data", isDirectory: true)
+        let rooms = readJSONL(dataDir, base: "rooms", as: BotRoom.self, preciseDates: true)
+        let messages = Dictionary(grouping: readJSONL(dataDir, base: "room_messages", as: BotRoomMessage.self,
+                                                       preciseDates: true),
+                                  by: \.roomId)
+        let store = ChatStore.shared
+        let fm = FileManager.default
+        var created = Set<String>()
+        var imported = 0, skipped = 0, unreadable = 0, files = 0, missing = 0
+        var bytes: Int64 = 0
+        var index: [String: BackupFileIndexEntry] = [:]
+        for entry in fileIndex where entry.category == BackupCategory.chats.rawValue
+            && entry.path.hasPrefix("rooms/") {
+            if index[entry.path] != nil {
+                throw BackupError.writeFailed("Duplicate room attachment path", underlying: nil)
+            }
+            index[entry.path] = entry
+        }
+        for room in rooms {
+            try Task.checkCancellation()
+            guard BackupRoomArchive.validRoomId(room.id) else { unreadable += 1; continue }
+            if await store.getRoom(room.id) != nil { skipped += 1; continue }
+            let history = messages[room.id] ?? []
+            var ownedFiles: [URL] = []
+            var seen = Set<String>()
+            var roomBytes: Int64 = 0
+            do {
+                let dir = BotRoomAttachmentStorage.directory(forRoomId: room.id)
+                let rootPath = BotRoomAttachmentStorage.rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+                let expectedDir = rootPath + "/" + room.id
+                guard dir.resolvingSymlinksInPath().standardizedFileURL.path == expectedDir else {
+                    throw BackupError.writeFailed("Unsafe room attachment directory", underlying: nil)
+                }
+                for message in history {
+                    guard message.roomId == room.id else {
+                        throw BackupError.writeFailed("Invalid room history", underlying: nil)
+                    }
+                    for attachment in message.attachments {
+                        guard let path = BackupRoomArchive.attachmentPath(roomId: room.id, attachment: attachment) else {
+                            throw BackupError.writeFailed("Invalid room attachment path", underlying: nil)
+                        }
+                        guard seen.insert(path).inserted else { continue }
+                        guard let entry = index[path], entry.skipped == nil,
+                              let sha = entry.sha256, BackupRoomArchive.isDigest(sha) else {
+                            missing += 1
+                            continue
+                        }
+                        let blob = root.appendingPathComponent("blobs")
+                            .appendingPathComponent(String(sha.prefix(2))).appendingPathComponent(sha)
+                        guard fm.fileExists(atPath: blob.path),
+                              try BackupBlobStore.sha256OfFile(at: blob) == sha else {
+                            missing += 1
+                            continue
+                        }
+                        let dest = BotRoomAttachmentStorage.fileURL(for: attachment)
+                        guard dest.resolvingSymlinksInPath().standardizedFileURL.path
+                                .hasPrefix(expectedDir + "/") else {
+                            throw BackupError.writeFailed("Unsafe room attachment path", underlying: nil)
+                        }
+                        if fm.fileExists(atPath: dest.path) {
+                            guard try BackupBlobStore.sha256OfFile(at: dest) == sha else {
+                                throw BackupError.writeFailed("Room attachment already exists", underlying: nil)
+                            }
+                            continue
+                        }
+                        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                        try fm.copyItem(at: blob, to: dest)
+                        ownedFiles.append(dest)
+                        roomBytes += entry.size
+                    }
+                }
+                guard await store.restoreRoom(room, messages: history, createOnly: true) else {
+                    throw BackupError.writeFailed("Could not restore room or its members", underlying: nil)
+                }
+                created.insert(room.id)
+                imported += 1 + history.count
+                files += ownedFiles.count
+                bytes += roomBytes
+            } catch {
+                for file in ownedFiles { try? fm.removeItem(at: file) }
+                if error is CancellationError { throw error }
+                unreadable += 1
+                logger.error("[Restore] Could not restore room \(room.id): \(error.localizedDescription)")
+            }
+        }
+        return (created, imported, skipped, unreadable, files, bytes, missing)
     }
 
     // MARK: - Bots
@@ -472,9 +585,12 @@ extension BackupImporter {
         guard let data = try? Data(contentsOf: url) else { return report }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let config = try? decoder.decode(ProviderConfig.self, from: data) else {
+        guard let publicConfig = try? decoder.decode(ProviderConfig.self, from: data) else {
             report.unreadable += 1
             return report
+        }
+        let config = try await MainActor.run {
+            try BackupSecretsImporter.providerConfig(from: root, publicConfig: publicConfig)
         }
         let merged = config
 
@@ -529,10 +645,22 @@ extension BackupImporter {
 
         // §3.3: credentials belong to this category and restore with it.
         // Absent for a "share copy" package, which is why nil is not an error.
-        if let creds = await MainActor.run(body: { BackupSecretsImporter.restore(from: root) }) {
+        let credentialIds = await MainActor.run { () -> Set<String> in
+            let local = ProviderConfigStore.shared.config.instances
+            return Set(config.instances.compactMap { incoming in
+                guard let current = local.first(where: { $0.id == incoming.id }),
+                      current.providerType == incoming.providerType,
+                      current.credentialType == incoming.credentialType,
+                      current.customBaseURL == incoming.customBaseURL,
+                      current.azureMode == incoming.azureMode else { return nil }
+                return incoming.id
+            })
+        }
+        if let creds = await MainActor.run(body: {
+            BackupSecretsImporter.restoreProviders(from: root, instanceIds: credentialIds)
+        }) {
             report.credentialsRestored = creds.providersRestored
             report.credentialsKept = creds.providersSkippedExisting
-                + creds.envVarsSkippedExisting + creds.mcpOAuthSkippedExisting
         }
         return report
     }
@@ -698,16 +826,54 @@ extension BackupImporter {
     private func importMCPServers(root: URL) async throws -> CategoryReport {
         var report = CategoryReport(category: BackupCategory.mcpServers.rawValue)
         let src = root.appendingPathComponent("data/mcp_servers.json")
-        guard FileManager.default.fileExists(atPath: src.path) else { return report }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: src.path) else { return report }
+        guard let publicConfig = try JSONSerialization.jsonObject(with: Data(contentsOf: src)) as? [String: Any] else {
+            throw BackupError.writeFailed("Invalid MCP configuration", underlying: nil)
+        }
+        let incoming = try await MainActor.run {
+            try BackupSecretsImporter.mcpConfig(from: root, publicConfig: publicConfig)
+        }
+        guard let servers = incoming["mcpServers"] as? [String: Any] else {
+            throw BackupError.writeFailed("Invalid MCP configuration", underlying: nil)
+        }
         let dst = MCPStore.syncFileURL
-        try FileManager.default.createDirectory(at: dst.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: dst)
-        try FileManager.default.copyItem(at: src, to: dst)
+        var local: [String: Any] = ["mcpServers": [:]]
+        if fm.fileExists(atPath: dst.path) {
+            guard let value = try JSONSerialization.jsonObject(with: Data(contentsOf: dst)) as? [String: Any] else {
+                throw BackupError.writeFailed("Invalid local MCP configuration", underlying: nil)
+            }
+            local = value
+        }
+        var localServers = local["mcpServers"] as? [String: Any] ?? [:]
+        var inserted = Set<String>()
+        var matching = Set<String>()
+        for (id, server) in servers {
+            if let existing = localServers[id] {
+                if try BackupCredentialScope.canonicalJSON(existing) == BackupCredentialScope.canonicalJSON(server) {
+                    matching.insert(id)
+                }
+                report.skipped += 1
+                continue
+            }
+            localServers[id] = server
+            inserted.insert(id)
+            report.imported += 1
+        }
+        if !inserted.isEmpty {
+            local["mcpServers"] = localServers
+            try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try BackupCredentialScope.canonicalJSON(local).write(to: dst, options: .atomic)
+        }
         // The store caches servers in memory; scanExternalChanges reloads from
         // disk, stamps updatedAt and marks each changed server dirty.
-        await MainActor.run { MCPStore.shared.scanExternalChanges() }
-        report.imported = 1
+        let credentialIds = inserted.union(matching)
+        let creds = await MainActor.run {
+            MCPStore.shared.scanExternalChanges()
+            return BackupSecretsImporter.restoreMCP(from: root, serverIds: credentialIds)
+        }
+        report.credentialsRestored = creds?.mcpOAuthRestored ?? 0
+        report.credentialsKept = creds?.mcpOAuthSkippedExisting ?? 0
         return report
     }
 
@@ -741,7 +907,9 @@ extension BackupImporter {
         // overwriting), so the variables created below pick them up even when
         // the Providers category - whose credential pass used to be the only
         // writer of these values - is not part of this restore.
-        await MainActor.run { _ = BackupSecretsImporter.restoreEnvVarValues(from: root) }
+        await MainActor.run {
+            _ = BackupSecretsImporter.restoreEnvVarValues(from: root, allowedNames: Set(incoming.map(\.key)))
+        }
 
         // [T-swift6-sendable-hop] The hop is a @Sendable closure, so it may not
         // mutate the `report` accumulator; return the deltas and fold them in
@@ -750,7 +918,7 @@ extension BackupImporter {
             var imported = 0
             var skipped = 0
             let store = EnvVarStore.shared
-            let existing = Set(store.entries.map(\.key))
+            var existing = Set(store.entries.map(\.key))
             for entry in incoming {
                 // An existing variable of that name is left exactly as it is,
                 // its enabled state included (never overwrite).
@@ -762,6 +930,7 @@ extension BackupImporter {
                 // value into the Keychain; keep it rather than blanking it.
                 let value = EnvVarStore.loadValueSync(forKey: entry.key) ?? ""
                 store.add(key: entry.key, value: value, note: entry.note)
+                existing.insert(entry.key)
                 if !entry.enabled,
                    let created = store.entries.first(where: { $0.key == entry.key.uppercased() }) {
                     store.setEnabled(id: created.id, false)
@@ -993,14 +1162,15 @@ extension BackupImporter {
     }
 
     /// Read every shard of a JSONL stream, unwrapping the `t`/`v`/`d` envelope.
-    func readJSONL<T: Codable>(_ dir: URL, base: String, as type: T.Type) -> [T] {
+    func readJSONL<T: Codable>(_ dir: URL, base: String, as type: T.Type,
+                               preciseDates: Bool = false) -> [T] {
         let fm = FileManager.default
         let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
             .filter { $0 == "\(base).jsonl" || ($0.hasPrefix("\(base)-") && $0.hasSuffix(".jsonl")) }
             .sorted()
 
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = preciseDates ? .secondsSince1970 : .iso8601
         var out: [T] = []
         for name in names {
             guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { continue }
@@ -1039,7 +1209,8 @@ extension BackupImporter {
             await BotStore.shared.reload()
         }
         if categories.contains(.chats) {
-            // One batch signal is enough to refresh everything chat-related.
+            await BotRoomStore.shared.reload()
+            // Refresh single chats as well.
             await MainActor.run {
                 NotificationCenter.default.post(name: .cloudSyncDidFetchChanges, object: nil)
             }

@@ -148,6 +148,7 @@ struct HomeStatusSnapshot {
         if activeRoundRoomIds.contains(room.id) || activeSpeakerByRoom[room.id] != nil {
             return .working
         }
+        if room.deliveries.contains(where: \.needsAttention) { return .failed }
         let resting: HomeFilterKind = routineRoomIDs.contains(room.id) ? .scheduled : .idle
         guard let latest = room.activities.max(by: { $0.at < $1.at }), isFresh(latest) else {
             return resting

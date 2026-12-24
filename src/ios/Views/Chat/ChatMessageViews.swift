@@ -271,7 +271,7 @@ struct ChatMessageRow: View {
             if !message.attachments.isEmpty {
                 UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
             } else if !message.inputAttachments.isEmpty {
-                QueuedAttachmentPreview(attachments: message.inputAttachments)
+                QueuedAttachmentPreview(attachments: message.inputAttachments, messageID: message.id)
             }
 
             let text = userDisplayText
@@ -293,6 +293,7 @@ struct ChatMessageRow: View {
                     .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                     .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
                     .modifier(UserBubbleSurface(neighbors: bubbleNeighbors))
+                    .sendDestination(message.id.uuidString, part: .text)
                 }
             }
         }

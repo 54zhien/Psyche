@@ -9,6 +9,8 @@ import SwiftUI
 /// - Discovered remote devices (read from sync_devices table populated
 ///   by mergeDevice hydrator on inbound SyncDeviceV2 records)
 struct CloudSyncSettingsV2View: View {
+    @AppStorage("cloudSync.v2.rooms") private var syncRooms = false
+    @ObservedObject private var roomSync = RoomCloudSync.shared
     @State private var v2Enabled: Bool = false
     @State private var deviceName: String = ""
     @State private var deviceNameDraft: String = ""
@@ -34,6 +36,7 @@ struct CloudSyncSettingsV2View: View {
             if v2Enabled {
                 deviceSection
                 uploadSection
+                roomSyncSection
                 remoteDevicesSection
             }
         }
@@ -111,6 +114,23 @@ struct CloudSyncSettingsV2View: View {
         }
     }
 
+    private var roomSyncSection: some View {
+        PsycheSettingsNovaSection(footer: "Sync group history and member profiles, including existing rooms. Files follow your upload limits. Tasks and permissions stay on this device.") {
+            PsycheSettingsNovaToggleRow("Sync group chats", systemImage: nil, isOn: $syncRooms)
+                .disabled(categoriesEnabled[.chatSessions] == false)
+                .onChange(of: syncRooms) { enabled in
+                    if enabled { roomSync.schedule(immediate: true) } else { roomSync.stop() }
+                }
+            if syncRooms, categoriesEnabled[.chatSessions] != false {
+                PsycheSettingsNovaDivider()
+                Button("Sync now") { roomSync.schedule(immediate: true) }
+                if !roomSync.status.isEmpty {
+                    Text(verbatim: roomSync.status).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private var deviceSection: some View {
         PsycheSettingsNovaSection("Upload (This Device)") {
             PsycheSettingsNovaActionRow("Name", systemImage: nil, showsDisclosure: true, action: {
@@ -160,6 +180,7 @@ struct CloudSyncSettingsV2View: View {
             set: { newValue in
                 UploadPolicy.setEnabled(category, newValue)
                 categoriesEnabled[category] = newValue
+                if category == .chatSessions || category == .sessionFiles { roomSync.schedule() }
                 Task { await markDeviceDirty() }
             }
         )

@@ -96,8 +96,10 @@ extension ChatStore {
 
         guard !rawRooms.isEmpty else { return [] }
         let membersByRoom = allRoomMembersByRoomId()
+        let work = Dictionary(grouping: roomDeliveries(), by: \.roomId)
         return rawRooms.map { room in
             var hydrated = room
+            hydrated.deliveries = work[room.id] ?? []
             hydrated.memberBotIds = membersByRoom[room.id] ?? []
             return hydrated
         }
@@ -124,6 +126,7 @@ extension ChatStore {
         sqlite3_finalize(stmt)
 
         guard var room = decoded else { return nil }
+        room.deliveries = roomDeliveries(roomId: id)
         room.memberBotIds = listRoomMemberIds(roomId: room.id)
         return room
     }
@@ -220,26 +223,33 @@ extension ChatStore {
             }
             guard sqlite3_reset(member) == SQLITE_OK else { return false }
         }
+        guard roomWrite("""
+            DELETE FROM bot_room_deliveries WHERE room_id = ?1 AND bot_id NOT IN
+                (SELECT bot_id FROM bot_room_members WHERE room_id = ?1)
+            """, [room.id]) else { return false }
         committed = sqlite3_exec(db, "RELEASE upsert_bot_room", nil, nil, nil) == SQLITE_OK
         return committed
     }
 
-    func deleteRoom(_ id: String) {
-        exec("SAVEPOINT delete_bot_room")
-        for sql in [
-            "DELETE FROM bot_room_messages WHERE room_id = ?",
-            "DELETE FROM bot_room_members WHERE room_id = ?",
-            "DELETE FROM bot_rooms WHERE id = ?",
-        ] {
-            var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-                bindText(stmt, index: 1, value: id)
-                sqlite3_step(stmt)
-            }
-            sqlite3_finalize(stmt)
+    @discardableResult
+    func deleteRoom(_ id: String) -> Bool {
+        guard getRoom(id) != nil else { return false }
+        let workers = allSessionIds().filter { sid in
+            guard sid.hasPrefix("room-\(id)-"), let session = getSession(sid),
+                  session.source == "room", let bot = session.botId else { return false }
+            return BotRoom.roomId(sessionId: sid, botId: bot) == id
         }
-        exec("RELEASE delete_bot_room")
+        guard roomTransaction({
+            roomWrite("DELETE FROM bot_room_messages WHERE room_id = ?", [id])
+                && roomWrite("DELETE FROM bot_room_members WHERE room_id = ?", [id])
+                && roomWrite("DELETE FROM bot_rooms WHERE id = ?", [id], changed: true)
+        }) else { return false }
+        // File cleanup is irreversible. Only run the session deletion funnel after commit.
+        for sid in workers where !sid.contains("/") && !sid.contains("\\") {
+            deleteSession(sid)
+        }
         BotRoomAttachmentStorage.removeRoomDirectory(forRoomId: id)
+        return true
     }
 
     /// Evicts `botId` from every room's member roster, holds, and default
@@ -274,6 +284,7 @@ extension ChatStore {
         sqlite3_finalize(delStmt)
 
         for roomId in affectedRoomIds {
+            stampRoomEdit(roomId)
             guard var room = getRoom(roomId) else { continue }
             var changed = false
             if room.holds.removeValue(forKey: botId) != nil {
@@ -327,26 +338,67 @@ extension ChatStore {
             }
         }
 
+        _ = roomWrite("DELETE FROM bot_room_deliveries WHERE bot_id = ?", [botId])
         exec("RELEASE remove_bot_from_rooms")
     }
 
     // MARK: - Room Messages
 
-    func appendRoomMessage(_ message: BotRoomMessage) {
+    @discardableResult
+    func appendRoomMessage(_ message: BotRoomMessage, pending: [String] = [],
+                           allowMainPost: Bool = false) -> Bool {
+        guard !Task.isCancelled, let room = getRoom(message.roomId) else { return false }
+        if message.senderKind == .bot {
+            guard let bot = getBot(message.senderId), !bot.isPrivate,
+                  room.memberBotIds.contains(bot.id) || (allowMainPost && bot.isMain) else { return false }
+        }
+        let targets = Set(pending)
+        guard targets.isSubset(of: room.memberBotIds) else { return false }
+        return roomTransaction {
+            guard insertRoomHistory(message) else { return false }
+            for botId in targets {
+                guard let bot = getBot(botId), !bot.isPrivate, room.holds[botId] == nil,
+                      roomWrite("""
+                        INSERT INTO bot_room_deliveries (message_id,bot_id,room_id,state,created_at)
+                        VALUES (?,?,?,'queued',?)
+                        """, [message.id, botId, room.id, String(message.createdAt.timeIntervalSince1970)])
+                else { return false }
+            }
+            return true
+        }
+    }
+
+    /// Counts references without loading message text or opening attachment files.
+    func roomBackupInventory() -> (rooms: Int, attachments: Int)? {
         ensureRoomMessageAttachmentsColumn()
-        let mentionedJSON = Self.encodeRoomJSON(message.mentionedBotIds) ?? "[]"
-        let attachmentsJSON = Self.encodeRoomJSON(message.attachments) ?? "[]"
+        let sql = """
+            SELECT (SELECT count(*) FROM bot_rooms),
+                   coalesce(sum(json_array_length(m.attachments_json)), 0)
+            FROM bot_room_messages m JOIN bot_rooms r ON r.id = m.room_id
+            WHERE m.attachments_json != '[]'
+            """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return (Int(sqlite3_column_int64(stmt, 0)), Int(sqlite3_column_int64(stmt, 1)))
+    }
+
+    func insertRoomHistory(_ message: BotRoomMessage) -> Bool {
+        ensureRoomMessageAttachmentsColumn()
+        guard !message.id.isEmpty, let mentionedJSON = Self.encodeRoomJSON(message.mentionedBotIds),
+              let attachmentsJSON = Self.encodeRoomJSON(message.attachments) else { return false }
         let ts = message.createdAt.timeIntervalSince1970
 
-        exec("SAVEPOINT append_bot_room_message")
-
         let insertSQL = """
-            INSERT OR REPLACE INTO bot_room_messages (
+            INSERT INTO bot_room_messages (
                 \(Self.roomMessageSelectColumns)
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
         var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, insertSQL, -1, &stmt, nil) == SQLITE_OK {
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, insertSQL, -1, &stmt, nil) == SQLITE_OK else { return false }
+        do {
             bindText(stmt, index: 1, value: message.id)
             bindText(stmt, index: 2, value: message.roomId)
             bindText(stmt, index: 3, value: message.senderKind.rawValue)
@@ -354,33 +406,25 @@ extension ChatStore {
             bindText(stmt, index: 5, value: message.senderName)
             bindText(stmt, index: 6, value: message.text)
             bindText(stmt, index: 7, value: mentionedJSON)
-            sqlite3_bind_int(stmt, 8, Int32(message.passIndex))
+            sqlite3_bind_int64(stmt, 8, Int64(message.passIndex))
             sqlite3_bind_double(stmt, 9, ts)
             bindText(stmt, index: 10, value: attachmentsJSON)
-            if sqlite3_step(stmt) != SQLITE_DONE {
-                let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
-                logger.error("[Rooms] appendRoomMessage step failed for \(message.id): \(err)")
-            }
+            guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
         }
-        sqlite3_finalize(stmt)
-
-        var touchStmt: OpaquePointer?
-        if sqlite3_prepare_v2(
-            db,
-            "UPDATE bot_rooms SET updated_at = MAX(updated_at, ?) WHERE id = ?",
-            -1, &touchStmt, nil
-        ) == SQLITE_OK {
-            sqlite3_bind_double(touchStmt, 1, ts)
-            bindText(touchStmt, index: 2, value: message.roomId)
-            sqlite3_step(touchStmt)
-        }
-        sqlite3_finalize(touchStmt)
-
-        exec("RELEASE append_bot_room_message")
+        return roomWrite("UPDATE bot_rooms SET updated_at = MAX(updated_at, CAST(? AS REAL)) WHERE id = ?",
+                         [String(ts), message.roomId], changed: true)
     }
 
-    /// One indexed lookup per room in one SQLite snapshot. Home needs neither
-    /// attachment payloads nor member / mention decoding.
+    func roomTrigger(roomId: String, messageId: String) -> BotRoomMessage? {
+        let sql = "SELECT \(Self.roomMessageSelectColumns) FROM bot_room_messages WHERE room_id = ? AND id = ?"
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        bindText(stmt, index: 1, value: roomId)
+        bindText(stmt, index: 2, value: messageId)
+        return sqlite3_step(stmt) == SQLITE_ROW ? decodeRoomMessageRow(stmt) : nil
+    }
+
     func latestRoomPreviews() -> [String: String] {
         let sql = """
             SELECT r.id, m.sender_name, m.text
@@ -408,7 +452,7 @@ extension ChatStore {
     /// Returns oldest-first of the newest `limit` messages in `roomId`.
     func listRoomMessages(roomId: String, limit: Int = 100) -> [BotRoomMessage] {
         ensureRoomMessageAttachmentsColumn()
-        let clampedLimit = max(1, limit)
+        let clampedLimit = min(Int(Int32.max), max(1, limit))
         let sql = """
             SELECT \(Self.roomMessageSelectColumns)
             FROM (

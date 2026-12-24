@@ -131,7 +131,7 @@ extension CollectionViewMessageListV3.Coordinator {
             switch item {
             case .wholeMessage(let id):
                 let n = msg(id)?.content.count ?? 0
-                let a = msg(id)?.attachments.count ?? 0
+                let a = msg(id).map { UserAttachmentTileMetrics.cacheKey(for: $0) } ?? "0"
                 // [T-queued-bubble-height-after-drain] A queued bubble wraps
                 // ~28pt narrower (withdraw button beside it), so it can be a
                 // line taller than the same text once sent. Its measured height
@@ -181,12 +181,12 @@ extension CollectionViewMessageListV3.Coordinator {
             switch item {
             case .wholeMessage(let id):
                 guard let m = msg(id), m.role == .user else { return nil }
-                let content = m.content, attachments = m.attachments.count
+                let content = m.content, attachments = UserAttachmentTileMetrics.cacheKey(for: m)
                 // [T-queued-bubble-height-after-drain] Queued and sent wrap at
                 // different widths - never share a cross-load height.
                 let queued = m.isQueued
                 // [bot-handoff-card] Collapsed/expanded cards differ in height.
-                signature = (content.utf8.count &* 31 &+ attachments) &* 2 &+ (queued ? 1 : 0)
+                signature = (content.utf8.count &* 31 &+ attachments.hashValue) &* 2 &+ (queued ? 1 : 0)
                 build = { "w|\(queued ? "q|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
             case .assistantBlock(let mid, let bid):
                 guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return nil }
@@ -246,7 +246,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     let attachCount = msg.attachments.isEmpty
                         ? msg.inputAttachments.count : msg.attachments.count
                     let imgH = UserAttachmentTileMetrics.blockHeight(
-                        count: attachCount,
+                        count: attachCount, side: UserAttachmentTileMetrics.side(for: msg),
                         availableWidth: UserMessageBubbleMetrics.contentWidth(width)
                     )
                     return imgH + 44

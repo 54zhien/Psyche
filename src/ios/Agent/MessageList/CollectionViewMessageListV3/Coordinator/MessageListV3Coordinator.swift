@@ -38,18 +38,15 @@ extension CollectionViewMessageListV3 {
         // Callbacks
         var onRetryMessage: ((UUID) -> Void)?
         var onOpenSoulSettings: (() -> Void)?
-        var onRetryLast: (() -> Void)?
         var onEdit: ((UUID) -> Void)?
         var onDeleteFrom: ((UUID) -> Void)?
         var onWithdraw: ((UUID) -> Void)?
-        var onResume: (() -> Void)?
         var onStop: (() -> Void)?
         var onCompact: ((UUID) -> Void)?
         var onRevertCompact: (() -> Void)?
         var onForceSync: (() -> Void)?
         var onShareMessages: ((UUID) -> Void)?
         var maxContentWidth: CGFloat = 0
-        var lastInputFocused: Bool = false
 
         #if DEBUG
         deinit {
@@ -99,6 +96,7 @@ extension CollectionViewMessageListV3 {
             }
         }
         var jumpGeneration = 0
+        let jumpAnimator = ConversationScrollAnimator()
         var pendingJumpToBottom = false
         var idleSettleTimer: Timer?
         var transcriptHidden = false

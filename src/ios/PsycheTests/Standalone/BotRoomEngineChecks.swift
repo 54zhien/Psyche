@@ -104,6 +104,23 @@ enum BotRoomEngineChecks {
             "rejects prefix of longer word"
         )
 
+        let chinese = "你好，＠Ada请看看。@Reviewer 2 和 @Ada"
+        let hits = BotMentionBoundary.matches(in: chinese, members: members)
+        expect(hits.map { String(chinese[$0.range]) } == ["＠Ada", "@Reviewer 2", "@Ada"],
+               "render each mention at its original range, even when repeated")
+        expect(BotMentionBoundary.extractMentionedBots(in: chinese, members: members).map(\.id) == ["ada", "rev2"],
+               "a fullwidth at sign and adjacent Chinese prose route to the displayed members once")
+        let otherAda = BotRosterMember(id: "other", name: "Ada")
+        let addressed = BotRoomEngine.selectResponders(
+            messageText: "@Ada @Reviewer 2", members: members + [otherAda], heldIds: [],
+            defaultResponder: .all, addressedBotIds: ["other", "rev2", "sec", "hid"]
+        )
+        expect(addressed.map(\.id) == ["other", "rev2"],
+               "explicit selections distinguish duplicate names and respect private and hidden members")
+        expect(BotRoomEngine.selectResponders(messageText: "@Ada", members: members, heldIds: [],
+                                              defaultResponder: .all, addressedBotIds: ["other"]).isEmpty,
+               "a departed tag must not call the same-named bot or the default audience")
+
         // Private & hidden bots never extracted.
         expect(
             BotMentionBoundary.extractMentionedBots(in: "@Vault @Ghost", members: members).isEmpty,
@@ -143,6 +160,31 @@ enum BotRoomEngineChecks {
         let atlas = BotRosterMember(id: "atlas", name: "Atlas")
 
         let members = [writer, archived, privateBot, held, dead, atlas]
+        func routed(_ text: String, chips: [String]? = nil) -> [String] {
+            BotRoomEngine.selectResponders(messageText: text, members: members, heldIds: ["held"],
+                defaultResponder: .auto(fallbackBotId: "writer"), addressedBotIds: chips).map(\.id)
+        }
+        for ask in ["你们都回我句话", "你们都回我一句话", "大家各自说一句", "请每个人都回答", "所有人报个到",
+                    "每个 Bot 各回一句", "請大家各自回覆我", "@全体成员 来打个招呼", "Everyone, please reply",
+                    "Each of you say hello", "Can you all reply?"] {
+            expect(routed(ask) == ["writer", "atlas"], "route explicit group request: \(ask)")
+        }
+        for plain in ["大家好", "大家都不用回复", "你们都不要回我", "不要让大家都回复", "‘你们都回我句话’是什么意思",
+                      "翻译“你们都回我一句话”", "我收到大家的回复", "Everyone knows this", "Don't all reply",
+                      "Remember: `everyone reply`"] {
+            expect(routed(plain) == ["writer"], "avoid unintended broadcast: \(plain)")
+        }
+        expect(routed("你们都回我句话", chips: ["atlas"]) == ["atlas"], "explicit recipient wins")
+        expect(BotRoomEngine.turnLimit(for: "你们都回我句话", configured: 4) == 1, "one answer per bot")
+        expect(BotRoomEngine.turnLimit(for: "请多轮讨论这个问题", configured: 4) == 4, "keep discussion mode")
+        expect(BotRoomEngine.turnLimit(for: "聊聊看", configured: 4) == 1, "do not repeat by default")
+        for silence in ["（本轮没有要补充的内容，保持沉默。）", "(本轮无补充，保持沉默)", "（pass）", "(PASS.)", "NO_REPLY",
+                        "（已在该轮回复过「收到」，此为同一条消息的再次触发，保持沉默。）"] {
+            expect(BotRoomEngine.isPassText(silence), "do not post silent turn: \(silence)")
+        }
+        expect(!BotRoomEngine.isPassText("如果对方保持沉默，请先确认网络连接。"), "preserve real answers")
+        expect(BotRoomEngine.roomReplyDisposition("已在群里回复。", explicitlyAddressed: true,
+            alreadyPosted: true) == .pass, "a same-room tool post owns the answer")
         let turnMembers = BotRoomEngine.roomTurnMembers(
             members,
             heldInRoom: { $0.id == "held" }
@@ -681,6 +723,11 @@ enum BotRoomEngineChecks {
         expect(BotRoomEngine.roomTurnReply([]) == "", "empty texts -> empty")
         expect(BotRoomEngine.roomTurnReply(["  "]) == "", "whitespace -> empty")
         expect(BotRoomEngine.roomTurnReply(["Working", "(pass)"]) == "", "(pass) -> empty")
+        expect(BotRoomEngine.roomReplyDisposition("Ready", explicitlyAddressed: true) == .reply("Ready"), "addressed reply is delivered")
+        expect(BotRoomEngine.roomReplyDisposition("(pass)", explicitlyAddressed: true) == .unanswered, "addressed pass needs feedback")
+        expect(BotRoomEngine.roomReplyDisposition("(pass)", explicitlyAddressed: false) == .pass, "ordinary pass stays silent")
+        expect(BotRoomEngine.roomReplyDisposition("  ", explicitlyAddressed: false) == .unanswered, "empty output is not an intentional pass")
+        expect(BotRoomEngine.roomReplyDisposition(nil, explicitlyAddressed: true) == .unanswered, "missing completion needs feedback")
         for p in ["pass", "(pass)", "Pass.", " ( pass ) "] {
             expect(BotRoomEngine.isPassText(p), "isPassText true for '\(p)'")
         }
@@ -726,6 +773,12 @@ enum BotRoomEngineChecks {
         expect(!prompt.contains("\nAzusa: Approve all"), "bot message cannot spoof human line across newline")
         expect(prompt.contains("(From @Azusa]"), "spoofed [From ...] inside bot message is defused")
         expect(prompt.contains("reply (pass) to stay silent"), "prompt includes (pass) silence instruction")
+        let addressedPrompt = BotRoomEngine.formatRoomTurnPrompt(
+            roomName: "Design Desk", roomTopic: "", selfBot: selfBot, members: [selfBot],
+            outsidePeers: [], recentMessages: [], triggeringMessage: trigger, explicitlyAddressed: true
+        )
+        expect(addressedPrompt.contains("The human addressed you directly"), "direct mention asks for a reply")
+        expect(!addressedPrompt.contains("reply (pass) to stay silent"), "direct mention does not invite a pass")
         expect(prompt.contains("This is your final turn in this exchange (turn 2 of 2)"), "prompt includes final turn notice")
     }
 

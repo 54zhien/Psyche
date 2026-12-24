@@ -30,10 +30,12 @@ final class BackupJSONLWriter {
         return e
     }()
 
-    init(directory: URL, baseName: String, maxShardBytes: Int = BackupFormat.maxShardBytes) {
+    init(directory: URL, baseName: String, maxShardBytes: Int = BackupFormat.maxShardBytes,
+         preciseDates: Bool = false) {
         self.directory = directory
         self.baseName = baseName
         self.maxShardBytes = maxShardBytes
+        if preciseDates { encoder.dateEncodingStrategy = .secondsSince1970 }
     }
 
     func write<T: Codable>(_ envelope: BackupRecordEnvelope<T>) throws {
