@@ -7,7 +7,7 @@ final class HomeInteractionTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-checkSendFocus", "-pendingAccess"]
         app.launch()
-        let field = app.descendants(matching: .any).matching(identifier: "chat.draft").firstMatch
+        let field = app.textFields["chat.draft"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("Pending")
@@ -39,7 +39,7 @@ final class HomeInteractionTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-checkSendFocus"]
         app.launch()
-        let field = app.descendants(matching: .any).matching(identifier: "chat.draft").firstMatch
+        let field = app.textFields["chat.draft"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         let keyboard = app.keyboards.firstMatch
@@ -369,8 +369,10 @@ final class HomeInteractionTests: XCTestCase {
         add(shot)
         jump.tap()
         XCTAssertTrue(waitForState("fixture.motion", label: "moving", in: app))
-        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: jump)
-        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 15), .completed)
+        // A fading UIKit button remains mounted after it becomes hidden.
+        // Check the actual control state and final offset reported by the host.
+        XCTAssertTrue(waitForState("fixture.jump", label: "hidden at bottom", in: app))
+        if jump.exists { XCTAssertFalse(jump.isHittable) }
         table.swipeDown()
         XCTAssertTrue(jump.waitForExistence(timeout: 5))
         XCTAssertTrue(jump.isHittable)

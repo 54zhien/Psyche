@@ -267,8 +267,8 @@ struct SendFocusFixture: View {
             HStack {
                 TextField("Message", text: $vm.inputText, axis: .vertical)
                     .focused($inputFocused)
-                    .background { ComposerSendOrigin(source: sendSource) }
                     .accessibilityIdentifier("chat.draft")
+                    .background { ComposerSendOrigin(source: sendSource).accessibilityHidden(true) }
                 Button("Send") { performSend() }
                     .accessibilityIdentifier("chat.submit")
             }

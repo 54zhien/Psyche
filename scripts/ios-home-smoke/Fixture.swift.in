@@ -36,11 +36,21 @@ private struct ConversationScrollFixture: View {
     @State private var jump = 0
     @State private var startOffset: CGFloat?
     @State private var observedMotion = false
+    @State private var hiddenAtBottom = false
+
+    private func jumpControl(in view: UIView) -> ConversationJumpButton.Control? {
+        if let button = view as? ConversationJumpButton.Control { return button }
+        for child in view.subviews {
+            if let found = jumpControl(in: child) { return found }
+        }
+        return nil
+    }
     @State private var interruption = "waiting"
 
     private func jumpToBottom() {
         startOffset = indicator.scrollView?.contentOffset.y
         observedMotion = false
+        hiddenAtBottom = false
         jump += 1
         if ProcessInfo.processInfo.arguments.contains("-interruptConversationJump") {
             Task { @MainActor in
@@ -74,6 +84,8 @@ private struct ConversationScrollFixture: View {
                 Text(observedMotion ? "moving" : "waiting")
                     .accessibilityIdentifier("fixture.motion")
                 Text(interruption).accessibilityIdentifier("fixture.interruption")
+                Text(hiddenAtBottom ? "hidden at bottom" : "not settled")
+                    .accessibilityIdentifier("fixture.jump")
                 Spacer()
             }
             .frame(height: 50)
@@ -87,10 +99,14 @@ private struct ConversationScrollFixture: View {
                 .padding(.bottom, 72)
         }
         .onReceive(Timer.publish(every: 1 / 60, on: .main, in: .common).autoconnect()) { _ in
-            guard let startOffset, let scroll = indicator.scrollView else { return }
+            guard jump > 0, !hiddenAtBottom, let scroll = indicator.scrollView else { return }
             let y = scroll.contentOffset.y
             let bottom = max(-scroll.contentInset.top, scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height)
-            if abs(y - startOffset) > 10 && abs(bottom - y) > 10 {
+            if observedMotion, !away, abs(bottom - y) < 2, let window = scroll.window,
+               let button = jumpControl(in: window), button.isHidden, !button.isUserInteractionEnabled {
+                hiddenAtBottom = true
+            }
+            if let startOffset, abs(y - startOffset) > 10 && abs(bottom - y) > 10 {
                 observedMotion = true
                 self.startOffset = nil
             }
