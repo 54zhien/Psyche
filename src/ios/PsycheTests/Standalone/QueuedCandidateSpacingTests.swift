@@ -299,7 +299,7 @@ check("the streaming ranges are built from those ids",
 // (+FooterHeight), shared by the snapshot seed and updateBridge.
 let footerHeight = source(V3 + "Coordinator/MessageListV3Coordinator+FooterHeight.swift")
 check("the footer seed calls the live tail's typing row prominent (no hug, full gap)",
-      footerHeight.contains("let isLiveTail = Self.liveTailMessage(in: messages)?.id == footerMsgId\n            let isActive = isLiveTail && vm.isProcessing\n                && (footerMsg?.shouldShowTypingIndicator ?? false)")
+      footerHeight.contains("let isLiveTail = Self.liveTailMessage(in: messages)?.id == footerMsgId\n            let isActive = isLiveTail && vm.isProcessing\n                && (footerMsg?.shouldShowTypingIndicator(replyOnly: replyOnly) ?? false)")
       && footerHeight.contains("return hasError || showsResume || isActive")
       && snapshot.contains("footerProminent = isFooterProminent(footerMsgId, footerMessage: footerMsg,")
       && snapshot.contains("layout.setFooterHug(!footerProminent, at: i)"))

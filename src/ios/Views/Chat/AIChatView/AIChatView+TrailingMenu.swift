@@ -55,12 +55,6 @@ extension AIChatView {
                 cached.vm.speakEnabled = enabled
                 // Keep the persisted "Read replies" preference in lockstep.
                 VoiceOutputPreferences.isEnabled = enabled
-                if enabled {
-                    // Explicit enable from the "…" menu → open expanded.
-                    cached.vm.speechPlayerExpanded = true
-                } else {
-                    cached.vm.stopSpeech()
-                }
             },
             setEnhancedCache: { newValue in
                 if newValue && !UserDefaults.standard.bool(forKey: "enhancedCacheConfirmed") {

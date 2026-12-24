@@ -609,26 +609,26 @@ struct AOJITSettingsSection: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                 } icon: {
-                    PsycheSettingsIconBadge(systemImage: "bolt.horizontal.circle", tint: .orange)
+                    SettingsLeadingIcon(systemImage: "bolt.horizontal.circle")
                 }
             }
-            .psycheGroupedRow()
+            .settingsNovaListCardRow()
             if model.enabled {
                 ForEach(AOJITImage.catalog) { image in
                     row(image)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 }
                 if let error = model.fixError {
                     Text(error)
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusErrorText)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 }
                 if let notice = model.fixNotice {
                     Text(notice)
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusSuccessText)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 }
             }
         } header: {

@@ -19,6 +19,8 @@ struct HomeStatusSnapshot {
     private let activeSessionIds: Set<String>
     private let delegatingSessionIds: Set<String>
     private let scheduledSessionIds: Set<String>
+    private let failedSessionIds: Set<String>
+    private let routineBotIDs: Set<String>
     private let userAskSessionIds: Set<String>
     private let pendingApprovalBotIds: Set<String>
     private let activeRoundRoomIds: Set<String>
@@ -33,6 +35,8 @@ struct HomeStatusSnapshot {
         activeSessionIds: Set<String> = [],
         delegatingSessionIds: Set<String> = [],
         scheduledSessionIds: Set<String> = [],
+        failedSessionIds: Set<String> = [],
+        routineBotIDs: Set<String> = [],
         userAskSessionIds: Set<String> = [],
         pendingApprovalBotIds: Set<String> = [],
         activeRoundRoomIds: Set<String> = [],
@@ -47,6 +51,8 @@ struct HomeStatusSnapshot {
         self.delegatingSessionIds = delegatingSessionIds
         self.scheduledSessionIds = scheduledSessionIds
         self.userAskSessionIds = userAskSessionIds
+        self.routineBotIDs = routineBotIDs
+        self.failedSessionIds = failedSessionIds
         self.pendingApprovalBotIds = pendingApprovalBotIds
         self.activeRoundRoomIds = activeRoundRoomIds
         self.activeSpeakerByRoom = activeSpeakerByRoom
@@ -87,6 +93,7 @@ struct HomeStatusSnapshot {
         tracker: SessionActivityTracker,
         approvals: BotApprovalCenter,
         orchestrator: BotRoomOrchestrator,
+        routineBotIDs: Set<String> = [],
         now: Date = Date()
     ) -> HomeStatusSnapshot {
         let activeIds = tracker.activeSessions
@@ -100,6 +107,8 @@ struct HomeStatusSnapshot {
             activeSessionIds: activeIds,
             delegatingSessionIds: tracker.delegatingSessions,
             scheduledSessionIds: tracker.scheduledSessions,
+            failedSessionIds: tracker.failedSessions,
+            routineBotIDs: routineBotIDs,
             userAskSessionIds: userAskSessionIds,
             pendingApprovalBotIds: pendingApprovalBotIds,
             activeRoundRoomIds: orchestrator.activeRoundRoomIds,
@@ -121,8 +130,8 @@ struct HomeStatusSnapshot {
         let sessionIds = botSessionIds[bot.id] ?? []
         if needsReply(botId: bot.id, sessionIds: sessionIds) { return .needsReply }
         if isWorking(botId: bot.id, sessionIds: sessionIds) { return .working }
-        if isFresh(latestRoomActivityByBotId[bot.id], matching: .noSignal) { return .failed }
-        if !sessionIds.isDisjoint(with: scheduledSessionIds) { return .scheduled }
+        if !sessionIds.isDisjoint(with: failedSessionIds) || isFresh(latestRoomActivityByBotId[bot.id], matching: .noSignal) { return .failed }
+        if routineBotIDs.contains(bot.id) || !sessionIds.isDisjoint(with: scheduledSessionIds) { return .scheduled }
         return .idle
     }
 

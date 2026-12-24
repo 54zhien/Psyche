@@ -152,7 +152,7 @@ extension AIChatView {
     private func titleLabel(key: NavTitleKey) -> some View {
         if let bot = key.bot {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                ChatTitlePortrait(bot: bot, activity: key.botActivity)
+                ChatTitlePortrait(bot: bot, activity: key.botActivity, playback: vm.replyPlayback)
                     .accessibilityHidden(true)
 
                 Text(verbatim: bot.name)
@@ -257,10 +257,12 @@ private struct NovaModelPillSurface: ViewModifier {
 private struct ChatTitlePortrait: View {
     let bot: BotProfile
     let activity: BloubActivity
+    @ObservedObject var playback: ReplyPlayback
     @ObservedObject private var tracker = SessionActivityTracker.shared
     @ObservedObject private var rooms = BotRoomOrchestrator.shared
 
     private var mode: BloubActivity {
+        if activity != .wide && playback.messageID != nil && playback.phase == .playing { return .play }
         guard activity == .idle else { return activity }
         if let id = bot.activeSessionId,
            tracker.activeSessions.contains(id) || tracker.delegatingSessions.contains(id) {

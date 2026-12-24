@@ -48,8 +48,7 @@ struct AddCustomModelSheet: View {
                     if let duplicateError {
                         Text(duplicateError)
                             .foregroundStyle(PsycheColors.statusErrorText)
-                    } else {
-                        Text("Leave display name empty to use the model ID.")
+                            .padding(.horizontal, PsycheSpacing.lg)
                     }
                 }
 
@@ -69,8 +68,6 @@ struct AddCustomModelSheet: View {
                 } header: {
                     Text(AppLocalized("Capabilities"))
                         .psycheSectionHeaderText()
-                } footer: {
-                    Text(AppLocalized("Context window size in tokens. Leave empty for default."))
                 }
 
                 Section {
@@ -85,8 +82,6 @@ struct AddCustomModelSheet: View {
                 } header: {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
-                } footer: {
-                    Text("Text input is always supported. Disable modalities the model doesn't actually support to prevent sending unsupported attachments.")
                 }
 
                 Section {
@@ -97,8 +92,6 @@ struct AddCustomModelSheet: View {
                 } header: {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
-                } footer: {
-                    Text("Enable for models that generate images (e.g. gpt-image-1, dall-e-3, flux) or audio (e.g. TTS models). Text output is always enabled.")
                 }
             }
             .psycheSettingsFlatListCanvas()
@@ -309,8 +302,6 @@ struct ModelEntryDetailSheet: View {
                     } header: {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
-                    } footer: {
-                        Text(AppLocalized("Context window and max output tokens in tokens. Leave empty for default."))
                     }
                 } else {
                     Section {
@@ -355,16 +346,12 @@ struct ModelEntryDetailSheet: View {
                     } header: {
                         Text(AppLocalized("Capabilities"))
                             .psycheSectionHeaderText()
-                    } footer: {
-                        Text(AppLocalized("Leave Context Window empty to use auto-detected value. Leave Max Output Tokens empty to follow the provider default."))
                     }
                 }
 
                 Section {
                     Toggle("Hidden", isOn: $isHidden)
                         .settingsNovaListCardRow()
-                } footer: {
-                    Text("Hidden models won't appear in the model picker.")
                 }
 
                 Section {
@@ -379,8 +366,6 @@ struct ModelEntryDetailSheet: View {
                 } header: {
                     Text("Input Modality")
                         .psycheSectionHeaderText()
-                } footer: {
-                    Text("Text input is always enabled. Configure which additional input modalities this model supports.")
                 }
 
                 Section {
@@ -391,8 +376,6 @@ struct ModelEntryDetailSheet: View {
                 } header: {
                     Text("Output Modality")
                         .psycheSectionHeaderText()
-                } footer: {
-                    Text("Enable for models that generate images (e.g. gpt-image-1, dall-e-3, flux) or audio (e.g. TTS models). Text output is always enabled.")
                 }
 
                 if !entry.isCustom && !entry.overrides.isEmpty {
@@ -407,8 +390,6 @@ struct ModelEntryDetailSheet: View {
                             .foregroundStyle(PsycheColors.statusErrorText)
                         }
                         .settingsNovaListCardRow()
-                    } footer: {
-                        Text(AppLocalized("Clear your customizations and restore the values reported by the provider."))
                     }
                 }
 
@@ -434,8 +415,6 @@ struct ModelEntryDetailSheet: View {
                     }
                     .buttonStyle(.borderless)
                     .settingsNovaListCardRow()
-                } footer: {
-                    Text(AppLocalized("Run a quick test matching this model's main capability."))
                 }
             }
             .psycheSettingsFlatListCanvas()

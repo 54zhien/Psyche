@@ -74,7 +74,7 @@ try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: t
 defer { try? FileManager.default.removeItem(at: tmp) }
 let src = tmp.appendingPathComponent("main.swift"), bin = tmp.appendingPathComponent("h").path
 try? harness.write(to: src, atomically: true, encoding: .utf8)
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", src.path, "-o", bin])
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc", src.path, "-o", bin])
 check("policy block compiles standalone", cc == 0)
 if cc != 0 { print(ccOut) } else {
     let (status, out) = run(bin, [])

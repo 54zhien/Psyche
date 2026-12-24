@@ -96,7 +96,7 @@ struct MCPFormSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField(AppLocalized("Server name"), text: $name)
                         .font(PsycheTypography.bodyLarge)
@@ -132,7 +132,7 @@ struct MCPFormSheet: View {
                         .settingsSectionHeading()
                 }
             }
-            .psycheSettingsFlatFormCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle(Text(isEditing ? "Edit Server" : "Add Server"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

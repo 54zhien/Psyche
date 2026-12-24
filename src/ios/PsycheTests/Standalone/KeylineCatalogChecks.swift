@@ -23,7 +23,6 @@ enum KeylineCatalogChecks {
         precondition(PsycheFileTypeIcon.forFileName("data.zip", isDirectory: true) == .folder)
         let glyphs = Set(mapping.keys.map(PsycheKeylineIcons.assetName(forSystemName:)))
             .union(PsycheFileTypeIcon.allCases.map(\.rawValue))
-            .union(["keyline_star_border"])
         let root = URL(fileURLWithPath: "src/ios/Assets.xcassets/KeylineIcons", isDirectory: true)
         for glyph in glyphs {
             let folder = root.appendingPathComponent("\(glyph).imageset")

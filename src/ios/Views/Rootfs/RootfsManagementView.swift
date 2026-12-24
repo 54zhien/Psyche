@@ -30,7 +30,7 @@ struct RootfsManagementView: View {
                         dotColor: viewModel.isInstalled ? PsycheColors.connectionReady : nil
                     )
                 }
-                .psycheGroupedRow()
+                .settingsNovaListCardRow()
 
                 if viewModel.isInstalled {
                     HStack {
@@ -48,7 +48,7 @@ struct RootfsManagementView: View {
                                 .controlSize(.small)
                         }
                     }
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
 
                     HStack {
                         Text("Path")
@@ -61,7 +61,7 @@ struct RootfsManagementView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 }
             } header: {
                 Text("Status")
@@ -71,19 +71,18 @@ struct RootfsManagementView: View {
             if viewModel.isInstalled {
                 Section {
                     Button(action: { showFileBrowser = true }) {
-                        Label {
+                        HStack(spacing: PsycheSpacing.md) {
+                            SettingsLeadingIcon(systemImage: "folder.fill")
                             Text("Browse Files")
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
-                        } icon: {
-                            PsycheSettingsIconBadge(systemImage: "folder.fill", tint: .blue, outline: .circle)
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 } header: {
                     Text("Browse")
-                        .settingsSectionHeading()
+                        .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
                 }
 
                 MirrorsSectionView()
@@ -100,62 +99,58 @@ struct RootfsManagementView: View {
             Section {
                 if !viewModel.isInstalled {
                     Button(action: { viewModel.install() }) {
-                        Label {
+                        HStack(spacing: PsycheSpacing.md) {
+                            SettingsLeadingIcon(systemImage: "arrow.down.circle.fill")
                             Text("Install Rootfs")
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
-                        } icon: {
-                            PsycheSettingsIconBadge(systemImage: "arrow.down.circle.fill", tint: .green, outline: .circle)
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 } else {
                     Button(action: { viewModel.showResetConfirmation = true }) {
-                        Label {
+                        HStack(spacing: PsycheSpacing.md) {
+                            SettingsLeadingIcon(systemImage: "arrow.clockwise")
                             Text("Reset Rootfs")
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
-                        } icon: {
-                            PsycheSettingsIconBadge(systemImage: "arrow.clockwise", tint: .orange, outline: .circle)
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
 
                     Button(action: { viewModel.showResetWithBackupConfirmation = true }) {
-                        Label {
+                        HStack(spacing: PsycheSpacing.md) {
+                            SettingsLeadingIcon(systemImage: "archivebox.fill")
                             Text("Reset & Backup User Data")
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
-                        } icon: {
-                            PsycheSettingsIconBadge(systemImage: "archivebox.fill", tint: .purple, outline: .circle)
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 }
 
                 if viewModel.hasBackup {
                     Button(action: { viewModel.restoreBackup() }) {
-                        Label {
+                        HStack(spacing: PsycheSpacing.md) {
+                            SettingsLeadingIcon(systemImage: "arrow.up.circle.fill")
                             Text("Restore User Data")
                                 .font(PsycheTypography.bodyLarge)
                                 .foregroundStyle(PsycheColors.textPrimary)
-                        } icon: {
-                            PsycheSettingsIconBadge(systemImage: "arrow.up.circle.fill", tint: .blue, outline: .circle)
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing || !viewModel.isInstalled)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 }
             } header: {
                 Text("Actions")
-                    .settingsSectionHeading()
+                    .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
             }
 
             if viewModel.isProcessing {
@@ -166,7 +161,7 @@ struct RootfsManagementView: View {
                             .font(PsycheTypography.bodyMedium)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 }
             }
 
@@ -175,32 +170,11 @@ struct RootfsManagementView: View {
                     Text(message)
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(viewModel.lastOperationSuccess ? PsycheColors.statusSuccessText : PsycheColors.statusErrorText)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 }
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
-                    Text("About Rootfs")
-                        .font(PsycheTypography.titleSmall)
-                        .foregroundStyle(PsycheColors.textPrimary)
-
-                    Text("The rootfs contains the Alpine Linux filesystem. Resetting will delete all data and restore to factory state.")
-                        .font(PsycheTypography.bodySmall)
-                        .foregroundStyle(PsycheColors.textSecondary)
-
-                    Text("• Reset: Delete everything\n• Backup: Save /root directory\n• Restore: Recover saved data")
-                        .font(PsycheTypography.bodySmall)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                }
-                .padding(.vertical, PsycheSpacing.xxs)
-                .psycheGroupedRow()
-            } header: {
-                Text("Info")
-                    .settingsSectionHeading()
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("Rootfs Management")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -388,7 +362,7 @@ struct ContainerNetworkSection: View {
             }
             .font(PsycheTypography.bodyLarge)
             .foregroundStyle(PsycheColors.textPrimary)
-            .psycheGroupedRow()
+            .settingsNovaListCardRow()
             if mode == .custom {
                 TextField("One IPv4 or IPv6 address per line", text: $draft, axis: .vertical)
                     .lineLimit(2...6)
@@ -397,38 +371,38 @@ struct ContainerNetworkSection: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.numbersAndPunctuation)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 if !parsed.invalid.isEmpty {
                     Text("Not a valid IPv4 or IPv6 address: \(parsed.invalid.joined(separator: ", "))")
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusErrorText)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 } else if parsed.servers.isEmpty {
                     Text("Enter at least one DNS server. Until then the system DNS is used.")
                         .font(PsycheTypography.bodySmall)
                         .foregroundStyle(PsycheColors.statusWarningText)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 }
                 Button("Save DNS Servers") { save() }
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(!parsed.invalid.isEmpty || parsed.servers.isEmpty || !draftChanged)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
             }
             if !inUse.isEmpty {
                 LabeledContent("In Use", value: inUse.joined(separator: "\n"))
                     .font(PsycheTypography.code)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
             }
         } header: {
             Text("Container Network")
                 .settingsSectionHeading()
         } footer: {
-            Text(mode == .auto
-                 ? "Auto follows the system DNS and updates on every network change. Keep Auto when a proxy app runs in Fake-IP or TUN mode, or a VPN provides DNS."
-                 : "Custom writes only these servers to the container's /etc/resolv.conf and keeps them when the network changes. Separate addresses with new lines or commas; Linux uses the first 3.")
-                .settingsSectionFooter()
+            if mode == .custom {
+                Text("Linux uses the first three DNS servers.")
+                    .settingsSectionFooter()
+            }
         }
         .onAppear {
             draft = ContainerDnsSettings.parse(savedServers).servers.joined(separator: "\n")

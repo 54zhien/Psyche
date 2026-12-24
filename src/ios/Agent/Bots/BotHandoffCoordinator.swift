@@ -54,9 +54,10 @@ final class BotHandoffCoordinator: ObservableObject {
     /// `coordinate_bots` calls link onto the active parent assignment.
     private(set) var activeHandoffIdBySession: [String: String] = [:]
     private var runningTasks: [String: Task<Void, Never>] = [:]
-    /// Parents currently being resumed by `maybeResumeParent`, so a concurrent
-    /// tick does not compose a second resume for the same parent.
-    private var resumingParentIds: Set<String> = []
+    // Admission spans several database awaits. Serialize it so two concurrent
+    // tool calls cannot both admit the same job or miss a crossed request.
+    private var admissionBusy = false
+    private var admissionWaiters: [CheckedContinuation<Void, Never>] = []
     private var tickRunner: BotHandoffTickRunner?
     private var tickPolicy = BotHandoffTickPolicy()
 
@@ -72,9 +73,17 @@ final class BotHandoffCoordinator: ObservableObject {
         notifyHandoffsChanged()
     }
 
-    private func resolveBot(_ id: String) async -> BotProfile? {
-        if let cached = BotStore.shared.bot(id: id) { return cached }
-        return await ChatStore.shared.getBot(id)
+    private func acquireAdmission() async {
+        if admissionBusy {
+            await withCheckedContinuation { admissionWaiters.append($0) }
+        } else {
+            admissionBusy = true
+        }
+    }
+
+    private func releaseAdmission() {
+        if admissionWaiters.isEmpty { admissionBusy = false }
+        else { admissionWaiters.removeFirst().resume() }
     }
 
     // MARK: - Adaptive Tick Driver (handoff-ticks.ts / runtime.ts)
@@ -195,34 +204,12 @@ final class BotHandoffCoordinator: ObservableObject {
                     actions += 1
                     continue
                 }
-                if let refusal = await handoffAccessRefusal(for: record) {
-                    await expireHandoff(record, detail: refusal, outcome: .refused, now: now)
-                    result.expired += 1
+                if scheduleTurn(record) {
                     result.advanced += 1
                     actions += 1
-                    continue
-                }
-                if runningTasks[record.id] != nil
-                    || activeHandoffIdBySession[record.assigneeThreadId] == record.id {
-                    result.skipped += 1
-                    continue
-                }
-                guard let targetBot = await resolveBot(record.assigneeBotId),
-                      let requesterBot = await resolveBot(record.requesterBotId) else {
-                    result.skipped += 1
-                    continue
-                }
-                var toDispatch = record
-                if toDispatch.status == .resume {
-                    toDispatch.status = .queued
-                    toDispatch.lastActivityAt = now
-                    await persistHandoff(toDispatch)
-                    result.resumed += 1
                 } else {
-                    result.advanced += 1
+                    result.skipped += 1
                 }
-                scheduleDispatch(toDispatch, targetBot: targetBot, requesterBot: requesterBot)
-                actions += 1
                 continue
             }
 
@@ -233,7 +220,7 @@ final class BotHandoffCoordinator: ObservableObject {
                     result.skipped += 1
                     continue
                 }
-                if await isAssigneeRuntimeRunning(record) {
+                if LocalSwiftBotRuntime.shared.isRunning(sessionId: record.assigneeThreadId) {
                     result.skipped += 1
                     continue
                 }
@@ -246,39 +233,16 @@ final class BotHandoffCoordinator: ObservableObject {
                 }
 
             case .waiting:
-                guard record.reply == .resume,
-                      runningTasks[record.id] == nil,
-                      !resumingParentIds.contains(record.id),
-                      activeHandoffIdBySession[record.assigneeThreadId] != record.id else {
+                guard runningTasks[record.id] == nil else {
                     result.skipped += 1
                     continue
                 }
                 let children = await ChatStore.shared.listChildHandoffs(parentId: record.id)
-                let allSettled = BotHandoffLedger.allAwaitedChildrenSettled(of: record.id, in: children)
-                if allSettled {
-                    let settledChild = children.first {
-                        $0.reply == .resume && $0.status.isTerminal
-                    }
-                    if let settledChild {
-                        let hasUnreported = children.contains {
-                            $0.reply == .resume && $0.status.isTerminal && $0.reportedAt == nil
-                        }
-                        if !hasUnreported {
-                            // The app may have been interrupted after the children
-                            // were marked reported but before the parent resumed.
-                            // Clear the markers so `maybeResumeParent` rebuilds the
-                            // resume report instead of returning early forever.
-                            for var child in children where child.reply == .resume
-                                && child.status.isTerminal
-                                && child.reportedAt != nil {
-                                child.reportedAt = nil
-                                await persistHandoff(child)
-                            }
-                        }
-                        result.rechecked += 1
+                if BotHandoffLedger.nextDelivery(for: record.id, in: children) != nil {
+                    result.rechecked += 1
+                    if scheduleTurn(record) {
                         result.resumed += 1
                         actions += 1
-                        scheduleParentResumeFromTick(after: settledChild)
                     } else {
                         result.skipped += 1
                     }
@@ -306,20 +270,27 @@ final class BotHandoffCoordinator: ObservableObject {
         return result
     }
 
-    private func scheduleDispatch(
-        _ record: BotHandoffRecord,
-        targetBot: BotProfile,
-        requesterBot: BotProfile
-    ) {
-        let task = Task { @MainActor in
-            await self.dispatchHandoff(record, targetBot: targetBot, requesterBot: requesterBot)
+    /// Reserve the whole session before suspending. A busy peer stays in the
+    /// durable queue, so its existing turn cannot be mistaken for our result.
+    @discardableResult
+    private func scheduleTurn(_ record: BotHandoffRecord) -> Bool {
+        let threadId = record.assigneeThreadId
+        guard runningTasks[record.id] == nil,
+              activeHandoffIdBySession[threadId] == nil,
+              !LocalSwiftBotRuntime.shared.isRunning(sessionId: threadId) else { return false }
+        activeHandoffIdBySession[threadId] = record.id
+        runningTasks[record.id] = Task { @MainActor in
+            await self.runTurn(id: record.id)
+            self.activeHandoffIdBySession.removeValue(forKey: threadId)
+            self.runningTasks.removeValue(forKey: record.id)
+            await self.ensureTicking()
         }
-        runningTasks[record.id] = task
+        return true
     }
 
     private func queueExpiryDetail(for record: BotHandoffRecord, now: TimeInterval) -> String? {
         guard tickPolicy.queueExpiry > 0 else { return nil }
-        let since = record.status == .queued ? record.createdAt : record.lastActivityAt
+        let since = record.lastActivityAt
         guard now - since >= tickPolicy.queueExpiry else { return nil }
         return record.status == .queued
             ? "The handoff expired because it never started."
@@ -362,23 +333,6 @@ final class BotHandoffCoordinator: ObservableObject {
         return "The bot stopped before finishing (app closed or turn interrupted); this handoff did not complete.\(suffix)"
     }
 
-    /// Re-evaluates roster reachability before a queued handoff starts, so a
-    /// bot that became private/hidden or was removed is refused at the next tick.
-    private func handoffAccessRefusal(for record: BotHandoffRecord) async -> String? {
-        guard let requester = await resolveBot(record.requesterBotId),
-              let assignee = await resolveBot(record.assigneeBotId) else {
-            return nil
-        }
-        let from = AIChatViewModel.rosterMember(for: requester)
-        let target = AIChatViewModel.rosterMember(for: assignee)
-        return BotPeerRoster.reachRefusal(from: from, target: target)
-    }
-
-    private func isAssigneeRuntimeRunning(_ record: BotHandoffRecord) async -> Bool {
-        let runtime = LocalSwiftBotRuntime.shared
-        return runtime.isRunning(sessionId: record.assigneeThreadId)
-    }
-
     private func expireHandoff(
         _ record: BotHandoffRecord,
         detail: String,
@@ -392,10 +346,6 @@ final class BotHandoffCoordinator: ObservableObject {
         expired.lastActivityAt = now
         expired.finishedAt = now
         await persistHandoff(expired)
-        runningTasks.removeValue(forKey: record.id)
-        if expired.parentId != nil {
-            scheduleParentResumeFromTick(after: expired)
-        }
     }
 
     // MARK: - Request & Receipt Types
@@ -404,6 +354,8 @@ final class BotHandoffCoordinator: ObservableObject {
         let requesterBot: BotProfile
         let requesterThreadId: String
         let requesterBrief: String
+        let turnId: String
+        let parentId: String?
         let rawTargets: [String]
         let message: String
         let consult: Bool
@@ -419,6 +371,8 @@ final class BotHandoffCoordinator: ObservableObject {
             requesterBot: BotProfile,
             requesterThreadId: String,
             requesterBrief: String,
+            turnId: String = UUID().uuidString,
+            parentId: String? = nil,
             rawTargets: [String],
             message: String,
             consult: Bool = false,
@@ -433,6 +387,8 @@ final class BotHandoffCoordinator: ObservableObject {
             self.requesterBot = requesterBot
             self.requesterThreadId = requesterThreadId
             self.requesterBrief = requesterBrief
+            self.turnId = turnId
+            self.parentId = parentId
             self.rawTargets = rawTargets
             self.message = message
             self.consult = consult
@@ -494,13 +450,23 @@ final class BotHandoffCoordinator: ObservableObject {
             return .error(lengthRefusal)
         }
 
+        await acquireAdmission()
+        defer { releaseAdmission() }
+        guard !Task.isCancelled,
+              let requester = await ChatStore.shared.handoffEndpoint(
+                  botId: req.requesterBot.id, threadId: req.requesterThreadId
+              ) else {
+            return .error("The requesting Bot conversation is no longer available.")
+        }
+
         // 3. Answering a parked `needs_input` handoff instead of dispatching new work.
         if let answersId = req.answersHandoffId?.trimmingCharacters(in: .whitespacesAndNewlines),
            !answersId.isEmpty {
             return await answerHandoff(
                 id: answersId,
                 answer: req.message,
-                fromBotId: req.requesterBot.id
+                fromBotId: req.requesterBot.id,
+                threadId: req.requesterThreadId
             )
         }
 
@@ -518,7 +484,7 @@ final class BotHandoffCoordinator: ObservableObject {
                 return .error(msg)
             case .resolved(let targetId, _):
                 guard seenTargetIds.insert(targetId).inserted else { continue }
-                guard let targetProfile = await resolveBot(targetId) else {
+                guard let targetProfile = await ChatStore.shared.getBot(targetId), !targetProfile.isPrivate else {
                     return .error("Bot '\(targetId)' was not found.")
                 }
                 let targetMember = rosterMembers.first(where: { $0.id == targetId })
@@ -536,36 +502,34 @@ final class BotHandoffCoordinator: ObservableObject {
 
         // 5. Find or create the active parent record for this requesting turn.
         let now = Date().timeIntervalSince1970
+        if let parentId = req.parentId, activeHandoffIdBySession[req.requesterThreadId] != parentId {
+            return .error("The requesting handoff is no longer running.")
+        }
+        let turnId = req.parentId ?? (req.reply == .none ? UUID().uuidString : req.turnId)
+        let existingParent = await ChatStore.shared.getHandoff(turnId)
         var parentRecord: BotHandoffRecord
-        if let activeId = activeHandoffIdBySession[req.requesterThreadId],
-           let existingParent = await ChatStore.shared.getHandoff(activeId),
-           !existingParent.status.isTerminal {
-            let requesterRuntime = LocalSwiftBotRuntime.shared
-            if existingParent.status == .waiting,
-               requesterRuntime.isRunning(sessionId: req.requesterThreadId) {
-                var reopened = existingParent
-                reopened.status = .running
-                reopened.lastActivityAt = now
-                parentRecord = reopened
-            } else {
-                parentRecord = existingParent
+        if let existingParent {
+            guard existingParent.assigneeThreadId == req.requesterThreadId,
+                  existingParent.assigneeBotId == req.requesterBot.id,
+                  existingParent.status == .waiting || existingParent.status == .running else {
+                return .error("The requesting handoff is no longer running.")
             }
+            parentRecord = existingParent
+            parentRecord.status = .running
         } else {
-            let rootBrief = req.requesterBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? req.message
-                : req.requesterBrief
-            let root = BotHandoffLedger.makeRoot(
-                id: UUID().uuidString,
-                botId: req.requesterBot.id,
+            guard req.parentId == nil else { return .error("The requesting handoff is unavailable.") }
+            let useBrief = requester.roomId != nil ||
+                req.requesterBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            parentRecord = BotHandoffLedger.makeRoot(
+                id: turnId,
+                botId: requester.bot.id,
                 threadId: req.requesterThreadId,
-                isChief: req.requesterBot.isMain,
-                brief: rootBrief,
+                isChief: requester.bot.isMain,
+                brief: useBrief ? req.message : req.requesterBrief,
                 originKind: req.originKind,
+                roomId: requester.roomId,
                 now: now
             )
-            await persistHandoff(root)
-            activeHandoffIdBySession[req.requesterThreadId] = root.id
-            parentRecord = root
         }
 
         // 6. Load existing records (root tree + all live handoffs for crossed-handoff checks).
@@ -586,11 +550,6 @@ final class BotHandoffCoordinator: ObservableObject {
         for (targetProfile, targetMember) in resolvedTargets {
             guard let mainSession = await BotStore.shared.openOrCreateActiveSession(for: targetProfile.id) else {
                 return .error("Could not open conversation for @\(targetProfile.name).")
-            }
-            let runtime = LocalSwiftBotRuntime.shared
-            guard !runtime.isRunning(sessionId: mainSession.id),
-                  activeHandoffIdBySession[mainSession.id] == nil else {
-                return .error("@\(targetProfile.name) is busy. Retry after the current turn finishes.")
             }
             let decision = BotHandoffLedger.admit(
                 parent: parentRecord,
@@ -623,7 +582,7 @@ final class BotHandoffCoordinator: ObservableObject {
 
         // 9. Persist records, update parent state, and dispatch.
         var receipts: [CoordinateReceipt] = []
-        var toDispatch: [(record: BotHandoffRecord, target: BotProfile)] = []
+        var toDispatch: [BotHandoffRecord] = []
         var anyAwaited = false
 
         for item in planned {
@@ -641,7 +600,6 @@ final class BotHandoffCoordinator: ObservableObject {
                     status: existing.status.rawValue
                 ))
             case .admit(let rec):
-                await persistHandoff(rec)
                 if rec.reply == .resume {
                     anyAwaited = true
                 }
@@ -653,20 +611,30 @@ final class BotHandoffCoordinator: ObservableObject {
                     duplicate: false,
                     status: rec.status.rawValue
                 ))
-                toDispatch.append((rec, item.target))
+                toDispatch.append(rec)
             case .refuse:
                 break
             }
         }
 
-        if anyAwaited {
-            parentRecord.status = .waiting
-            parentRecord.lastActivityAt = now
-            await persistHandoff(parentRecord)
-        }
-
-        for entry in toDispatch {
-            scheduleDispatch(entry.record, targetBot: entry.target, requesterBot: req.requesterBot)
+        if !toDispatch.isEmpty {
+            var batch = toDispatch
+            if anyAwaited {
+                parentRecord.status = .waiting
+                parentRecord.lastActivityAt = now
+                batch.insert(parentRecord, at: 0)
+            } else if existingParent == nil {
+                // A one-way notice owns no continuation.
+                parentRecord.status = .completed
+                parentRecord.outcome = .done
+                parentRecord.finishedAt = now
+                batch.insert(parentRecord, at: 0)
+            }
+            guard !Task.isCancelled, await ChatStore.shared.saveHandoffBatch(batch) else {
+                return .error("Could not save the assignment. Nothing was sent.")
+            }
+            notifyHandoffsChanged()
+            for record in toDispatch { scheduleTurn(record) }
         }
         await ensureTicking(now: now)
 
@@ -681,270 +649,156 @@ final class BotHandoffCoordinator: ObservableObject {
 
     // MARK: - Dispatch & Turn Execution
 
-    private func dispatchHandoff(
-        _ record: BotHandoffRecord,
-        targetBot: BotProfile,
-        requesterBot: BotProfile
-    ) async {
-        var current = record
-        let startNow = Date().timeIntervalSince1970
+    /// Both the first delivery and each resume run through the same session
+    /// reservation. Children can finish before the requesting turn does.
+    private func runTurn(id: String) async {
+        let store = ChatStore.shared
+        guard var current = await store.getHandoff(id),
+              [.queued, .resume, .waiting].contains(current.status),
+              !Task.isCancelled else { return }
+        let now = Date().timeIntervalSince1970
+        guard let target = await store.handoffEndpoint(
+                  botId: current.assigneeBotId, threadId: current.assigneeThreadId
+              ), target.roomId == current.roomId,
+              let source = await store.handoffEndpoint(
+                  botId: current.requesterBotId, threadId: current.requesterThreadId
+              ) else {
+            await expireHandoff(current, detail: "Bot or conversation unavailable.", outcome: .refused, now: now)
+            return
+        }
+
+        let prompt: String
+        var deliveries: [BotHandoffRecord] = []
+        if current.status == .waiting {
+            let children = await store.listChildHandoffs(parentId: current.id)
+            guard BotHandoffLedger.nextDelivery(for: current.id, in: children) != nil else { return }
+            var reports: [(BotHandoffRecord, String)] = []
+            var questions: [(BotHandoffRecord, String)] = []
+            for var child in children where child.reply == .resume && child.reportedAt == nil &&
+                (child.status.isTerminal || child.status == .needsInput) {
+                let bot = await store.getBot(child.assigneeBotId)
+                let name: String
+                if let bot, !bot.isPrivate {
+                    name = bot.name
+                } else {
+                    // A peer was removed or made private while the turn ran.
+                    // Report the failure without forwarding its text.
+                    child.status = .failed
+                    child.outcome = .refused
+                    child.outcomeDetail = "Teammate unavailable."
+                    child.finishedAt = now
+                    child.result = ""
+                    child.question = nil
+                    name = "unavailable"
+                }
+                child.reportedAt = now
+                deliveries.append(child)
+                if child.status == .needsInput { questions.append((child, name)) }
+                else { reports.append((child, name)) }
+            }
+            prompt = BotHandoffLedger.composeResume(parent: current, reports: reports, questions: questions)
+        } else {
+            prompt = BotHandoffLedger.composeEnvelope(
+                current, requesterName: source.bot.name, assigneeName: target.bot.name
+            )
+        }
+
+        let runtime = LocalSwiftBotRuntime.shared
+        guard !Task.isCancelled, !runtime.isRunning(sessionId: current.assigneeThreadId) else { return }
         current.status = .running
         current.executions += 1
-        current.startedAt = current.startedAt ?? startNow
-        current.lastActivityAt = startNow
-        await persistHandoff(current)
+        current.startedAt = current.startedAt ?? now
+        current.lastActivityAt = now
+        guard await store.saveHandoffBatch([current] + deliveries), !Task.isCancelled else { return }
+        notifyHandoffsChanged()
 
-        activeHandoffIdBySession[current.assigneeThreadId] = current.id
-        defer {
-            if activeHandoffIdBySession[current.assigneeThreadId] == current.id {
-                activeHandoffIdBySession.removeValue(forKey: current.assigneeThreadId)
-            }
-            runningTasks.removeValue(forKey: current.id)
-        }
-
-        let envelope = BotHandoffLedger.composeEnvelope(
-            current,
-            requesterName: requesterBot.name,
-            assigneeName: targetBot.name
-        )
-
-        let runtime = LocalSwiftBotRuntime.shared
-        let turnStream = runtime.sendTurn(BotTurnRequest(
-            botId: targetBot.id,
-            sessionId: current.assigneeThreadId,
-            prompt: envelope,
-            initiator: .handoff
-        ))
-
-        var finalText = ""
-        var failureReason: String? = nil
-        var wasCancelled = false
-
-        for await event in turnStream {
-            switch event {
-            case .started:
-                break
-            case .textDelta, .toolActivity:
-                break
-            case .completed(let text):
-                finalText = text
-            case .failed(let reason):
-                failureReason = reason
-            case .cancelled:
-                wasCancelled = true
-            }
-        }
-
-        // Reload in case cancelHandoff already finalized this row while awaiting.
-        if let latest = await ChatStore.shared.getHandoff(current.id) {
-            if latest.status.isTerminal {
-                return
-            }
-            current = latest
-        }
-
-        let endNow = Date().timeIntervalSince1970
-        current.lastActivityAt = endNow
-
-        if wasCancelled || Task.isCancelled {
-            current.status = .cancelled
-            current.outcome = .stopped
-            current.outcomeDetail = "Stopped by user"
-            current.finishedAt = endNow
-        } else if let err = failureReason {
-            current.status = .failed
-            current.outcome = .providerError
-            current.outcomeDetail = BotHandoffLedger.clipText(err, max: BotHandoffLimits.defaultLimits.detailMax)
-            current.finishedAt = endNow
-        } else {
-            let clippedResult = BotHandoffLedger.clipText(finalText, max: BotHandoffLimits.defaultLimits.resultMax)
-            if let question = BotHandoffLedger.needsInputQuestion(finalText) {
-                current.status = .needsInput
-                current.outcome = .needsInput
-                current.question = BotHandoffLedger.clipText(question, max: BotHandoffLimits.defaultLimits.briefMax)
-                current.result = clippedResult
-            } else {
-                current.status = .completed
-                current.outcome = .done
-                current.result = clippedResult
-                current.finishedAt = endNow
-            }
-        }
-
-        await persistHandoff(current)
-        await maybeResumeParent(after: current)
-        await ensureTicking()
-    }
-
-    // MARK: - Parent Settlement & Resume
-
-    private func maybeResumeParent(after child: BotHandoffRecord) async {
-        guard child.reply == .resume,
-              let parentId = child.parentId,
-              !resumingParentIds.contains(parentId) else {
-            return
-        }
-        resumingParentIds.insert(parentId)
-        defer { resumingParentIds.remove(parentId) }
-        await resumeParent(after: child, parentId: parentId)
-    }
-
-    /// Tick path: resume the parent on its own task so a long parent turn does
-    /// not hold the adaptive tick runner. The marker is set synchronously so
-    /// a following tick cannot compose a second resume for the same parent.
-    private func scheduleParentResumeFromTick(after child: BotHandoffRecord) {
-        guard child.reply == .resume,
-              let parentId = child.parentId,
-              !resumingParentIds.contains(parentId) else {
-            return
-        }
-        resumingParentIds.insert(parentId)
-        Task { @MainActor in
-            defer { resumingParentIds.remove(parentId) }
-            await self.resumeParent(after: child, parentId: parentId)
-        }
-    }
-
-    private func resumeParent(after child: BotHandoffRecord, parentId: String) async {
-        guard var parent = await ChatStore.shared.getHandoff(parentId),
-              !parent.status.isTerminal else {
-            return
-        }
-
-        let siblings = await ChatStore.shared.listChildHandoffs(parentId: parentId)
-        let shouldWakeForQuestion = child.status == .needsInput
-        let allSettled = BotHandoffLedger.allAwaitedChildrenSettled(of: parentId, in: siblings)
-
-        guard shouldWakeForQuestion || allSettled else {
-            return
-        }
-
-        let unreportedTerminal = siblings.filter {
-            $0.reply == .resume && $0.status.isTerminal && $0.reportedAt == nil
-        }
-
-        guard shouldWakeForQuestion || !unreportedTerminal.isEmpty else {
-            return
-        }
-
-        let now = Date().timeIntervalSince1970
-        var reportPairs: [(record: BotHandoffRecord, assigneeName: String)] = []
-        for var finished in unreportedTerminal {
-            finished.reportedAt = now
-            await persistHandoff(finished)
-            let finishedBot = await resolveBot(finished.assigneeBotId)
-            let name = finishedBot?.name ?? finished.assigneeBotId
-            reportPairs.append((finished, name))
-        }
-
-        var questionPairs: [(record: BotHandoffRecord, assigneeName: String)] = []
-        if shouldWakeForQuestion {
-            let childBot = await resolveBot(child.assigneeBotId)
-            let name = childBot?.name ?? child.assigneeBotId
-            questionPairs.append((child, name))
-        }
-
-        guard await resolveBot(parent.assigneeBotId) != nil else {
-            return
-        }
-
-        parent.status = .running
-        parent.executions += 1
-        parent.lastActivityAt = now
-        await persistHandoff(parent)
-
-        let resumePrompt = BotHandoffLedger.composeResume(
-            parent: parent,
-            reports: reportPairs,
-            questions: questionPairs
-        )
-
-        activeHandoffIdBySession[parent.assigneeThreadId] = parent.id
-        defer {
-            if activeHandoffIdBySession[parent.assigneeThreadId] == parent.id {
-                activeHandoffIdBySession.removeValue(forKey: parent.assigneeThreadId)
-            }
-        }
-
-        let runtime = LocalSwiftBotRuntime.shared
         let stream = runtime.sendTurn(BotTurnRequest(
-            botId: parent.assigneeBotId,
-            sessionId: parent.assigneeThreadId,
-            prompt: resumePrompt,
-            initiator: .handoff
+            botId: current.assigneeBotId,
+            sessionId: current.assigneeThreadId,
+            prompt: (current.parentId == nil ? BotPeerPromptKind.resume : .assignment).marker + prompt,
+            initiator: .handoff,
+            handoffId: id
         ))
-
         var finalText = ""
-        var failureReason: String? = nil
+        var failureReason: String?
         var wasCancelled = false
-
         for await event in stream {
             switch event {
-            case .started, .textDelta, .toolActivity:
-                break
-            case .completed(let text):
-                finalText = text
-            case .failed(let reason):
-                failureReason = reason
-            case .cancelled:
-                wasCancelled = true
+            case .started, .textDelta, .toolActivity: break
+            case .completed(let text): finalText = text
+            case .failed(let reason): failureReason = reason
+            case .cancelled: wasCancelled = true
             }
         }
 
-        if let latestParent = await ChatStore.shared.getHandoff(parent.id) {
-            if latestParent.status.isTerminal {
-                return
-            }
-            parent = latestParent
-        }
-
-        let latestChildren = await ChatStore.shared.listChildHandoffs(parentId: parent.id)
-        if !BotHandoffLedger.allAwaitedChildrenSettled(of: parent.id, in: latestChildren) {
-            parent.status = .waiting
-            parent.lastActivityAt = Date().timeIntervalSince1970
-            await persistHandoff(parent)
-            return
-        }
-
-        let doneNow = Date().timeIntervalSince1970
-        parent.lastActivityAt = doneNow
-
+        guard var latest = await store.getHandoff(id), !latest.status.isTerminal, !Task.isCancelled else { return }
+        let end = Date().timeIntervalSince1970
+        latest.lastActivityAt = end
         if wasCancelled {
-            parent.status = .cancelled
-            parent.outcome = .stopped
-            parent.outcomeDetail = "Stopped by user"
-            parent.finishedAt = doneNow
-        } else if let err = failureReason {
-            parent.status = .failed
-            parent.outcome = .providerError
-            parent.outcomeDetail = BotHandoffLedger.clipText(err, max: BotHandoffLimits.defaultLimits.detailMax)
-            parent.finishedAt = doneNow
+            latest.status = .cancelled
+            latest.outcome = .stopped
+            latest.outcomeDetail = "Stopped by user"
+        } else if let failureReason {
+            latest.status = .failed
+            latest.outcome = .providerError
+            latest.outcomeDetail = BotHandoffLedger.clipText(failureReason, max: BotHandoffLimits.defaultLimits.detailMax)
         } else {
-            let clipped = BotHandoffLedger.clipText(finalText, max: BotHandoffLimits.defaultLimits.resultMax)
-            if parent.parentId != nil, let question = BotHandoffLedger.needsInputQuestion(finalText) {
-                parent.status = .needsInput
-                parent.outcome = .needsInput
-                parent.question = BotHandoffLedger.clipText(question, max: BotHandoffLimits.defaultLimits.briefMax)
-                parent.result = clipped
+            if latest.roomId != nil,
+               await store.appendHandoffRoomReply(parent: latest, text: finalText) {
+                await BotRoomStore.shared.reload()
+            }
+            // An intermediate "I asked C" is not B's answer to A. Even when C
+            // has already finished we must deliver its unreported result first.
+            let children = await store.listChildHandoffs(parentId: id)
+            if !BotHandoffLedger.allAwaitedChildrenSettled(of: id, in: children)
+                || BotHandoffLedger.nextDelivery(for: id, in: children) != nil {
+                latest.status = .waiting
             } else {
-                parent.status = .completed
-                parent.outcome = .done
-                parent.result = clipped
-                parent.finishedAt = doneNow
+                latest.result = BotHandoffLedger.clipText(finalText, max: BotHandoffLimits.defaultLimits.resultMax)
+                if latest.parentId != nil, latest.reply == .resume,
+                   let question = BotHandoffLedger.needsInputQuestion(finalText) {
+                    latest.status = .needsInput
+                    latest.outcome = .needsInput
+                    let text = BotHandoffLedger.clipText(question, max: BotHandoffLimits.defaultLimits.briefMax)
+                    latest.recordClarification(sender: latest.assigneeBotId, text: text, at: end)
+                    latest.question = text
+                    latest.answer = nil
+                    latest.answeredByBotId = nil
+                } else {
+                    latest.status = .completed
+                    latest.outcome = .done
+                }
             }
         }
+        if latest.status.isTerminal { latest.finishedAt = end }
+        guard !Task.isCancelled else { return }
+        await persistHandoff(latest)
+    }
 
-        await persistHandoff(parent)
-        if parent.parentId != nil {
-            await maybeResumeParent(after: parent)
-        }
+    /// Mirror a delegated Bot's pending card to the originating conversation
+    /// only. Never grant access to that conversation through the tool API.
+    func approvalOrigin(forSession sessionId: String, botId: String) async -> String? {
+        let store = ChatStore.shared
+        guard let id = activeHandoffIdBySession[sessionId],
+              let record = await store.getHandoff(id), record.parentId != nil,
+              record.assigneeBotId == botId, record.assigneeThreadId == sessionId,
+              !record.status.isTerminal,
+              let root = await store.getHandoff(record.rootId), root.parentId == nil,
+              root.requesterThreadId != sessionId,
+              await store.handoffEndpoint(botId: botId, threadId: sessionId) != nil,
+              await store.handoffEndpoint(botId: root.requesterBotId, threadId: root.requesterThreadId) != nil,
+              activeHandoffIdBySession[sessionId] == id else { return nil }
+        return root.requesterThreadId
     }
 
     // MARK: - Answering, Cancellation & Status Queries
 
-    func answerHandoff(id: String, answer: String, fromBotId: String) async -> CoordinateOutcome {
-        guard var record = await ChatStore.shared.getHandoff(id) else {
-            return .error("No handoff with id \"\(id)\" was found.")
+    private func answerHandoff(id: String, answer: String, fromBotId: String, threadId: String) async -> CoordinateOutcome {
+        guard var record = await ChatStore.shared.getHandoff(id),
+              record.requesterBotId == fromBotId, record.requesterThreadId == threadId,
+              let parentId = record.parentId, let parent = await ChatStore.shared.getHandoff(parentId),
+              !parent.status.isTerminal else {
+            return .error("No such request in this conversation.")
         }
         guard record.status == .needsInput else {
             return .error("Handoff \(id) is not waiting for an answer (status: \(record.status.rawValue)).")
@@ -955,22 +809,22 @@ final class BotHandoffCoordinator: ObservableObject {
                 return .error("This question asks for something only the user can provide (sign-in, payment, secret, or personal account), so another bot cannot answer it.")
             }
         }
-        guard let targetBot = await resolveBot(record.assigneeBotId) else {
-            return .error("Target bot '\(record.assigneeBotId)' was not found.")
-        }
-        guard let requesterBot = await resolveBot(fromBotId) else {
-            return .error("Requester bot '\(fromBotId)' was not found.")
+        guard let targetBot = await ChatStore.shared.getBot(record.assigneeBotId), !targetBot.isPrivate else {
+            return .error("Teammate unavailable.")
         }
 
         let now = Date().timeIntervalSince1970
-        record.answer = BotHandoffLedger.clipText(answer, max: BotHandoffLimits.defaultLimits.briefMax)
+        let text = BotHandoffLedger.clipText(answer, max: BotHandoffLimits.defaultLimits.briefMax)
+        record.recordClarification(sender: fromBotId, text: text, at: now)
+        record.answer = text
         record.answeredByBotId = fromBotId
+        record.reportedAt = nil
         record.status = .queued
         record.outcome = nil
         record.lastActivityAt = now
         await persistHandoff(record)
 
-        scheduleDispatch(record, targetBot: targetBot, requesterBot: requesterBot)
+        scheduleTurn(record)
         await ensureTicking()
 
         let receipt = CoordinateReceipt(
@@ -997,10 +851,11 @@ final class BotHandoffCoordinator: ObservableObject {
         }
 
         runningTasks[id]?.cancel()
-        runningTasks.removeValue(forKey: id)
-
-        let runtime = LocalSwiftBotRuntime.shared
-        runtime.cancel(sessionId: record.assigneeThreadId)
+        // Cancelling a queued request must never stop the unrelated turn
+        // that currently owns this teammate's session.
+        if activeHandoffIdBySession[record.assigneeThreadId] == id {
+            LocalSwiftBotRuntime.shared.cancel(sessionId: record.assigneeThreadId)
+        }
 
         let now = Date().timeIntervalSince1970
         record.status = .cancelled
@@ -1015,20 +870,20 @@ final class BotHandoffCoordinator: ObservableObject {
             _ = await cancelHandoff(id: child.id, reason: "Stopped with the request it was for")
         }
 
-        if record.parentId != nil {
-            await maybeResumeParent(after: record)
-        }
         await kickTickingIfActive()
         return true
     }
 
-    func handoffsForThread(_ threadId: String, handoffId: String?) async -> [BotHandoffRecord] {
+    func handoffsForThread(_ threadId: String, botId: String, handoffId: String?) async -> [BotHandoffRecord] {
+        guard await ChatStore.shared.handoffEndpoint(botId: botId, threadId: threadId) != nil else { return [] }
         if let hid = handoffId?.trimmingCharacters(in: .whitespacesAndNewlines), !hid.isEmpty {
-            if let rec = await ChatStore.shared.getHandoff(hid) {
+            if let rec = await ChatStore.shared.getHandoff(hid),
+               BotHandoffLedger.belongsToThread(rec, botId: botId, threadId: threadId) {
                 return [rec]
             }
             return []
         }
-        return await ChatStore.shared.listHandoffsInThread(threadId, openOnly: false)
+        let records = await ChatStore.shared.listHandoffsInThread(threadId, openOnly: false)
+        return records.filter { BotHandoffLedger.belongsToThread($0, botId: botId, threadId: threadId) }
     }
 }

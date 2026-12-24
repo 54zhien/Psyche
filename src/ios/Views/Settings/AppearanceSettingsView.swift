@@ -2,22 +2,10 @@
 //  AppearanceSettingsView.swift
 //  Psyche - home screen (session list, navigation, settings entry)
 //
-//  Settings > Appearance: theme, app icon, language (supportedLanguages - also
-//  edited by scripts/register_locale.py), font scale and related toggles.
-//  Opened from SettingsSheet.
-//
-//  Map of the ContentView files: ContentView/ContentView.swift.
+//  Settings > General. supportedLanguages is also edited by scripts/register_locale.py.
 //
 
 import SwiftUI
-
-// MARK: - Appearance Settings
-
-private struct AppIconOption: Identifiable {
-    let id: Int
-    let title: String
-    let iconName: String?  // nil = automatic (default asset catalog icon)
-}
 
 private struct LanguageOption: Identifiable {
     let id: String   // language code, "" = system
@@ -57,150 +45,68 @@ private let supportedLanguages: [LanguageOption] = [
 ]
 
 private struct FontScaleRow: View {
-    let label: String
+    let label: LocalizedStringKey
     @Binding var level: FontScaleLevel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let cases = FontScaleLevel.allCases
-    private var currentIndex: Int {
-        Self.cases.firstIndex(of: level) ?? 0
-    }
+    private var currentIndex: Int { Self.cases.firstIndex(of: level) ?? 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
-            Text(LocalizedStringKey(label))
-                .font(PsycheTypography.titleMedium)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PsycheSpacing.xs))
+            : AnyLayout(HStackLayout(spacing: PsycheSpacing.sm))
+        layout {
+            Text(label)
+                .font(.system(size: 17 * level.multiplier))
                 .foregroundStyle(PsycheColors.textPrimary)
-
-            HStack(spacing: PsycheSpacing.sm) {
-                stepButton(offset: -1, title: "Decrease Font Size", font: PsycheTypography.labelLarge)
-                    .disabled(currentIndex == 0)
-
-                SteppedSlider(value: currentIndex, steps: Self.cases.count, onChanged: select)
-                    .accessibilityLabel(Text(LocalizedStringKey(label)))
-                    .accessibilityValue(Text(LocalizedStringKey(level.label)))
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: select(currentIndex + 1)
-                        case .decrement: select(currentIndex - 1)
-                        @unknown default: break
-                        }
-                    }
-
-                stepButton(offset: 1, title: "Increase Font Size", font: PsycheTypography.headlineSmall)
-                    .disabled(currentIndex == Self.cases.count - 1)
+            if !stacked { Spacer(minLength: 0) }
+            HStack(spacing: 0) {
+                stepButton(-1, icon: .minusCircle, title: "Decrease Font Size")
+                Text(Double(level.multiplier), format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
+                    .frame(minWidth: 50)
+                stepButton(1, icon: .plusCircle, title: "Increase Font Size")
+            }
+            .fixedSize()
+            .background(PsycheColors.bgSecondary, in: Capsule())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(Text(Double(level.multiplier), format: .percent.precision(.fractionLength(0))))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: step(1)
+            case .decrement: step(-1)
+            @unknown default: break
             }
         }
-        .padding(.vertical, PsycheSpacing.xs)
     }
 
-    private func select(_ index: Int) {
-        guard Self.cases.indices.contains(index), level != Self.cases[index] else { return }
+    private func step(_ delta: Int) {
+        let index = currentIndex + delta
+        guard Self.cases.indices.contains(index) else { return }
         level = Self.cases[index]
     }
 
-    private func stepButton(offset: Int, title: LocalizedStringKey, font: Font) -> some View {
+    private func stepButton(_ delta: Int, icon: PsycheIcon, title: LocalizedStringKey) -> some View {
         Button {
-            select(currentIndex + offset)
+            step(delta)
         } label: {
-            Text("A")
-                .font(font)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
-                .background(PsycheColors.interactiveSecondaryBg, in: RoundedRectangle(cornerRadius: PsycheRadius.control))
+            PsycheIconView(icon, size: PsycheIconMetrics.action)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PsychePressableButtonStyle())
+        .opacity(Self.cases.indices.contains(currentIndex + delta) ? 1 : 0.3)
+        .disabled(!Self.cases.indices.contains(currentIndex + delta))
         .accessibilityLabel(Text(title))
-    }
-}
-
-/// A custom stepped slider that supports both drag and tap-to-snap.
-/// Uses local gesture state to avoid layout feedback loops from SwiftUI's Slider.
-private struct SteppedSlider: View {
-    let value: Int
-    let steps: Int
-    let onChanged: (Int) -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private let trackHeight = PsycheRadius.xs
-    private let thumbSize: CGFloat = 22
-    private let tickSize = PsycheSpacing.xsPlus
-
-    @State private var dragValue: Int?
-
-    private var displayValue: Int { dragValue ?? value }
-
-    var body: some View {
-        GeometryReader { geo in
-            let totalW = geo.size.width
-            let midY = geo.size.height / 2
-            let inset = min(thumbSize / 2, totalW / 2)
-            let trackWidth = totalW - 2 * inset
-            let maxStep = CGFloat(steps - 1)
-
-            ZStack(alignment: .leading) {
-                // Track background
-                Capsule()
-                    .fill(reduceTransparency ? PsycheColors.interactiveControlDefault : PsycheColors.bgProgressTrack)
-                    .frame(width: trackWidth, height: trackHeight)
-                    .position(x: totalW / 2, y: midY)
-
-                // Filled portion
-                let fillW = maxStep > 0 ? trackWidth * CGFloat(displayValue) / maxStep : 0
-                Capsule()
-                    .fill(PsycheColors.interactiveProgressFill)
-                    .frame(width: fillW, height: trackHeight)
-                    .position(x: inset + fillW / 2, y: midY)
-
-                // Tick marks
-                ForEach(0..<steps, id: \.self) { i in
-                    let x = inset + (maxStep > 0 ? trackWidth * CGFloat(i) / maxStep : 0)
-                    Circle()
-                        .fill(i <= displayValue ? PsycheColors.interactiveProgressFill : PsycheColors.interactiveControlDefault)
-                        .frame(width: tickSize, height: tickSize)
-                        .position(x: x, y: midY)
-                }
-
-                // Thumb
-                let thumbX = inset + fillW
-                Circle()
-                    .fill(PsycheColors.bgCanvas)
-                    .overlay { Circle().strokeBorder(PsycheColors.borderHeavy, lineWidth: PsycheSpacing.px) }
-                    .frame(width: thumbSize, height: thumbSize)
-                    .position(x: thumbX, y: midY)
-            }
-            .accessibilityElement(children: .ignore)
-            .animation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion), value: displayValue)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        let step = stepFromX(drag.location.x - inset, width: trackWidth)
-                        if step != dragValue { dragValue = step }
-                    }
-                    .onEnded { drag in
-                        let step = stepFromX(drag.location.x - inset, width: trackWidth)
-                        onChanged(step)
-                        dragValue = nil
-                    }
-            )
-        }
-        .frame(height: PsycheControlHeight.standard)
-    }
-
-    private func stepFromX(_ x: CGFloat, width: CGFloat) -> Int {
-        guard width > 0, steps > 1 else { return 0 }
-        let fraction = x / width
-        let clamped = min(max(fraction, 0), 1)
-        return Int((clamped * CGFloat(steps - 1)).rounded())
     }
 }
 
 struct AppearanceSettingsView: View {
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
-    @AppStorage("appIconMode") private var appIconMode: Int = 0
     @AppStorage("appLanguage") private var appLanguage: String = ""
     /// 0 = Return inserts a newline (default), 1 = Return sends the message.
     @AppStorage("returnKeyBehavior") private var returnKeyBehavior: Int = 0
@@ -215,27 +121,16 @@ struct AppearanceSettingsView: View {
     /// task. Read by ChatSendButton through `StopConfirmPolicy.settingsKey`;
     /// [T-stop-mode-longpress] OFF by default, also set from the stop button's long-press.
     @AppStorage(StopConfirmPolicy.settingsKey) private var confirmBeforeStopping: Bool = StopConfirmPolicy.defaultValue
-    /// [T-fold-consecutive-tools] Mirrors `ToolFoldPlanner.settingsKey`.
-    @AppStorage("chat.foldConsecutiveTools") private var foldConsecutiveTools: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
-
-    private let iconOptions: [AppIconOption] = [
-        AppIconOption(id: 0, title: "Automatic", iconName: nil),
-        AppIconOption(id: 1, title: "Light", iconName: "AppIcon-Light"),
-        AppIconOption(id: 2, title: "Dark", iconName: "AppIcon-Dark"),
-    ]
 
     var body: some View {
         PsycheSettingsScrollPage {
             themeSection
-            displaySection
             fontSection
             chatSections
-            SettingsKeepAwakeSection()
         }
-        .navigationTitle("Appearance")
+        .navigationTitle("General")
         .navigationBarTitleDisplayMode(.inline)
-        .background(InteractivePopGestureDisabler())
     }
 
     private var themeSection: some View {
@@ -246,10 +141,8 @@ struct AppearanceSettingsView: View {
                 Text("Dark").tag(2)
             }
 
-            if UIApplication.shared.supportsAlternateIcons {
-                PsycheSettingsNovaDivider()
-                appIconPicker
-            }
+            PsycheSettingsNovaDivider()
+            languagePicker
         }
         .onChange(of: appearanceMode) { _ in
             guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
@@ -264,34 +157,6 @@ struct AppearanceSettingsView: View {
         case 1: "Light"
         case 2: "Dark"
         default: "System"
-        }
-    }
-
-    private var appIconPicker: some View {
-        let current = iconOptions.first { $0.id == appIconMode } ?? iconOptions[0]
-        return SettingsMenuPicker(
-            "App Icon", value: Text(LocalizedStringKey(current.title)),
-            selection: Binding(get: { appIconMode }, set: changeAppIcon), showsAppIcon: true
-        ) {
-            ForEach(iconOptions) { option in
-                Text(LocalizedStringKey(option.title)).tag(option.id)
-            }
-        }
-    }
-
-    private func changeAppIcon(_ id: Int) {
-        guard let option = iconOptions.first(where: { $0.id == id }) else { return }
-        let application = UIApplication.shared
-        guard application.alternateIconName != option.iconName else {
-            appIconMode = id
-            return
-        }
-        application.setAlternateIconName(option.iconName) { error in
-            if let error {
-                print("[AppIcon] Failed to set icon: \(error.localizedDescription)")
-                return
-            }
-            DispatchQueue.main.async { appIconMode = id }
         }
     }
 
@@ -344,45 +209,24 @@ struct AppearanceSettingsView: View {
         }
     }
 
-    @ViewBuilder
     private var chatSections: some View {
-        PsycheSettingsNovaSection("Return Key") {
-            Picker(AppLocalized("Return Key"), selection: $returnKeyBehavior) {
-                Text(AppLocalized("Newline")).tag(0)
-                Text(AppLocalized("Send")).tag(1)
-            }
-            .pickerStyle(.segmented)
-            .settingsNovaControlRow()
-        }
-    }
-
-    private var displaySection: some View {
         PsycheSettingsNovaSection {
-            languagePicker
-            PsycheSettingsNovaDivider()
-            displayToggle {
-                Toggle(AppLocalized("Auto-Focus Input After Reply"), isOn: $autoFocusAfterReply)
+            SettingsMenuPicker(
+                "Return Key", value: returnKeyBehavior == 1 ? Text("Send") : Text("Newline"),
+                selection: $returnKeyBehavior
+            ) {
+                Text("Newline").tag(0)
+                Text("Send").tag(1)
             }
             PsycheSettingsNovaDivider()
-            displayToggle {
-                Toggle(AppLocalized("Confirm Before Stopping"), isOn: $confirmBeforeStopping)
-            }
+            Toggle(AppLocalized("Auto-Focus Input After Reply"), isOn: $autoFocusAfterReply)
+                .tint(.green)
+                .settingsNovaControlRow()
             PsycheSettingsNovaDivider()
-            displayToggle {
-                Toggle(AppLocalized("Fold Consecutive Tool Calls"), isOn: $foldConsecutiveTools)
-                    .onChange(of: foldConsecutiveTools) { _ in
-                        NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
-                    }
-            }
+            Toggle(AppLocalized("Confirm Before Stopping"), isOn: $confirmBeforeStopping)
+                .tint(.green)
+                .settingsNovaControlRow()
         }
-    }
-
-    private func displayToggle<Control: View>(
-        @ViewBuilder control: () -> Control
-    ) -> some View {
-        control()
-            .tint(.green)
-            .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
     }
 }
 
@@ -414,7 +258,7 @@ struct SettingsKeepAwakeSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
-            PsycheSettingsNovaSection("Keep Screen Awake") {
+            PsycheSettingsNovaSection {
                 Toggle(AppLocalized("Keep Screen Awake"), isOn: $keepScreenAwakeDuringTasks)
                     .tint(.green)
                     .settingsNovaControlRow()
@@ -435,38 +279,6 @@ struct SettingsKeepAwakeSection: View {
             if keepScreenAwakeDuringTasks && alwaysOnIdleSeconds > 0 {
                 Text("The screen saver hides the chat until you tap the screen.")
                     .settingsNovaFooter()
-            }
-        }
-    }
-}
-
-/// Disables the navigation controller's interactive pop gesture on the hosting page
-/// to prevent conflict with horizontal Slider drag.
-private struct InteractivePopGestureDisabler: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let view = GestureDisablerView()
-        return view
-    }
-    func updateUIView(_ uiView: UIView, context: Context) {}
-
-    private class GestureDisablerView: UIView {
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            setPopGesture(enabled: false)
-        }
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            if newWindow == nil { setPopGesture(enabled: true) }
-        }
-        private func setPopGesture(enabled: Bool) {
-            // Walk the responder chain to find the UINavigationController
-            var responder: UIResponder? = self
-            while let r = responder {
-                if let nav = r as? UINavigationController {
-                    nav.interactivePopGestureRecognizer?.isEnabled = enabled
-                    return
-                }
-                responder = r.next
             }
         }
     }

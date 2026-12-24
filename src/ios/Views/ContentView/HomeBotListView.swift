@@ -11,13 +11,13 @@ enum HomeDockMetrics {
     static let pillHeight: CGFloat = 56
     static let topBarControlSize: CGFloat = 44
     static let topBarInsetHeight: CGFloat = 56
-    static let botRowHeight: CGFloat = 88
-    static let starAvatarSize: CGFloat = 104
-    static let starTileWidth: CGFloat = 106
+    static let botRowHeight: CGFloat = 54
+    static let starAvatarSize: CGFloat = 94
+    static let starTileWidth: CGFloat = 98
     static let starTileSpacing: CGFloat = 10
 
     static func avatarRingWidth(for size: CGFloat) -> CGFloat {
-        size >= starAvatarSize ? 7 : (size >= botRowHeight ? 6 : max(3, size * 0.082))
+        max(2, min(4, size * 0.09))
     }
 }
 
@@ -78,9 +78,7 @@ extension ContentView {
                 dismissNovaKeyboard()
                 roomSettingsRoom = room
             },
-            onClearFilter: {
-                activeHomeFilter = nil
-            }
+            onOpenSession: { switchToSession($0, animated: true) }
         )
         .overlay(alignment: .top) {
             HomeTopFade(height: topHeight)
@@ -177,7 +175,8 @@ extension ContentView {
     private func presentNewRoom() {
         searchFocused = false
         dismissNovaKeyboard()
-        showNewRoomSheet = true
+        searchText = ""
+        navigationPath.append(HomeNavRoute.newRoom)
     }
 
     func openInbox() {
@@ -237,7 +236,10 @@ extension ContentView {
 
     func botPreviewText(_ bot: BotProfile) -> String? {
         guard let session = activeBotSession(bot) else { return nil }
-        guard let preview = session.lastMessage, !preview.isEmpty else { return nil }
+        guard let preview = session.lastMessage, !preview.isEmpty,
+              !preview.hasPrefix("<psyche-peer-"), !preview.hasPrefix("[From @"),
+              !preview.hasPrefix("Your downstream requests have settled."),
+              !preview.hasPrefix("A teammate you are waiting on stopped on a question for ") else { return nil }
         return preview
     }
 
@@ -290,9 +292,11 @@ private struct HomeBotListScrollBody: View {
     let onToggleRoomPin: (BotRoom) -> Void
     let onDeleteRoom: (BotRoom) -> Void
     let onRoomSettings: (BotRoom) -> Void
-    let onClearFilter: () -> Void
+    let onOpenSession: (String) -> Void
 
     @Namespace private var avatarMotion
+    @ObservedObject private var locks = SessionLockStore.shared
+    @State private var routineBotIDs = Set<String>()
 
     private var statusSnapshot: HomeStatusSnapshot {
         HomeStatusSnapshot.live(
@@ -301,7 +305,8 @@ private struct HomeBotListScrollBody: View {
             rooms: botRoomStore.rooms,
             tracker: activityTracker,
             approvals: approvalCenter,
-            orchestrator: roomOrchestrator
+            orchestrator: roomOrchestrator,
+            routineBotIDs: routineBotIDs
         )
     }
 
@@ -317,9 +322,8 @@ private struct HomeBotListScrollBody: View {
                 if let persistenceError = botStore.lastPersistenceError {
                     persistenceWarningBanner(persistenceError)
                 }
-                if !isSearching && result.isEmpty {
-                    if activeHomeFilter != nil { filterEmptyCard }
-                    else if didInitialLoad { noBotsEmptyCard }
+                if !isSearching && result.isEmpty && activeHomeFilter == nil {
+                    if didInitialLoad { noBotsEmptyCard }
                 } else {
                     if !result.stars.isEmpty {
                         HomeStarStrip(
@@ -334,6 +338,13 @@ private struct HomeBotListScrollBody: View {
                         )
                         .zIndex(1)
                     }
+                    if result.rows.isEmpty, activeHomeFilter != nil, !isSearching {
+                        Text("Nothing here yet")
+                            .foregroundStyle(PsycheColors.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                            .accessibilityIdentifier("home.filter.empty")
+                    }
                     ForEach(result.rows) { item in
                         switch item {
                         case .bot(let bot):
@@ -342,6 +353,10 @@ private struct HomeBotListScrollBody: View {
                             roomRow(room, highlightQuery: isSearching ? searchQuery : nil)
                         }
                     }
+                }
+                if isSearching {
+                    HomeHistoryResults(query: searchQuery, hasNameMatches: !result.rows.isEmpty,
+                                       onOpenSession: onOpenSession, onOpenRoom: onOpenRoom)
                 }
             }
             .padding(.top, topInset)
@@ -353,33 +368,18 @@ private struct HomeBotListScrollBody: View {
         }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .overlay {
-            if didInitialLoad, isSearching, result.isEmpty {
-                Text("No matching bots or rooms")
-                    .font(PsycheTypography.bodyMedium)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
+        .id(isSearching)
+        .task(id: activeHomeFilter) {
+            if activeHomeFilter == .scheduled {
+                let routines = await BotAppServices.shared.routineEngine.listRoutines()
+                guard !Task.isCancelled else { return }
+                routineBotIDs = Set(routines.filter(\.enabled).map(\.botId))
             }
         }
         .task {
             await botStore.rebootstrapIfEmpty()
             await botRoomStore.bootstrapIfNeeded()
         }
-    }
-
-    private var filterEmptyCard: some View {
-        HomeEmptyCard(
-            icon: .sliders,
-            title: "No Matching Items",
-            subtitle: "No bots or group chats match this filter.",
-            buttonTitle: "Clear Filter",
-            action: {
-                withAnimation(PsycheMotion.resolved(.spring(response: 0.32, dampingFraction: 0.86), reduceMotion: reduceMotion)) {
-                    onClearFilter()
-                }
-            }
-        )
     }
 
     private var noBotsEmptyCard: some View {
@@ -398,7 +398,7 @@ private struct HomeBotListScrollBody: View {
         HomeBotListRow(
             bot: bot, motion: avatarMotion,
             status: status,
-            previewText: botPreviewText(bot),
+            previewText: bot.activeSessionId.map { locks.isVisuallyLocked($0) } == true ? nil : botPreviewText(bot),
             timestamp: botTimestamp(bot),
             highlightQuery: highlightQuery,
             onOpen: { onOpenBot(bot) },
@@ -553,19 +553,9 @@ private struct HomeBottomSearchDock: View {
 
     private var filterMenu: some View {
         Menu {
-            Button {
-                onSelectFilter(nil)
-            } label: {
-                if activeFilter == nil {
-                    PsycheLabel("All Statuses", systemName: "checkmark")
-                } else {
-                    Text("All Statuses")
-                }
-            }
-            Divider()
             ForEach(HomeFilterKind.allCases) { kind in
                 Button {
-                    onSelectFilter(kind)
+                    onSelectFilter(activeFilter == kind ? nil : kind)
                 } label: {
                     if activeFilter == kind {
                         PsycheLabel(kind.title, systemName: "checkmark")

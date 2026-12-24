@@ -55,12 +55,13 @@ struct BackupDestinationDetailView: View {
     @State private var folderPackages: [BackupDestinations.FoundPackage] = []
 
     var body: some View {
-        Form {
+        List {
             switch target {
             case .remote(let r): remoteSections(r)
             case .folder(let f): folderSections(f)
             }
         }
+        .psycheSettingsFlatListCanvas()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         // These MUST hang off the Form, not off a Section inside
@@ -293,14 +294,15 @@ struct BackupDestinationDetailView: View {
             }
         } header: {
             Text("Configuration")
-        } footer: {
-            Text("Tap the name or folder to change them, or edit the connection to change the address and password.")
+                .settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
 
         if let errorText {
             Section {
                 Text(errorText).font(.footnote).foregroundStyle(.red)
             }
+            .settingsOutlinedListRows()
         }
 
         Section {
@@ -364,7 +366,9 @@ struct BackupDestinationDetailView: View {
             // Say what is NOT destroyed — otherwise "remove" next to a list of
             // stored backups reads as though it deletes them.
             Text("Removing forgets this server and its password on this iPhone. Backups already stored on the server are left untouched.")
+                .settingsSectionFooter()
         }
+        .settingsOutlinedListRows()
 
         Section {
             if isLoadingPackages {
@@ -398,6 +402,7 @@ struct BackupDestinationDetailView: View {
             }
         } header: {
             Text("Backups Stored Here")
+                .settingsSectionHeading()
         } footer: {
             // The gesture is invisible until tried, and what it does here is
             // irreversible — so it is stated rather than left to be
@@ -406,6 +411,7 @@ struct BackupDestinationDetailView: View {
                 Text("Swipe a backup left to delete it. Deleted backup files cannot be recovered.")
             }
         }
+        .settingsOutlinedListRows()
 
         .task { await loadPackages(r) }
     }
@@ -444,11 +450,14 @@ struct BackupDestinationDetailView: View {
                                                                  time: .shortened))
         } header: {
             Text("Configuration")
+                .settingsSectionHeading()
         } footer: {
             // Says where the folder really lives, since the same row could be
             // a local directory or a server mounted in Files.
             Text("Folders come from the Files app — on this iPhone, iCloud Drive, or a connected server.")
+                .settingsSectionFooter()
         }
+        .settingsOutlinedListRows()
 
         Section {
             if folderPackages.isEmpty {
@@ -480,6 +489,7 @@ struct BackupDestinationDetailView: View {
             }
         } header: {
             Text("Backups Stored Here")
+                .settingsSectionHeading()
         } footer: {
             // The gesture is invisible until tried, and what it does here is
             // irreversible — so it is stated rather than left to be
@@ -488,6 +498,7 @@ struct BackupDestinationDetailView: View {
                 Text("Swipe a backup left to delete it. Deleted backup files cannot be recovered.")
             }
         }
+        .settingsOutlinedListRows()
         .task(id: f.id) { await loadFolderPackages(f) }
     }
 
@@ -588,7 +599,7 @@ struct RcloneFolderBrowser: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     if !currentDir.isEmpty {
                         Button {
@@ -647,9 +658,11 @@ struct RcloneFolderBrowser: View {
                     }
                     .textCase(nil)
                 }
+                .settingsOutlinedListRows()
 
             }
             .backupHUD($errorText)
+            .psycheSettingsFlatListCanvas()
             .navigationTitle("Backup Folder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -767,7 +780,7 @@ struct RcloneConnectionEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if let b = backend {
                     Section {
                         ForEach(b.fields.filter { !$0.isSecret }) { f in
@@ -797,7 +810,9 @@ struct RcloneConnectionEditor: View {
                         }
                     } header: {
                         Text("Connection")
+                            .settingsSectionHeading()
                     }
+                    .settingsOutlinedListRows()
 
                     if b.fields.contains(where: \.isSecret) {
                         Section {
@@ -807,11 +822,13 @@ struct RcloneConnectionEditor: View {
                             Toggle("No password (anonymous)", isOn: $clearSecret.animation())
                         } header: {
                             Text("Password")
+                                .settingsSectionHeading()
                         } footer: {
                             Text(clearSecret
                                  ? "The stored password will be removed."
                                  : "Leave blank to keep the current password.")
                         }
+                        .settingsOutlinedListRows()
                     }
                 }
 
@@ -819,8 +836,10 @@ struct RcloneConnectionEditor: View {
                     Section {
                         Text(errorText).font(.footnote).foregroundStyle(.red)
                     }
+                    .settingsOutlinedListRows()
                 }
             }
+            .psycheSettingsFlatListCanvas()
             .navigationTitle("Edit Connection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

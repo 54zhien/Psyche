@@ -59,6 +59,13 @@ extension CollectionViewMessageListV3.Coordinator {
         func bindViewModel(_ vm: AIChatViewModel) {
             // [T-in-chat-search] Search results scroll this list.
             bindChatSearch(vm)
+            if replyOnly {
+                refreshPeerRows()
+                NotificationCenter.default.publisher(for: .botHandoffsDidChange)
+                    .debounce(for: .milliseconds(90), scheduler: DispatchQueue.main)
+                    .sink { [weak self] _ in self?.refreshPeerRows(force: true) }
+                    .store(in: &subscriptions)
+            }
 
             // A profile edit keeps the same message IDs. Refresh the visible
             // portraits once, without making every cell observe all VM updates.
@@ -72,6 +79,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 .dropFirst()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
+                    self?.refreshPeerRows()
                     guard let self, let cv = self.viewController?.collectionView,
                           let ds = self.dataSource, self.vm?.isLoadingSession == false else { return }
                     let portraits = cv.indexPathsForVisibleItems.compactMap { path -> MessageListItem? in
@@ -356,7 +364,16 @@ extension CollectionViewMessageListV3.Coordinator {
                         AppLogger(category: "CellSize").info("[DeferGrowth] TURN-END mid-scroll — tracking=\(cv.isTracking) decel=\(cv.isDecelerating) deferSelfSizing=\(layout.deferSelfSizing) deferredHeights=\(layout.deferredHeightCount) offset=\(String(format: "%.0f", cv.contentOffset.y)) suspended=\(self?.vm?.streamingUIUpdatesSuspended == true)")
                     }
                     DispatchQueue.main.async { [weak self] in
-                        self?.resnapshotIfToolFoldsChanged(caller: "toolFold-turnEnd")
+                        if let self, self.replyOnly, let vm = self.vm {
+                            // Retire a transient typing row even if a turn
+                            // completed with only invisible tool activity.
+                            if let last = vm.messages.last(where: { $0.role == .assistant }),
+                               !self.isReplyActionCandidate(last, vm: vm) {
+                                self.applySnapshot(messages: vm.messages, caller: "reply-turnEnd")
+                            }
+                        } else {
+                            self?.resnapshotIfToolFoldsChanged(caller: "toolFold-turnEnd")
+                        }
                     }
                 }
                 .store(in: &subscriptions)
@@ -576,7 +593,9 @@ extension CollectionViewMessageListV3.Coordinator {
                         // on its first token, updating the previous tail in place.
                         guard let vm = self.vm,
                               let message = vm.messages.last(where: { $0.id == messageId }),
-                              message.blocks.contains(where: { $0.id == blockId && !$0.content.isEmpty })
+                              message.blocks.contains(where: {
+                                  $0.id == blockId && !$0.content.isEmpty && (!self.replyOnly || $0.isReplyContent)
+                              })
                         else { return }
                         if vm.streamingUIUpdatesSuspended {
                             self.hasPendingSnapshot = true
@@ -880,3 +899,65 @@ enum ForegroundTouchProbe {
     }
 }
 // END ForegroundTouchProbe
+
+/// An assignment and its replies share one stable cell, on either side of
+/// the conversation. Updating a visible count must not dismiss an open sheet.
+final class ConversationPeerRow: ObservableObject, Identifiable {
+    let id = UUID()
+    let perspective: String
+    @Published var exchange: BotPeerExchange
+
+    init(_ exchange: BotPeerExchange, perspective: String) {
+        self.exchange = exchange
+        self.perspective = perspective
+    }
+}
+
+struct ConversationPeerCell: View {
+    nonisolated static let height: CGFloat = 44
+    @ObservedObject var row: ConversationPeerRow
+
+    var body: some View {
+        BotPeerSummary(exchange: row.exchange, perspectiveBotID: row.perspective)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.height)
+    }
+}
+
+extension CollectionViewMessageListV3.Coordinator {
+    func refreshPeerRows(force: Bool = false) {
+        guard replyOnly, let vm else { return }
+        let sid = vm.sessionId
+        let botID = vm.activeBotProfile?.id
+        let changed = sid != peerSessionID || botID != peerPerspective
+        guard changed || force else { return }
+        peerLoad?.cancel()
+        if changed {
+            peerSessionID = sid
+            peerPerspective = botID
+            peerRows = []
+            peerRowsByID = [:]
+        }
+        guard let sid, let botID else { return }
+        peerLoad = Task { @MainActor [weak self, weak vm] in
+            let exchanges = await ChatStore.shared.peerExchanges(sessionId: sid)
+            guard !Task.isCancelled, let self, let vm,
+                  self.vm === vm, vm.sessionId == sid, vm.activeBotProfile?.id == botID else { return }
+            let existing = Dictionary(uniqueKeysWithValues: self.peerRows.map { ($0.exchange.id, $0) })
+            var seen = Set<String>()
+            let rows = exchanges.compactMap { exchange -> ConversationPeerRow? in
+                guard exchange.requesterBotId == botID || exchange.assigneeBotId == botID,
+                      !exchange.messages.isEmpty, seen.insert(exchange.id).inserted else { return nil }
+                if let row = existing[exchange.id] {
+                    if row.exchange != exchange { row.exchange = exchange }
+                    return row
+                }
+                return ConversationPeerRow(exchange, perspective: botID)
+            }
+            guard changed || self.peerRows.map(\.id) != rows.map(\.id) else { return }
+            self.peerRows = rows
+            self.peerRowsByID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+            self.applySnapshot(messages: vm.messages, caller: "peer-exchanges")
+        }
+    }
+}

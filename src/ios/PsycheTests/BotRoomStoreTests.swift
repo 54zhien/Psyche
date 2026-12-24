@@ -28,6 +28,20 @@ final class BotRoomStoreTests: XCTestCase {
 
     // MARK: - SQLite Room & Member CRUD
 
+    func testSameBotsCanBelongToTwoIndependentRooms() async {
+        let memberIds = ["bot-a", "bot-b"]
+        let first = BotRoom(name: "First", memberBotIds: memberIds)
+        let second = BotRoom(name: "Second", memberBotIds: memberIds)
+        await store.upsertRoom(first)
+        await store.upsertRoom(second)
+        let rooms = await store.listRooms()
+        XCTAssertEqual(rooms.count, 2)
+        XCTAssertTrue(rooms.allSatisfy { $0.memberBotIds == memberIds })
+        await store.deleteRoom(first.id)
+        let survivingRoom = await store.getRoom(second.id)
+        XCTAssertEqual(survivingRoom?.memberBotIds, memberIds)
+    }
+
     func testChatStoreRoomsOrderingMemberHydrationAndDelete() async {
         let t0 = Date(timeIntervalSince1970: 1_760_000_000)
 

@@ -71,12 +71,22 @@ final class LocalSwiftBotRuntime: BotRuntime {
             await vm.loadSession()
         }
 
+        if request.handoffId != nil {
+            guard !Task.isCancelled,
+                  await ChatStore.shared.handoffEndpoint(botId: request.botId, threadId: request.sessionId) != nil else {
+                continuation.yield(.failed("Bot or conversation unavailable"))
+                continuation.finish()
+                return
+            }
+        }
         let baselineCount = vm.messages.count
         let turnId = UUID().uuidString
 
+        let jobId = request.handoffId.map { "peer-\($0)" }
+            ?? "bot-\(request.initiator.rawValue)-\(turnId.prefix(8))"
         let outcome = vm.submitProgrammaticPrompt(
             request.prompt,
-            origin: .job(jobId: "bot-\(request.initiator.rawValue)-\(turnId.prefix(8))"),
+            origin: .job(jobId: jobId),
             silent: request.initiator != .person,
             bypassContextPrompt: request.initiator != .person,
             attachmentURLs: request.attachments

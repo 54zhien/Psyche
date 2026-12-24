@@ -12,6 +12,7 @@ tests = out / "Tests"
 tests.mkdir(exist_ok=True)
 shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
 for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
+             "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
              "ContentView/Sheets/BotThinkingControl", "DesignSystem/PsycheChatBubble",
              "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics",
              "DesignSystem/PsycheIcons", "DesignSystem/PsycheKeylineIcons"]:

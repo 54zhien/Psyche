@@ -119,6 +119,12 @@ extension AIChatViewModel {
                 return Self.botApprovalNoSurfaceDenial(toolName: toolName)
             }
 
+            let origin = await BotHandoffCoordinator.shared.approvalOrigin(
+                forSession: surfaceSession, botId: profile.id
+            )
+            if Task.isCancelled || userDidCancel {
+                return .cancelled(content: Self.botApprovalUserCancelReminder)
+            }
             let request = BotApprovalRequest(
                 id: UUID().uuidString,
                 sessionId: surfaceSession,
@@ -128,7 +134,8 @@ extension AIChatViewModel {
                 toolName: toolName,
                 argumentSummary: BotApprovalPolicy.argumentSummary(args: args),
                 detail: assessment.message,
-                createdAt: Date()
+                createdAt: Date(),
+                originatingSessionId: origin
             )
             botApprovalGateLogger.info(
                 "[BotApproval] WAIT tool=\(toolName) id=\(toolUseId) bot=\(profile.id.prefix(8)) reason=\(assessment.reason.rawValue)"

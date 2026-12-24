@@ -65,7 +65,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// those rows (fresh block ids), so it still folds at once.
         func planToolFolds(messages: [ChatMessage])
             -> (runs: [UUID: [ToolFoldRun]], deferred: Bool) {
-            guard ToolFoldPlanner.isEnabled, let vm else { return ([:], false) }
+            guard !replyOnly, ToolFoldPlanner.isEnabled, let vm else { return ([:], false) }
             let browsing = scrollMode == .userBrowsing
             let runningId = vm.toolFoldRunningMessageId
             var runsByMessage: [UUID: [ToolFoldRun]] = [:]
@@ -120,7 +120,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// returning to the bottom ([T-fold-at-request-end]). Comparing plans
         /// first keeps these triggers free when nothing would change.
         func resnapshotIfToolFoldsChanged(caller: String) {
-            guard let vm, !vm.isLoadingSession else { return }
+            guard !replyOnly, let vm, !vm.isLoadingSession else { return }
             let messages = vm.messages.filter { !$0.isInternalBridge }
             let planned = planToolFolds(messages: messages)
             #if DEBUG

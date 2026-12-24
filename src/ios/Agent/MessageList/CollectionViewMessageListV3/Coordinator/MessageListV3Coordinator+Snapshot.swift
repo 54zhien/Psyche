@@ -135,24 +135,6 @@ extension CollectionViewMessageListV3.Coordinator {
             let messages = rawMessages.contains(where: { $0.isInternalBridge })
                 ? rawMessages.filter { !$0.isInternalBridge }
                 : rawMessages
-            // [T-subagent-callback-visible] Every sub agent callback renders,
-            // progress and final alike.
-            //
-            // There used to be a dedup here ([T-agent-callback-dedup]): a final
-            // report was hidden whenever the parent still held the delegate
-            // block for that child, since the block already shows status, tier,
-            // elapsed and opens the same detail. That was defensible on its own
-            // terms and still left the transcript with no record that the sub
-            // agent reported back AT ALL — and the block quietly changing state
-            // is not the same as seeing the hand-off happen where it happened,
-            // in order, among the other turns. Progress reports were exempted
-            // first (they were invisible for minutes at a time); the final
-            // report now follows for the same reason.
-            //
-            // The scan that built the child-id set went with it: it walked
-            // every message and every block on each snapshot, and nothing reads
-            // the result any more.
-
             // Content changed (new/removed messages) — the up-button's turn-walk
             // anchor may no longer line up, so restart it on the next tap.
             lastJumpedUserId = nil
@@ -220,38 +202,6 @@ extension CollectionViewMessageListV3.Coordinator {
                         ds.apply(snap, animatingDifferences: false)
                         layout.invalidateLayout()
                         alog.info("[AttachMount] msg=\(msgId.uuidString.prefix(8)) idx=\(idx) invalidated + reconfigured")
-                    }
-            }
-
-            if botHandoffToggleSub == nil {
-                botHandoffToggleSub = NotificationCenter.default.publisher(for: .botHandoffDisclosureToggled)
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] notification in
-                        let hlog = AppLogger(category: "BotHandoffCard")
-                        guard let self,
-                              let msgId = notification.object as? UUID,
-                              let cv = self.viewController?.collectionView,
-                              let layout = self.viewController?.messageListLayout,
-                              let ds = self.dataSource else { return }
-                        // Targeted, O(1) — same two-layer invalidation as the
-                        // attachment-mount / thinking-collapse handlers: clear
-                        // the layout's index cache AND the cell's width-matched
-                        // cache, then reconfigure so UIHostingConfiguration
-                        // re-measures the card at its new fixed height.
-                        let snapshot = ds.snapshot()
-                        let item = MessageListItem.wholeMessage(msgId)
-                        guard let idx = snapshot.itemIdentifiers.firstIndex(of: item) else {
-                            hlog.info("[BotHandoffCard] msg=\(msgId.uuidString.prefix(8)) not in snapshot — nothing to invalidate")
-                            return
-                        }
-                        let ip = IndexPath(item: idx, section: 0)
-                        (cv.cellForItem(at: ip) as? SelfSizingCell)?.clearCachedHeight()
-                        layout.invalidateHeight(at: idx)
-                        var snap = snapshot
-                        snap.reconfigureItems([item])
-                        ds.apply(snap, animatingDifferences: false)
-                        layout.invalidateLayout()
-                        hlog.info("[BotHandoffCard] msg=\(msgId.uuidString.prefix(8)) idx=\(idx) invalidated + reconfigured")
                     }
             }
 
@@ -333,7 +283,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
             }
 
-            if toolGroupToggleSub == nil {
+            if !replyOnly, toolGroupToggleSub == nil {
                 toolGroupToggleSub = NotificationCenter.default.publisher(for: .toolGroupToggled)
                     .receive(on: DispatchQueue.main)
                     .sink { [weak self] notification in
@@ -405,7 +355,18 @@ extension CollectionViewMessageListV3.Coordinator {
             let lastAssistantId = messages.last(where: { $0.role == .assistant })?.id
             var bubbleSides: [MessageListItem: BubbleSide] = [:]
             var waitingID: UUID?
+            if replyOnly { refreshPeerRows() }
+            var timeline = ReplyTimeline()
+            var peerIndex = 0
+            func insertPeers(through date: Date) {
+                while peerIndex < peerRows.count, peerRows[peerIndex].exchange.createdAt <= date {
+                    newItems.append(.wholeMessage(peerRows[peerIndex].id))
+                    peerIndex += 1
+                }
+            }
             for message in messages {
+                if replyOnly && !timeline.includes(message) { continue }
+                insertPeers(through: message.completedAt ?? message.timestamp)
                 switch message.role {
                 case .user, .compactDivider, .systemInfo:
                     let item = MessageListItem.wholeMessage(message.id)
@@ -420,27 +381,24 @@ extension CollectionViewMessageListV3.Coordinator {
                         newItems.append(.assistantFooter(message.id))
                     }
                 case .assistant:
-                    if message.isUnanswered {
-                        if vm.isProcessing && message.id == lastAssistantId { waitingID = message.id }
+                    let isLastAssistant = message.id == lastAssistantId
+                    let hidden = replyOnly && message.error == nil
+                        && !message.blocks.contains(where: \.isReplyContent)
+                    if message.isUnanswered || hidden {
+                        if vm.isProcessing && isLastAssistant {
+                            waitingID = message.id
+                        } else if vm.canResume && message.id == messages.last?.id {
+                            newItems.append(.assistantFooter(message.id))
+                        }
                         continue
                     }
-                    // [T-subagent-control-row] Control calls are no longer
-                    // skipped here. They used to be: rendering one as an
-                    // EmptyView was not enough, because each block is its
-                    // own cell and an empty one still measured full height,
-                    // leaving a band of blank space. They now draw a real
-                    // tool capsule, so the cell has content matching
-                    // its height and the gap cannot recur.
-                    //
-                    // [T-fold-consecutive-tools] A folded run becomes one
-                    // `.toolGroup` row; its blocks follow that row only
-                    // while it is expanded.
+                    // Only the helper transcript can show tool runs.
                     let runs = toolFolds.runs[message.id] ?? []
                     var nextRun = 0
                     var bi = 0
                     let blocks = message.blocks
                     while bi < blocks.count {
-                        if blocks[bi].kind == .thinking {
+                        if blocks[bi].kind == .thinking || (replyOnly && !blocks[bi].isReplyContent) {
                             bi += 1
                             continue
                         }
@@ -492,8 +450,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // footer IS needed later (e.g. showUsage toggled by
                     // double-tap), the toggle triggers a snapshot refresh
                     // which re-evaluates this condition.
-                    let isLastAssistant = (message.id == lastAssistantId)
-                    let needsFooter = isLastAssistant
+                    let needsFooter = (isLastAssistant && (!replyOnly || vm.isProcessing || vm.canResume))
                         || message.error != nil
                         || (cellBridges[message.id]?.showUsage == true)
                         || isReplyActionCandidate(message, vm: vm)
@@ -504,6 +461,7 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             // One transient indicator follows all newly accepted human messages.
             // The same assistant ID becomes the reply once visible output begins.
+            insertPeers(through: .distantFuture)
             if let waitingID { newItems.append(.assistantFooter(waitingID)) }
 
             // [T-messagelist-snapshot-unique-ids] Diffable data sources abort
@@ -564,7 +522,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 // same-update-cycle observer (the failure mode behind the
                 // thinking-collapse bug).
                 for message in messages where message.role == .assistant {
-                    let count = message.blocks.count
+                    let count = replyOnly
+                        ? (message.blocks.contains(where: \.isReplyContent) ? 1 : 0)
+                        : message.blocks.count
                     let previous = lastBlockCountByMessage[message.id]
                     lastBlockCountByMessage[message.id] = count
                     guard previous == 0, count >= 1,
@@ -869,6 +829,10 @@ extension CollectionViewMessageListV3.Coordinator {
                         layout.setEstimatedHeight(ToolGroupRowView.rowHeight, at: i)
 
                     case .wholeMessage(let msgId):
+                        if peerRowsByID[msgId] != nil {
+                            layout.setPrecalcHeight(ConversationPeerCell.height, at: i)
+                            continue
+                        }
                         // [T-ios-user-msg-estimate-tail-jitter] Accurate TextKit
                         // precalc for USER message bubbles. The "stops then
                         // twitches" decel-tail jank traced to user (wholeMessage)

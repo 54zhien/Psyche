@@ -126,7 +126,7 @@ enum BotPeerRoster {
 
     /// Audience & self/archive isolation: Private Bots cannot reach out or be reached by peers.
     static func canReach(from: BotRosterMember, target: BotRosterMember) -> Bool {
-        from.id != target.id && !from.isPrivate && !target.isPrivate && !target.isHidden
+        from.id != target.id && !from.isHidden && !from.isPrivate && !target.isPrivate && !target.isHidden
     }
 
     static func canManage(from: BotRosterMember, target: BotRosterMember) -> Bool {

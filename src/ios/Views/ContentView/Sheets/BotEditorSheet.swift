@@ -6,52 +6,6 @@
 
 import SwiftUI
 
-/// Shared creation-form card treatment: pure light/dark surfaces, a crisp
-/// outline, and inset separators, matching the app's outlined Settings cards.
-struct PsycheBotSetupCard<Content: View>: View {
-    let title: LocalizedStringKey?
-    private let content: Content
-
-    init(_ title: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
-            if let title {
-                Text(title)
-                    .font(PsycheTypography.bodyMedium.weight(.medium))
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
-            }
-
-            let shape = RoundedRectangle(cornerRadius: PsycheRadius.section, style: .continuous)
-            VStack(spacing: 0) {
-                content
-            }
-            .background(shape.fill(PsycheSettingsHairline.cardFill))
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-}
-
-struct PsycheBotSetupDivider: View {
-    var leadingInset: CGFloat = PsycheSpacing.lg
-
-    var body: some View {
-        Rectangle()
-            .fill(PsycheSettingsHairline.dividerColor)
-            .frame(height: 0.5)
-            .padding(.leading, leadingInset)
-            .accessibilityHidden(true)
-    }
-}
-
 private enum BotFeatureDestination: String, Identifiable {
     case routines
     case approvals
@@ -78,8 +32,6 @@ struct BotEditorSheet: View {
     @State private var soulBody: String
     @State private var soulLang: String
     @State private var flatShape: BotAvatarShape
-    @State private var flatExpression: BotAvatarExpression
-    @State private var previewActivity: BloubActivity = .idle
     @State private var flatColor: String
     @State private var modelEntryId: String?
     @State private var thinkingLevel: ThinkingLevel?
@@ -114,7 +66,6 @@ struct BotEditorSheet: View {
         _soulBody = State(initialValue: "")
         _soulLang = State(initialValue: "auto")
         _flatShape = State(initialValue: existingBot?.flatShape ?? .ghost)
-        _flatExpression = State(initialValue: existingBot?.flatExpression ?? .curious)
         _flatColor = State(initialValue: existingBot?.flatColor ?? "#8B5CF6")
         let modelReference = existingBot?.modelIdOverride
         let currentModel = modelReference.flatMap { id in
@@ -153,7 +104,7 @@ struct BotEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PsycheSettingsScrollPage {
                 identitySection
                 avatarSection
                 if !isMain {
@@ -172,6 +123,7 @@ struct BotEditorSheet: View {
                     featuresSection
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(Text(LocalizedStringKey(existingBot == nil ? "New Bot" : "Edit Bot")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -203,31 +155,24 @@ struct BotEditorSheet: View {
     }
 
     private func outlinedSection<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        Section {
-            VStack(spacing: 0) { content() }
-                .psycheSettingsCapsulePill()
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-        }
+        VStack(spacing: 0) { content() }
+            .psycheSettingsCapsulePill()
     }
 
     private var identitySection: some View {
-        Section {
-            VStack(spacing: 14) {
-                BloubAvatar(name: name, size: 160, activity: previewActivity, live: true,
-                            shape: flatShape, expression: flatExpression, hex: flatColor, playground: true)
-                    .accessibilityHidden(true)
-                TextField("Enter Bot name", text: $name)
-                    .font(.title2.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .submitLabel(.done)
-                    .frame(minHeight: 44)
-            }
-            .frame(maxWidth: .infinity)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+        VStack(spacing: 2) {
+            BloubAvatar(name: name, size: 128, activity: .idle, live: true,
+                        shape: flatShape, expression: .curious, hex: flatColor, playground: true)
+                .frame(height: 106)
+                .accessibilityHidden(true)
+            TextField("Enter Bot name", text: $name)
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .submitLabel(.done)
+                .frame(minHeight: 44)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, -12)
     }
 
     private var avatarSection: some View {
@@ -238,7 +183,7 @@ struct BotEditorSheet: View {
                     ForEach(BotAvatarShape.allCases, id: \.self) { shape in
                         Button { flatShape = shape } label: {
                             BloubAvatar(name: name, size: 32, live: false, shape: shape,
-                                        expression: flatExpression, hex: flatColor)
+                                        expression: .curious, hex: flatColor)
                                 .frame(maxWidth: .infinity, minHeight: 42)
                                 .background {
                                     if flatShape == shape {
@@ -277,18 +222,7 @@ struct BotEditorSheet: View {
                         .accessibilityAddTraits(flatColor.uppercased() == hex ? .isSelected : [])
                     }
                 }
-                Picker("Expression", selection: $flatExpression) {
-                    ForEach(BotAvatarExpression.allCases, id: \.self) { expression in
-                        Text(verbatim: expression.rawValue.capitalized).tag(expression)
-                    }
-                }
-                Picker("Preview state", selection: $previewActivity) {
-                    ForEach(BloubActivity.allCases, id: \.self) { state in
-                        Text(verbatim: state.rawValue.capitalized).tag(state)
-                    }
-                }
             }
-            .pickerStyle(.menu)
             .padding(16)
         }
     }
@@ -296,31 +230,24 @@ struct BotEditorSheet: View {
     // MARK: - Personality
 
     private var personalitySection: some View {
-        Section {
+        PsycheSettingsNovaSection("Personality") {
             TextField("Reply style (optional)", text: $style)
-
+                .frame(minHeight: 52)
+            PsycheSettingsNovaDivider()
             TextEditor(text: $soulBody)
                 .font(.body)
-                .frame(minHeight: 160)
+                .frame(minHeight: 132)
                 .scrollContentBackground(.hidden)
-
-            HStack {
-                Text("SOUL.md body")
-                    .font(.footnote)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                Spacer(minLength: PsycheSpacing.sm)
-                Text(verbatim: AppLocalized("\(tokenCount) / \(SoulStore.bodyTokenLimit) tokens"))
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(isOverTokenLimit ? PsycheColors.statusErrorText : PsycheColors.textSecondary)
-            }
-        } header: {
-            Text("Personality (SOUL.md)")
-        } footer: {
+                .accessibilityLabel(Text("Personality"))
+            Text(verbatim: AppLocalized("\(tokenCount) / \(SoulStore.bodyTokenLimit) tokens"))
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(isOverTokenLimit ? PsycheColors.statusErrorText : PsycheColors.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.bottom, 14)
             if isOverTokenLimit {
                 Text("Over the \(SoulStore.bodyTokenLimit)-token limit. Shorten the personality body before saving.")
                     .foregroundStyle(PsycheColors.statusErrorText)
-            } else {
-                Text("Injected as the Bot's system-prompt personality. Leave empty to use the default behavior.")
+                    .padding(.bottom, 12)
             }
         }
     }
@@ -398,20 +325,29 @@ struct BotEditorSheet: View {
     // MARK: - Capabilities
 
     private var capabilitiesSection: some View {
-        Section {
-            Toggle("Shell & Terminal (iSH)", isOn: $shellEnabled)
+        PsycheSettingsNovaSection("Capabilities") {
+            Toggle("Shell & Terminal (iSH)", isOn: $shellEnabled).frame(minHeight: 52)
+            PsycheSettingsNovaDivider()
             Toggle("Built-in Browser", isOn: $browserEnabled)
+                .frame(minHeight: 52)
+            PsycheSettingsNovaDivider()
             Toggle("Per-Bot Memory", isOn: $memoryEnabled)
+                .frame(minHeight: 52)
+            PsycheSettingsNovaDivider()
             Toggle("Sub-Agents", isOn: $subAgentsEnabled)
+                .frame(minHeight: 52)
 
+            PsycheSettingsNovaDivider()
             Toggle("Inherit All Enabled MCP Servers", isOn: $inheritAllMCPServers)
+                .frame(minHeight: 52)
 
             if !inheritAllMCPServers {
                 if mcpStore.servers.isEmpty {
-                    Text("No MCP servers configured")
+                    Text("No MCP servers configured").frame(minHeight: 48)
                         .foregroundStyle(PsycheColors.textSecondary)
                 } else {
                     ForEach(mcpStore.servers) { server in
+                        PsycheSettingsNovaDivider()
                         Toggle(isOn: mcpBinding(for: server.id)) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(verbatim: server.id)
@@ -422,18 +358,22 @@ struct BotEditorSheet: View {
                                 }
                             }
                         }
+                        .frame(minHeight: 52)
                     }
                 }
             }
 
+            PsycheSettingsNovaDivider()
             Toggle("Inherit All Enabled Skills", isOn: $inheritAllSkills)
+                .frame(minHeight: 52)
 
             if !inheritAllSkills {
                 if skillStore.skills.isEmpty {
-                    Text("No skills installed")
+                    Text("No skills installed").frame(minHeight: 48)
                         .foregroundStyle(PsycheColors.textSecondary)
                 } else {
                     ForEach(skillStore.skills) { skill in
+                        PsycheSettingsNovaDivider()
                         Toggle(isOn: skillBinding(for: skill.id)) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(verbatim: skill.name)
@@ -449,13 +389,10 @@ struct BotEditorSheet: View {
                                 }
                             }
                         }
+                        .frame(minHeight: 52)
                     }
                 }
             }
-        } header: {
-            Text("Capabilities")
-        } footer: {
-            Text("A capability switched off is removed from this Bot's tool set for every turn, even if it is enabled globally.")
         }
     }
 
@@ -488,30 +425,53 @@ struct BotEditorSheet: View {
     // MARK: - Approvals
 
     private var approvalsSection: some View {
-        Section {
-            Picker("Approval Mode", selection: $approvalMode) {
-                ForEach(BotApprovalMode.allCases, id: \.self) { mode in
-                    Text(verbatim: mode.localizedDisplayName).tag(mode)
+        PsycheSettingsNovaSection("Approvals") {
+            HStack {
+                Text("Approval Mode")
+                Spacer()
+                Menu {
+                    Picker("Approval Mode", selection: $approvalMode) {
+                        ForEach(BotApprovalMode.allCases, id: \.self) { mode in
+                            Text(verbatim: mode.localizedDisplayName).tag(mode)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: approvalMode.localizedDisplayName)
+                        PsycheIconView(.chevronUpDown, size: PsycheIconMetrics.compact)
+                    }
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .frame(minHeight: 48)
                 }
+                .buttonStyle(.plain)
             }
-
+            .frame(minHeight: 54)
             if approvalMode != .full {
+                PsycheSettingsNovaDivider()
                 Toggle("Own-file reads", isOn: $autoApproveRules.ownFileReads)
+                    .frame(minHeight: 52)
                 if approvalMode != .ask {
+                    PsycheSettingsNovaDivider()
                     Toggle("Read-only shell commands", isOn: $autoApproveRules.readOnlyShell)
+                        .frame(minHeight: 52)
+                    PsycheSettingsNovaDivider()
                     Toggle("Read-only browser actions", isOn: $autoApproveRules.readOnlyBrowser)
+                        .frame(minHeight: 52)
+                    PsycheSettingsNovaDivider()
                     Toggle("Web search", isOn: $autoApproveRules.webSearch)
+                        .frame(minHeight: 52)
                 }
             }
-        } header: {
-            Text("Approvals")
-        } footer: {
             Text(verbatim: approvalMode.localizedDetail)
+                .font(.footnote)
+                .foregroundStyle(PsycheColors.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 14)
         }
     }
 
     private var allowedToolsSection: some View {
-        Section {
+        PsycheSettingsNovaSection("Always allowed tools", footer: "Matching tools can write, delete, or send without asking. Use * to match multiple names.") {
             VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
                 HStack(spacing: PsycheSpacing.sm) {
                     TextField("Tool name or pattern", text: $newAlwaysAllowEntry)
@@ -543,11 +503,9 @@ struct BotEditorSheet: View {
                 }
             }
 
-            if alwaysAllow.isEmpty {
-                Text("No always-allowed tools")
-                    .foregroundStyle(PsycheColors.textSecondary)
-            } else {
-                ForEach(alwaysAllow, id: \.self) { entry in
+            .padding(.vertical, 12)
+            ForEach(alwaysAllow, id: \.self) { entry in
+                    PsycheSettingsNovaDivider()
                     HStack(spacing: PsycheSpacing.sm) {
                         Text(verbatim: entry)
                         Spacer(minLength: PsycheSpacing.sm)
@@ -560,12 +518,7 @@ struct BotEditorSheet: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(verbatim: AppLocalized("Remove \(entry)")))
                     }
-                }
             }
-        } header: {
-            Text("Always allowed tools")
-        } footer: {
-            Text("Matching tools can write, delete, or send without asking. Use * to match multiple names.")
         }
     }
 
@@ -588,76 +541,33 @@ struct BotEditorSheet: View {
     // MARK: - Features
 
     private var featuresSection: some View {
-        VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
-            PsycheBotSetupCard("Features") {
-                featureButton(
-                    title: "Routines",
-                    subtitle: "Scheduled tasks this Bot runs on its own.",
-                    systemName: "clock.arrow.circlepath",
-                    feature: .routines
-                )
-                PsycheBotSetupDivider(leadingInset: PsycheSpacing.xxxl)
-                featureButton(
-                    title: "Approvals",
-                    subtitle: "Tool calls waiting for your Allow or Deny.",
-                    systemName: "hand.raised",
-                    feature: .approvals
-                )
-                PsycheBotSetupDivider(leadingInset: PsycheSpacing.xxxl)
-                featureButton(
-                    title: "About Me",
-                    subtitle: "The profile your Bots read about you.",
-                    systemName: "person.text.rectangle",
-                    feature: .aboutMe
-                )
-                PsycheBotSetupDivider(leadingInset: PsycheSpacing.xxxl)
-                featureButton(
-                    title: "Findings",
-                    subtitle: "Things this Bot flagged for your attention.",
-                    systemName: "list.bullet.rectangle",
-                    feature: .findings
-                )
-                PsycheBotSetupDivider(leadingInset: PsycheSpacing.xxxl)
-                featureButton(
-                    title: "Proactivity",
-                    subtitle: "Recent proactive runs and open items.",
-                    systemName: "bolt",
-                    feature: .proactivity
-                )
-            }
-
-            Text("Manage the scheduled work, approvals, and reports for this Bot.")
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
-                .padding(.horizontal, PsycheSpacing.sm)
+        PsycheSettingsNovaSection("Bot features") {
+            featureButton("Routines", "clock.arrow.circlepath", .routines)
+            PsycheSettingsNovaDivider()
+            featureButton("Approvals", "hand.raised", .approvals)
+            PsycheSettingsNovaDivider()
+            featureButton("About Me", "person.text.rectangle", .aboutMe)
+            PsycheSettingsNovaDivider()
+            featureButton("Findings", "list.bullet.rectangle", .findings)
+            PsycheSettingsNovaDivider()
+            featureButton("Proactivity", "bolt", .proactivity)
         }
     }
 
     private func featureButton(
-        title: LocalizedStringKey,
-        subtitle: LocalizedStringKey,
-        systemName: String,
-        feature: BotFeatureDestination
+        _ title: LocalizedStringKey, _ icon: String, _ feature: BotFeatureDestination
     ) -> some View {
         Button {
             presentedFeature = feature
         } label: {
-            HStack(spacing: PsycheSpacing.smPlus) {
-                PsycheIconView(systemName: systemName, size: 16)
-                    .foregroundStyle(PsycheColors.iconAccent)
-                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                    Text(title)
-                        .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                    Text(subtitle)
-                        .font(PsycheTypography.bodySmall)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.badge)
+            HStack(spacing: 12) {
+                PsycheIconView(systemName: icon, size: PsycheIconMetrics.action)
+                Text(title)
+                Spacer()
+                PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.compact)
                     .foregroundStyle(PsycheColors.textTertiary)
             }
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -716,11 +626,10 @@ struct BotEditorSheet: View {
             metadata.lang = soulLang
             let soulFile = SoulFile(metadata: metadata, body: soulBody)
 
-            var updated = existingBot
+            var updated = botStore.bot(id: existingBot.id) ?? existingBot
             updated.name = trimmedName
             updated.isPrivate = isMain ? existingBot.isPrivate : isPrivate
             updated.flatShape = flatShape
-            updated.flatExpression = flatExpression
             updated.flatColor = flatColor
             updated.modelIdOverride = modelEntryId
             updated.thinkingLevelOverride = savedThinkingLevel
@@ -741,7 +650,7 @@ struct BotEditorSheet: View {
                 flatColor: flatColor,
                 isPrivate: isPrivate,
                 flatShape: flatShape,
-                flatExpression: flatExpression,
+                flatExpression: .curious,
                 modelIdOverride: modelEntryId,
                 thinkingLevelOverride: savedThinkingLevel,
                 toolPolicy: policy,

@@ -26,7 +26,7 @@ extension CollectionViewMessageListV3.Coordinator {
             onRetryLast != nil && vm.remoteDeviceId == nil
                 && message.role == .assistant && message.error == nil && !message.isCompactedHistory
                 && message.blocks.contains {
-                    if case .text = $0.kind { return !$0.content.isEmpty }
+                    if case .text = $0.kind { return $0.isReplyContent }
                     return false
                 }
         }
@@ -71,7 +71,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // quiet footer and glued to the tool row above it.
             let isLiveTail = Self.liveTailMessage(in: messages)?.id == footerMsgId
             let isActive = isLiveTail && vm.isProcessing
-                && (footerMsg?.shouldShowTypingIndicator ?? false)
+                && (footerMsg?.shouldShowTypingIndicator(replyOnly: replyOnly) ?? false)
             return hasError || showsResume || isActive
         }
 

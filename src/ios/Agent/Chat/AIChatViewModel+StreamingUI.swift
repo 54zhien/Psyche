@@ -263,7 +263,9 @@ extension AIChatViewModel {
         parsedMarkdown: MarkdownContent?,
         cacheAttributedString shouldCacheAttributedString: Bool
     ) {
-        let wasEmpty = block.content.isEmpty
+        // Whitespace-only preambles do not have a transcript cell. The
+        // first visible token still needs to trigger snapshot insertion.
+        let wasEmpty = !block.isReplyContent
         block.content = text
         if let parsedMarkdown {
             block.cachedMarkdown = parsedMarkdown
@@ -278,7 +280,7 @@ extension AIChatViewModel {
         // trigger preferredLayoutAttributesFitting when the SwiftUI body changes
         // from emitting nothing (EmptyView) to emitting content — the cell can
         // stay at ~0 height indefinitely without this explicit nudge.
-        if wasEmpty && !text.isEmpty,
+        if wasEmpty && block.isReplyContent,
            let message = messages.first(where: { $0.blocks.contains(where: { $0.id == block.id }) }) {
             let prefix = String(text.prefix(30))
             let blockIdx = message.blocks.firstIndex(where: { $0.id == block.id }) ?? -1

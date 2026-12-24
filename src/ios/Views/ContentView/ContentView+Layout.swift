@@ -2,16 +2,17 @@ import SwiftUI
 
 enum HomeNavRoute: Hashable {
     case room(String)
+    case newRoom
     case inbox
     case settings
 }
 
 enum HomeFilterKind: String, CaseIterable, Identifiable {
-    case working
     case needsReply
-    case idle
+    case working
     case failed
     case scheduled
+    case idle
 
     var id: String { rawValue }
 
@@ -26,11 +27,11 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
 
     var title: LocalizedStringKey {
         switch self {
-        case .working: "Working"
-        case .needsReply: "Needs Reply"
+        case .working: "In progress"
+        case .needsReply: "Needs your reply"
         case .idle: "Idle"
-        case .failed: "Failed Status"
-        case .scheduled: "Scheduled"
+        case .failed: "Needs attention"
+        case .scheduled: "Scheduled tasks"
         }
     }
 }
@@ -74,6 +75,10 @@ extension ContentView {
         case .settings:
             SettingsSheet(showTerminal: $showTerminal, browserPool: browserPool, navPath: $navigationPath) {
                 homeProfileMenu
+            }
+        case .newRoom:
+            RoomMemberPicker { room in
+                navigationPath = NavigationPath([HomeNavRoute.room(room.id)])
             }
         case .room(let roomId):
             BotRoomChatView(roomId: roomId)

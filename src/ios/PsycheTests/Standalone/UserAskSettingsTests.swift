@@ -47,7 +47,8 @@ func source(_ rel: String) -> String {
         let persistParts = ["AIChatViewModel+Persistence.swift", "AIChatViewModel+Persistence+LoadSession.swift", "AIChatViewModel+Persistence+HistoryRecovery.swift", "AIChatViewModel+Persistence+SessionSetup.swift", "AIChatViewModel+Persistence+MessageEncoding.swift", "AIChatViewModel+Persistence+PersonaReminder.swift", "AIChatViewModel+Persistence+EffectiveHistory.swift", "AIChatViewModel+Persistence+ImageParts.swift"]
         return persistParts.compactMap { try? String(contentsOf: persistBase.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
     }
-    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8))?
+        .replacingOccurrences(of: "\r\n", with: "\n") ?? ""
 }
 func between(_ s: String, _ a: String, _ b: String) -> String? {
     guard let r1 = s.range(of: a), let r2 = s.range(of: b, range: r1.upperBound..<s.endIndex) else { return nil }
@@ -99,7 +100,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 let bin = tmp.appendingPathComponent("t")
 print("1. Settings (shipping block)")
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc"] + files.map { tmp.appendingPathComponent($0.0).path } + ["-o", bin.path])
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc"] + files.map { tmp.appendingPathComponent($0.0).path } + ["-o", bin.path])
 check("UserAskSettings + UserAskCore compile standalone", cc == 0)
 if cc != 0 { print(ccOut); exit(1) }
 let (rc, out) = run(bin.path, [])

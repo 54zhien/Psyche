@@ -77,7 +77,7 @@ check("canResume is part of the footer shape",
       (between(bridges, "struct FooterHeightShape: Equatable {", "init(") ?? "").contains("let canResume: Bool"))
 let refresh = between(footerHeight, "func refreshFooterHug(", "func invalidateFooterHeightCaches(") ?? ""
 check("refresh: same rule, and invalidateLayout only when the policy changed",
-      ordered(refresh, ["firstIndex(of: .assistantFooter(messageId))",
+      ordered(refresh, ["indexPath(for: .assistantFooter(messageId))?.item",
                         "isFooterProminent(messageId, footerMessage: message, messages: messages, vm: vm)",
                         "guard layout.setFooterHug(!prominent, at: idx) else { return }",
                         "layout.invalidateLayout()"]))
@@ -87,7 +87,7 @@ let setter = between(layout, "func setFooterHug(_ hug: Bool, at index: Int) -> B
 check("setFooterHug reports a change against the default (hug)",
       setter.contains("let changed = (footerHugByIndex[index] ?? true) != hug") && setter.contains("return changed"))
 check("prepare() still reads the policy with hug as the default",
-      layout.contains("&& (footerHugByIndex[i + 1] ?? true)"))
+      layout.contains("&& (withLayoutCacheLock { footerHugByIndex[i + 1] ?? true })"))
 
 print(failures == 0 ? "ALL PASSED" : "❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -11,6 +11,14 @@ private let logger = AppLogger(category: "AIChatVM")
 @MainActor
 final class SessionActivityTracker: ObservableObject {
     static let shared = SessionActivityTracker()
+
+    @Published private(set) var failedSessions: Set<String> = []
+
+    func setFailure(_ failed: Bool, for sessionID: String) {
+        guard failedSessions.contains(sessionID) != failed else { return }
+        if failed { failedSessions.insert(sessionID) }
+        else { failedSessions.remove(sessionID) }
+    }
     /// Session IDs that are currently processing (streaming / running tools).
     /// Canonical keys are real session IDs (UUIDs). Draft IDs are mirrored
     /// through `draftAliases` instead — see `setDraftAlias` — so the tracker
@@ -225,6 +233,7 @@ final class SessionActivityTracker: ObservableObject {
 
     func setActive(_ sessionId: String, source: String = #function) {
         let wasPresent = activeSessions.contains(sessionId)
+        setFailure(false, for: sessionId)
         activeSessions.insert(sessionId)
         syncMirror()
         logger.info("🟢[Tracker] setActive(\(sessionId.prefix(8))) src=\(source) wasPresent=\(wasPresent) now count=\(activeSessions.count) ids=[\(activeSessions.map { $0.prefix(8) }.joined(separator: ","))]")

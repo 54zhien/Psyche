@@ -26,7 +26,6 @@
 		7F0DF01D0A /* ToolFoldPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F0DF01D0B /* ToolFoldPlanner.swift */; };
 		87764AE3691086C907B97519 /* UserAskCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF08A43E8045BF444E5F2DF1 /* UserAskCore.swift */; };
 		891443CAA4679D09A6D32AE4 /* RealTimeCutVADLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = C42120806C66A2C804F89620 /* RealTimeCutVADLibrary */; };
-		8B886DA8A270E8FB58A9A1FA /* SpeechPlayerControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A302B074A0BE0AFED8EC7E9 /* SpeechPlayerControl.swift */; };
 		90EF21EB8AAB5C9B849883A4 /* UserAskSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7F4078E062F701034D36265 /* UserAskSettings.swift */; };
 		9214E78B060BCD8BA7E118D4 /* NotificationCategoryCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D7227A3A4F8E20ED979981C /* NotificationCategoryCenter.swift */; };
 		A11Y0001 /* ChatAccessibilityAnnouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11Y0002 /* ChatAccessibilityAnnouncer.swift */; };
@@ -565,8 +564,6 @@
 		E5UMP0001 /* UnifiedModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5UMP0011 /* UnifiedModelPicker.swift */; };
 		E5UMQ0001 /* UnifiedModelPickerChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5UMR0001 /* UnifiedModelPickerChrome.swift */; };
 		AE15AC5407FE4DBBB622CF11 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = AE15AC5407FE4DBBB622CE11 /* AppIcon.icon */; };
-		AE15AC5407FE4DBBB622CF12 /* AppIcon-Light.icon in Resources */ = {isa = PBXBuildFile; fileRef = AE15AC5407FE4DBBB622CE12 /* AppIcon-Light.icon */; };
-		AE15AC5407FE4DBBB622CF13 /* AppIcon-Dark.icon in Resources */ = {isa = PBXBuildFile; fileRef = AE15AC5407FE4DBBB622CE13 /* AppIcon-Dark.icon */; };
 		E5V100001 /* MessageListLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5V100011 /* MessageListLayout.swift */; };
 		E5MLS0001 /* MessageListLayoutSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5MLR0001 /* MessageListLayoutSupport.swift */; };
 		E5VC00001 /* VoiceCorrectionDB.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5VC00011 /* VoiceCorrectionDB.swift */; };
@@ -836,7 +833,6 @@
 		5F3D1138DBE516F31D76ABF4 /* VoiceProviderTemplate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceProviderTemplate.swift; sourceTree = "<group>"; };
 		791847408A92CF0D2161F33A /* UserAskCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserAskCardView.swift; sourceTree = "<group>"; };
 		E5UAR0001 /* UserAskSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UserAskSummaryView.swift"; sourceTree = "<group>"; };
-		7A302B074A0BE0AFED8EC7E9 /* SpeechPlayerControl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SpeechPlayerControl.swift; sourceTree = "<group>"; };
 		7F0DF01D0B /* ToolFoldPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolFoldPlanner.swift; sourceTree = "<group>"; };
 		84758F712C9B9178FA9D0EF2 /* VoiceProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceProvider.swift; sourceTree = "<group>"; };
 		86DD7E40E65177AB39C55882 /* VoiceProviderResolver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceProviderResolver.swift; sourceTree = "<group>"; };
@@ -1479,8 +1475,6 @@
 		E5UMP0011 /* UnifiedModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedModelPicker.swift; sourceTree = "<group>"; };
 		E5UMR0001 /* UnifiedModelPickerChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UnifiedModelPickerChrome.swift"; sourceTree = "<group>"; };
 		AE15AC5407FE4DBBB622CE11 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = Resources/AppIcon.icon; sourceTree = "<group>"; };
-		AE15AC5407FE4DBBB622CE12 /* AppIcon-Light.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon-Light.icon; path = Resources/AppIcon-Light.icon; sourceTree = "<group>"; };
-		AE15AC5407FE4DBBB622CE13 /* AppIcon-Dark.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon-Dark.icon; path = Resources/AppIcon-Dark.icon; sourceTree = "<group>"; };
 		E5V100011 /* MessageListLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageListLayout.swift; sourceTree = "<group>"; };
 		E5MLR0001 /* MessageListLayoutSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MessageListLayoutSupport.swift"; sourceTree = "<group>"; };
 		E5VC00011 /* VoiceCorrectionDB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCorrectionDB.swift; sourceTree = "<group>"; };
@@ -1749,7 +1743,6 @@
 				E8AB343B6D865C37CC5E9EDB /* VoiceInputPanel.swift */,
 				4D1A2B7331C508B0D3E77D28 /* InlineVoiceInputView.swift */,
 				E5IVR0001 /* InlineVoiceInputSupport.swift */,
-				7A302B074A0BE0AFED8EC7E9 /* SpeechPlayerControl.swift */,
 			);
 			path = Voice;
 			sourceTree = "<group>";
@@ -1911,8 +1904,6 @@
 				E5A000A11 /* AOJITRestore */,
 				E5U000012 /* KaTeX */,
 				AE15AC5407FE4DBBB622CE11 /* AppIcon.icon */,
-				AE15AC5407FE4DBBB622CE12 /* AppIcon-Light.icon */,
-				AE15AC5407FE4DBBB622CE13 /* AppIcon-Dark.icon */,
 				E5D00060 /* models-dev-api.json */,
 				E5JB00014 /* jieba.dict.utf8 */,
 				E5VC0001B /* zh_background_wordfreq.txt */,
@@ -3276,8 +3267,6 @@
 				E5A000A01 /* AOJITRestore in Resources */,
 				E5U000002 /* KaTeX in Resources */,
 				AE15AC5407FE4DBBB622CF11 /* AppIcon.icon in Resources */,
-				AE15AC5407FE4DBBB622CF12 /* AppIcon-Light.icon in Resources */,
-				AE15AC5407FE4DBBB622CF13 /* AppIcon-Dark.icon in Resources */,
 				AA71B0222F44BEB200A28A5E /* Launch Screen.storyboard in Resources */,
 				E51000003 /* Assets.xcassets in Resources */,
 				E5PV00001 /* PrivacyInfo.xcprivacy in Resources */,
@@ -4025,7 +4014,6 @@
 				52F76965817EDFB2E37E8220 /* InlineVoiceInputView.swift in Sources */,
 				E5IVS0001 /* InlineVoiceInputSupport.swift in Sources */,
 				FDD896F80E0A14A7B60B12EF /* VoiceLog.swift in Sources */,
-				8B886DA8A270E8FB58A9A1FA /* SpeechPlayerControl.swift in Sources */,
 				7A49962E84F115865D41B933 /* AudioSessionCoordinator.swift in Sources */,
 				C0B1AF9A75C90C3C178A8804 /* VoiceTextSanitizer.swift in Sources */,
 			);
@@ -4411,10 +4399,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (
-					"AppIcon-Light",
-					"AppIcon-Dark",
-				);
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Psyche.entitlements;
@@ -4473,10 +4457,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (
-					"AppIcon-Light",
-					"AppIcon-Dark",
-				);
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Psyche.entitlements;

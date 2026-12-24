@@ -4,9 +4,13 @@ import SwiftUI
 struct BridgedAssistantAvatarV3: View {
     let name: String
     let botID: String?
+    let activity: BloubActivity
+    let messageID: UUID
+    @ObservedObject var playback: ReplyPlayback
     let onOpenSoulSettings: (() -> Void)?
 
     var body: some View {
+        let mode: BloubActivity = playback.messageID == messageID && playback.phase == .playing ? .play : activity
         Button {
             onOpenSoulSettings?()
         } label: {
@@ -14,7 +18,7 @@ struct BridgedAssistantAvatarV3: View {
                 .frame(width: BotBubbleMetrics.avatarSize, height: BotBubbleMetrics.avatarSize)
                 .overlay {
                     BloubAvatar(name: name, size: BotBubbleMetrics.avatarSize, botID: botID,
-                                ringWidth: BotBubbleMetrics.avatarRingWidth, live: false)
+                                activity: mode, live: mode != .idle)
                 }
                 .contentShape(Rectangle())
         }

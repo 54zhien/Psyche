@@ -774,23 +774,6 @@ struct AIChatView: View {
         AnyView(ZStack {
             // The transcript hosts the variable-blur band behind the composer.
             chatMessagesWithBottomBar
-                // Collapse the expanded speech player on a tap anywhere in the chat
-                // area. Attached as a SIMULTANEOUS TapGesture directly on the content
-                // (no full-screen hit-test overlay, which blocked scrolling) so a tap
-                // collapses the player while scroll/drag still work normally. The tap
-                // only acts when the player is expanded; otherwise it's a no-op.
-                .simultaneousGesture(
-                    TapGesture().onEnded {
-                        if vm.speakEnabled && vm.speechPlayerExpanded {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                vm.speechPlayerExpanded = false
-                            }
-                        }
-                    }
-                )
-                .overlay(alignment: .bottomTrailing) {
-                    floatingSpeechButton
-                }
                 .overlay {
                     // Session-loading indicator, two flavors by scenario:
                     //  • ENTERING the session (first load, nothing rendered yet)
@@ -1468,7 +1451,7 @@ struct AIChatView: View {
         .ignoresSafeArea(
             .keyboard,
             edges: ((voiceInputActive && !voiceVM.isEditingTranscript)
-                || keyboardUndocked || composerAttachmentPanel.keyboardReservation > 0) ? .bottom : []
+                || editingChatBot != nil || keyboardUndocked || composerAttachmentPanel.keyboardReservation > 0) ? .bottom : []
         )
         .onChange(of: inputFocused) { focused in
             if focused {
@@ -1479,6 +1462,11 @@ struct AIChatView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            // The editor owns its keyboard. Do not resize the underlying transcript.
+            guard editingChatBot == nil else {
+                composerKeyboardTopY = nil
+                return
+            }
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             // Keyboard frames are in screen coordinates; with Stage Manager the
             // window is smaller than the screen, so compare with the screen.

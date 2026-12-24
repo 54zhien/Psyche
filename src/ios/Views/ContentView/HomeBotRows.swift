@@ -8,8 +8,6 @@ import SwiftUI
 
 // MARK: - Flat Row Shell
 
-/// Shared large-row layout for Bots and rooms: 88pt avatar, title + timestamp
-/// on the first line, preview below. No card chrome, dividers, or badges.
 private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
     let title: String
     let subtitle: String
@@ -23,7 +21,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
                 avatar()
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -31,7 +29,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
                         HomeHighlightedText(
                             text: title,
                             query: highlightQuery,
-                            font: .system(size: fontSettings.scaledApp(17), weight: .semibold),
+                            font: .system(size: fontSettings.scaledApp(16), weight: .semibold),
                             baseColor: PsycheColors.textPrimary
                         )
                         .lineLimit(1)
@@ -40,7 +38,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
 
                         Spacer(minLength: 0)
 
-                        Text(verbatim: HomeMessageFormatting.relativeDateImpl(timestamp))
+                        Text(verbatim: HomeMessageFormatting.listTimestamp(timestamp))
                             .font(.system(size: fontSettings.scaledApp(12.5)))
                             .foregroundStyle(PsycheColors.textTertiary)
                             .lineLimit(1)
@@ -59,7 +57,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
-            .padding(.vertical, 11)
+            .padding(.vertical, 9)
             .contentShape(Rectangle())
         }
         .buttonStyle(PsychePressableButtonStyle())
@@ -67,7 +65,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
     }
 }
 
-private struct HomeHighlightedText: View {
+struct HomeHighlightedText: View {
     let text: String
     let query: String?
     let font: Font
@@ -130,21 +128,9 @@ struct HomeBotListRow: View {
     }
 
     private var avatar: some View {
-        BloubAvatar(
-            name: bot.name,
-            size: HomeDockMetrics.botRowHeight, botID: bot.id,
-            ringColor: PsycheColors.bgCanvas,
-            ringWidth: HomeDockMetrics.avatarRingWidth(for: HomeDockMetrics.botRowHeight),
-            activity: status.portraitActivity, live: status == .working || status == .needsReply
-        )
+        HomeBotPortrait(bot: bot, status: status, size: HomeDockMetrics.botRowHeight)
             .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
-            .overlay(alignment: .bottomTrailing) {
-                if status == .working || status == .scheduled {
-                    HomeBotRunningDot()
-                        .offset(x: 2, y: 2)
-                }
-            }
             .accessibilityHidden(true)
     }
 }
@@ -327,5 +313,95 @@ struct HomeEmptyCard: View {
         }
         .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
         .padding(.top, PsycheSpacing.sm)
+    }
+}
+
+/// Scope asynchronous results to their query and lock state. Neither stale
+/// hits nor previously unlocked snippets may flash when switching contexts.
+private struct HistoryQuery: Hashable {
+    let text: String
+    let excluded: Set<String>
+}
+
+struct HomeHistoryResults: View {
+    let query: String
+    let hasNameMatches: Bool
+    let onOpenSession: (String) -> Void
+    let onOpenRoom: (String) -> Void
+    @ObservedObject private var locks = SessionLockStore.shared
+    @ObservedObject private var bots = BotStore.shared
+    @ObservedObject private var rooms = BotRoomStore.shared
+    @State private var completed: HistoryQuery?
+    @State private var hits: [ChatStore.HomeHit] = []
+
+    var body: some View {
+        let key = HistoryQuery(text: query, excluded: Set(locks.lockedSessionIds.filter { locks.isVisuallyLocked($0) }))
+        let shown = completed == key ? hits.filter { title(for: $0) != nil } : []
+        VStack(alignment: .leading, spacing: 0) {
+            if !shown.isEmpty {
+                Text("Chat history")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .accessibilityAddTraits(.isHeader)
+                LazyVStack(spacing: 0) {
+                    ForEach(shown) { hit in
+                        historyRow(hit)
+                    }
+                }
+            } else if !hasNameMatches, completed == key {
+                Text("No matches")
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 44)
+            }
+        }
+        .task(id: key) {
+            do { try await Task.sleep(nanoseconds: 160_000_000) } catch { return }
+            let matches = await ChatStore.shared.homeHistory(query: key.text, excluding: key.excluded)
+            guard !Task.isCancelled else { return }
+            hits = matches
+            completed = key
+        }
+    }
+
+    private func title(for hit: ChatStore.HomeHit) -> String? {
+        switch hit.destination {
+        case .bot(let id, _): bots.bot(id: id)?.name
+        case .room(let id): rooms.room(id: id)?.name
+        }
+    }
+
+    private func historyRow(_ hit: ChatStore.HomeHit) -> some View {
+        Button {
+            switch hit.destination {
+            case .bot(_, let session): onOpenSession(session)
+            case .room(let id): onOpenRoom(id)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                PsycheIconView(systemName: "bubble.left", size: 21)
+                    .frame(width: 40, height: 40)
+                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(PsycheSettingsHairline.strokeColor))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(verbatim: title(for: hit) ?? "").font(.body.weight(.medium)).lineLimit(1)
+                        Spacer()
+                        Text(verbatim: HomeMessageFormatting.listTimestamp(hit.date))
+                            .font(.caption).foregroundStyle(PsycheColors.textTertiary)
+                    }
+                    HomeHighlightedText(text: hit.snippet, query: query, font: .subheadline,
+                                        baseColor: PsycheColors.textSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityIdentifier("home.history." + hit.id)
     }
 }

@@ -8,6 +8,8 @@ struct FixtureApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
                 ChatControlsFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkGroupControls") {
+                GroupControlsFixture()
             } else {
                 Fixture()
             }

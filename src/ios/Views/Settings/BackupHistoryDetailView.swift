@@ -24,9 +24,7 @@ struct BackupHistoryDetailView: View {
             if !record.destinations.isEmpty { destinationsSection }
             logSection
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .psycheSettingsFlatListCanvas()
         .navigationTitle(record.startedAt.formatted(date: .abbreviated, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { keepScreenAwake = BackupScreenAwake.isEnabled }
@@ -118,7 +116,9 @@ struct BackupHistoryDetailView: View {
             }
         } footer: {
             Text("Stopping keeps what has been backed up so far, and this run can be resumed later. Deleting the record discards it.")
+                .settingsSectionFooter()
         }
+        .settingsOutlinedListRows()
     }
 
     private var summarySection: some View {
@@ -209,9 +209,12 @@ struct BackupHistoryDetailView: View {
             }
         } header: {
             Text("Summary")
+                .settingsSectionHeading()
         } footer: {
             Text("Included: \(record.categories.map(displayName).joined(separator: ", "))")
+                .settingsSectionFooter()
         }
+        .settingsOutlinedListRows()
     }
 
     /// [T-backup-delete-files-too] Whether "Delete Record and Files" makes
@@ -310,7 +313,9 @@ struct BackupHistoryDetailView: View {
             }
         } header: {
             Text("Destinations")
+                .settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
     }
 
     private func destinationRow(_ d: BackupHistory.DestinationOutcome) -> some View {
@@ -369,7 +374,9 @@ struct BackupHistoryDetailView: View {
             }
         } header: {
             Text("Log")
+                .settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
     }
 
     private func durationText(_ d: TimeInterval) -> String {

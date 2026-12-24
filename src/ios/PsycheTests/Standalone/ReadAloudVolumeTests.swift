@@ -1,15 +1,14 @@
 #!/usr/bin/env swift
 // [T-readaloud-volume] One read-aloud volume (0...1, default 1.0) for BOTH
 // playback paths: the System voice's live utterances and VoiceOutputPlayer's
-// AVAudioPlayer (cloud models + System voices rendered to WAV). Slider above
-// the expanded read-aloud capsule.
+// AVAudioPlayer (cloud models + System voices rendered to WAV).
 //
 //   [1] ReadAloudVolume (BEGIN/END block in VoiceOutputPlayer.swift), compiled
 //       against a scratch UserDefaults suite: default, clamping, NaN/inf,
 //       Float/Double/garbage storage, percent.
 //   [2] Source guards: both paths read the one value, the WAV render is not
-//       double-scaled, live changes reach the playing unit, the two controls
-//       stay in sync, the slider's UI contract, audio session untouched.
+//       double-scaled, live changes reach the playing unit, settings stay
+//       in sync, and the audio session is untouched.
 //
 // Run: swift ReadAloudVolumeTests.swift   (needs swiftc)
 import Foundation
@@ -43,7 +42,6 @@ let speech = source("Agent/Chat/AIChatViewModel+Speech.swift")
 let state = source("Providers/Voice/VoiceProviderResolver.swift")
 let keepAliveSplit = ["BackgroundKeepAliveManager.swift", "BackgroundKeepAliveManager+Setup.swift", "BackgroundKeepAliveManager+LocationAndEvaluate.swift", "BackgroundKeepAliveManager+Notifications.swift", "BackgroundKeepAliveManager+LocationSession.swift", "BackgroundKeepAliveManager+SilentAudio.swift", "BackgroundKeepAliveManager+LiveActivity.swift", "BackgroundInterruptionTracker.swift", "BackgroundInterruptionBanner.swift", "BackgroundTaskNotificationID.swift", "BackgroundKeepAliveManager+ContinuedProcessing.swift", "UserAttention.swift", "BackgroundKeepAliveManager+DebugProfile.swift", "Watchdogs.swift", "ContinuedCardStatus.swift"]
 let keepAlive = keepAliveSplit.map { source("Agent/Background/" + $0) }.joined(separator: "\n")
-let capsule = source("Views/Chat/Voice/SpeechPlayerControl.swift")
 let session = source("Providers/Voice/AudioSessionCoordinator.swift")
 let strings = source("Localizable.xcstrings")
 guard let block = between(player, "// BEGIN ReadAloudVolume", "// END ReadAloudVolume") else {
@@ -76,7 +74,7 @@ try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: t
 let mainFile = tmp.appendingPathComponent("main.swift")
 try? harness.write(to: mainFile, atomically: true, encoding: .utf8)
 let exe = tmp.appendingPathComponent("t").path
-let (cs, cout) = run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5", mainFile.path, "-o", exe])
+let (cs, cout) = run("/usr/bin/env", ["swiftc", "-swift-version", "5", mainFile.path, "-o", exe])
 guard cs == 0 else { print("❌ compile failed\n\(cout)"); exit(1) }
 let (_, rout) = run(exe, [])
 var r: [String: String] = [:]
@@ -126,24 +124,10 @@ check("settings slider (Enhanced Background) writes the same value and mirrors b
       && keepAlive.contains("ReadAloudVolume.write(speechVolume, to: UserDefaults.standard)")
       && keepAlive.contains("if live.readAloudVolume != speechVolume { live.readAloudVolume = speechVolume }"))
 
-print("\n4. The slider")
-check("expanded capsule = volume row above the controls",
-      capsule.contains("VStack(alignment: .trailing, spacing: 6) {\n            volumeRow\n            controlsCapsule"))
-check("0…100%, bound to the shared state, keeps the capsule open while adjusting",
-      capsule.contains("), in: 0...1, step: 0.05)")
-      && capsule.contains("set: { state.readAloudVolume = Float($0); bumpIdle() }"))
-check("accessibility label and percent value",
-      capsule.contains(".accessibilityLabel(Text(\"Read-aloud volume\"))")
-      && capsule.contains(".accessibilityValue(Text(verbatim: \"\\(ReadAloudVolume.percent(state.readAloudVolume))%\"))"))
-let widthLine = capsule.range(of: "static let volumeRowWidth: CGFloat = ")
-let width = widthLine.flatMap { Double(capsule[$0.upperBound...].prefix(while: { $0.isNumber })) } ?? 999
-check("fixed-width row fits a 320 pt screen with 16 pt margins (\(Int(width)) ≤ 288)", width <= 288)
-check("the row is not inside the controls HStack (cannot squeeze its buttons)",
-      !(between(capsule, "private var controlsCapsule: some View {", "// MARK: - Idle collapse") ?? "").contains("volumeRow"))
 check("label localized (zh-Hans present)",
       strings.contains("\"Read-aloud volume\" : {") && strings.contains("朗读音量"))
 
-print("\n5. Audio session untouched")
+print("\n4. Audio session untouched")
 check("reply TTS still ducks others; keep-alive still mixes",
       session.contains("case .replyTTS:\n            return (.playback, .spokenAudio, [.duckOthers])")
       && session.contains("case .backgroundKeepAlive:\n            return (.playback, .default, [.mixWithOthers])"))

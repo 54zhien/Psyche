@@ -39,6 +39,7 @@ enum BotHandoffLedgerChecks {
         checkAdmitGuardsAndCrossedHandoffs()
         checkReworkRoundsAndBudget()
         checkCompositionAndPace()
+        checkCrossRoomDelivery()
 
         if failures > 0 {
             print("\(failures) BotHandoffLedger check(s) failed.")
@@ -257,7 +258,7 @@ enum BotHandoffLedgerChecks {
             targetThreadId: "t-chief",
             brief: "Here is the update",
             mode: .notify,
-            reply: .none,
+            reply: BotHandoffReply.none,
             existingRecords: [root, fireForgetParent],
             newId: "h-answer-back",
             now: t0 + 2
@@ -520,6 +521,67 @@ enum BotHandoffLedgerChecks {
     }
 
     // MARK: - 6. Envelope, Report, Resume & Pace
+
+    private static func checkCrossRoomDelivery() {
+        let origin = "room-x-bot-worker"
+        let root = BotHandoffLedger.makeRoot(
+            id: "request", botId: worker.id, threadId: origin, isChief: false,
+            brief: "private conversation history", roomId: "x", now: 100
+        )
+        let peer = BotRosterMember(id: checker.id, name: checker.name, busy: true)
+        guard case .admit(var child) = BotHandoffLedger.admit(
+            parent: root, requesterBot: worker, targetBot: peer,
+            targetThreadId: "vera-main", destinationKind: .standingThread, brief: "please verify",
+            existingRecords: [root], newId: "verify", now: 101
+        ) else {
+            expect(false, "outside peers can accept a request without joining the room")
+            return
+        }
+        expect(child.status == .queued && child.roomId == nil, "busy peer queues in its own chat")
+        let envelope = BotHandoffLedger.composeEnvelope(child, requesterName: worker.name, assigneeName: checker.name)
+        expect(envelope.contains("please verify") && !envelope.contains(root.brief), "only the explicit brief crosses the room")
+        expect(child.originKind == .outside, "a transcript cannot grant personal authority")
+        expect(BotHandoffLedger.peerPromptKind(envelope) == .assignment, "legacy assignment stays out of visible chat")
+        expect(BotHandoffLedger.peerPromptKind("[From @Vera] Hi") == nil, "normal user mentions remain visible")
+        expect(BotHandoffLedger.peerPromptKind(BotPeerPromptKind.resume.marker + "answer") == .resume, "the visible requester response follows its hidden wake prompt")
+        expect(BotPeerExchange(root) == nil, "a root is not an exchanged message")
+        var dialogue = child
+        dialogue.recordClarification(sender: checker.id, text: "Which build?", at: 102)
+        dialogue.recordClarification(sender: worker.id, text: "Release", at: 103)
+        dialogue.recordClarification(sender: checker.id, text: "Which device?", at: 104)
+        dialogue.recordClarification(sender: worker.id, text: "iPhone", at: 105)
+        dialogue.status = .completed
+        dialogue.result = "Passed"
+        dialogue.finishedAt = 106
+        let entries = BotPeerExchange(dialogue)?.messages ?? []
+        expect(entries.map(\.text) == ["please verify", "Which build?", "Release", "Which device?", "iPhone", "Passed"], "the detail sheet retains each clarification once")
+        expect(entries.map(\.senderBotId) == [worker.id, checker.id, worker.id, checker.id, worker.id, checker.id], "both sides are attributed to the correct Bot")
+        expect(Set(entries.map(\.id)).count == entries.count, "stable message identities")
+        expect(BotHandoffLedger.belongsToThread(child, botId: worker.id, threadId: origin), "requester can read from the exact origin")
+        expect(!BotHandoffLedger.belongsToThread(child, botId: worker.id, threadId: "room-y-bot-worker"), "same bot in another room cannot read by id")
+        expect(!BotHandoffLedger.belongsToThread(child, botId: post.id, threadId: origin), "another bot cannot claim the caller's thread")
+
+        guard case .admit(var sibling) = BotHandoffLedger.admit(
+            parent: root, requesterBot: worker, targetBot: post,
+            targetThreadId: "post-main", brief: "second request",
+            existingRecords: [root, child], newId: "other", now: 102
+        ) else {
+            expect(false, "fan-out to a second outside peer")
+            return
+        }
+        child.status = .completed
+        expect(BotHandoffLedger.nextDelivery(for: root.id, in: [child, sibling]) == nil, "do not resume while another assignment is pending")
+        sibling.status = .needsInput
+        expect(BotHandoffLedger.nextDelivery(for: root.id, in: [child, sibling])?.id == sibling.id, "deliver a parked question when the parent becomes free")
+        sibling.reportedAt = 102
+        expect(BotHandoffLedger.nextDelivery(for: root.id, in: [child, sibling]) == nil, "do not repeat a question every tick")
+        sibling.status = .completed
+        sibling.reportedAt = nil
+        expect(BotHandoffLedger.nextDelivery(for: root.id, in: [child, sibling]) != nil, "an answer wakes the waiting parent")
+        child.reportedAt = 103
+        sibling.reportedAt = 103
+        expect(BotHandoffLedger.nextDelivery(for: root.id, in: [child, sibling]) == nil, "reported children cannot wake an unrelated turn")
+    }
 
     private static func checkCompositionAndPace() {
         let t0: TimeInterval = 1_700_000_000

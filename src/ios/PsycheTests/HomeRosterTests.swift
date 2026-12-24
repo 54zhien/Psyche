@@ -26,11 +26,20 @@ final class HomeRosterTests: XCTestCase {
         XCTAssertEqual(unpinned.rows.map(\.id), ["bot:same", "room:same"])
     }
 
+    func testFilterAffectsOnlyUnstarredRows() {
+        let working = roster(pinned: false, filter: .working)
+        XCTAssertEqual(working.stars.map(\.id), ["bot:primary"])
+        XCTAssertEqual(working.rows.map(\.id), ["bot:same"])
+        XCTAssertEqual(roster(pinned: false, filter: .idle).rows.map(\.id), ["room:same"])
+        XCTAssertTrue(roster(pinned: false, filter: .failed).rows.isEmpty)
+    }
+
     func testSearchAndActivityFilterNeverDuplicatePinnedItems() {
         let search = roster(search: "校对")
         XCTAssertTrue(search.stars.isEmpty)
         XCTAssertEqual(search.rows.map(\.id), ["bot:same", "room:same"])
-        XCTAssertEqual(roster(filter: .working).stars.map(\.id), ["bot:same"])
+        XCTAssertEqual(roster(filter: .working).stars.map(\.id), roster().stars.map(\.id))
+        XCTAssertEqual(roster(search: "校对", filter: .failed).rows.map(\.id), ["bot:same", "room:same"])
         XCTAssertEqual(roster(search: "editor", filter: .working).rows.map(\.id), ["bot:same"])
         XCTAssertTrue(roster(search: "unknown").isEmpty)
     }

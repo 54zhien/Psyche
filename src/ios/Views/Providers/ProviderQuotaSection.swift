@@ -39,6 +39,7 @@ struct ProviderQuotaSection: View {
                 header(display)
             } footer: {
                 footer(display)
+                    .settingsSectionFooter()
             }
             // [T-quota-attention-refresh] Refreshes on open when due, and keeps
             // the watched interval while the page is open.

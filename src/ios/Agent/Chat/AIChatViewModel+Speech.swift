@@ -20,6 +20,26 @@ import SQLite3
 import UIKit
 import os.log
 
+/// Kept outside the transcript's observation graph. Only speaker buttons
+/// observe audio transitions, including ones that scroll off screen and back.
+@MainActor
+final class ReplyPlayback: ObservableObject {
+    enum Phase { case preparing, playing, paused }
+    @Published private(set) var messageID: UUID?
+    @Published private(set) var phase = Phase.preparing
+    var cloudSubscription: AnyCancellable?
+
+    func update(_ message: UUID, phase: Phase) {
+        if self.phase != phase { self.phase = phase }
+        if messageID != message { messageID = message }
+    }
+
+    func clear() {
+        cloudSubscription = nil
+        if messageID != nil { messageID = nil }
+    }
+}
+
 extension AIChatViewModel {
     /// Explicitly set the playback speed (player control speed chip).
     func setSpeechSpeed(_ s: Float) {
@@ -55,10 +75,16 @@ extension AIChatViewModel {
         syncSpeechStateToGlobal()
     }
 
-    /// Read an entire assistant reply aloud FROM THE START. Clears any in-progress
-    /// TTS (so it doesn't overlap), enables read-replies, then queues the whole
-    /// reply split into sentences. No-op while that reply is still streaming (the
-    /// caller greys the menu item out, but we guard here too).
+    /// An inline speaker tap is a one-shot request. It must not enable
+    /// automatic read-aloud for future replies or for other conversations.
+    func toggleReplyPlayback(_ message: ChatMessage) {
+        if replyPlayback.messageID == message.id {
+            stopSpeechForThisSession()
+        } else {
+            readReplyFromStart(message)
+        }
+    }
+
     func readReplyFromStart(_ message: ChatMessage) {
         // Build the reply's plain text from its text blocks.
         let fullText = message.blocks
@@ -68,7 +94,7 @@ extension AIChatViewModel {
             }
             .joined(separator: "\n\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !fullText.isEmpty else { return }
+        guard !fullText.isEmpty, !VoiceModePreference.shared.isCapturing else { return }
 
         // Clear whatever THIS session is playing/queuing so the replay starts
         // clean — other concurrent sessions' queued speech is left alone.
@@ -76,23 +102,48 @@ extension AIChatViewModel {
         // [T-tts-external-pause-stuck] An explicit tap overrides a leftover
         // external-audio pause, which would otherwise hold every queued unit.
         VoiceOutputPlayer.shared.clearPauseForExplicitReadAloud()
-        // Ensure read-replies is on (and reflected in prefs/voice VM).
-        if !speakEnabled {
-            speakEnabled = true
-            VoiceOutputPreferences.isEnabled = true
+        // Streaming segmentation deliberately holds the unfinished tail.
+        // A completed message has no future delta, so flush it here.
+        var (units, offset) = extractNewSentences(from: fullText, spokenOffset: 0)
+        if offset < fullText.count { units.append(String(fullText.dropFirst(offset))) }
+        let visible = units.map { VoiceTextSanitizer.sanitize($0) }.filter { !$0.isEmpty }
+        guard !visible.isEmpty else { return }
+
+        let id = message.id
+        replyPlayback.update(id, phase: .preparing)
+        if useCloudTTS {
+            let player = VoiceOutputPlayer.shared
+            replyPlayback.cloudSubscription = player.replyStateChanged.sink { [weak self] in
+                guard let self, self.replyPlayback.messageID == id else { return }
+                if let phase = player.replyPhase(for: id) {
+                    self.replyPlayback.update(id, phase: phase)
+                } else {
+                    self.finishReplyPlayback()
+                }
+            }
         }
-        // [T-readaloud-menu-force-unmute] Explicit user intent beats the mute
-        // switch. Enabling `speakEnabled` alone was not enough: `canSpeakNow`
-        // resolves to `VoiceOutputState.canPlay` == `isEnabled && !isMuted`, so
-        // while muted every `speakQueued` below returned early and the tap did
-        // nothing at all — silently, with no feedback.
-        unmuteForExplicitReadAloud()
-        isReadingAloud = true
-        // Split into sentences and queue each — reuses the streaming segmenter so
-        // sizing / dynamic window behave the same as live playback.
-        let (sentences, _) = extractNewSentences(from: fullText, spokenOffset: 0)
-        let units = sentences.isEmpty ? [fullText] : sentences
-        for s in units { speakQueued(s) }
+        for text in visible { enqueueSpeech(text, explicitReply: id) }
+    }
+
+    func systemSpeechDidChange() {
+        guard let id = replyPlayback.messageID, replyPlayback.cloudSubscription == nil else { return }
+        // AVSpeechSynthesizer reports isSpeaking while other sentences remain
+        // in its queue. Read the live value, not the identity of a stale callback.
+        if speechSynthesizer.isPaused {
+            replyPlayback.update(id, phase: .paused)
+        } else if speechSynthesizer.isSpeaking {
+            replyPlayback.update(id, phase: .playing)
+        } else {
+            AudioSessionCoordinator.shared.end(.replyTTS)
+            finishReplyPlayback()
+        }
+    }
+
+    private func finishReplyPlayback() {
+        replyPlayback.clear()
+        isReadingAloud = false
+        speechPaused = false
+        syncSpeechStateToGlobal()
     }
 
     /// [T-readaloud-menu-force-unmute] Lift a TEMPORARY mute because the user
@@ -150,6 +201,7 @@ extension AIChatViewModel {
 
     /// Stop all speech and reset paused state.
     func stopSpeech() {
+        replyPlayback.clear()
         speechSynthesizer.stopSpeaking(at: .immediate)
         VoiceOutputPlayer.shared.stopAll()
         speechPaused = false
@@ -167,6 +219,7 @@ extension AIChatViewModel {
     /// can't wipe another chat's in-flight speech, which the old global
     /// `stopSpeech()` did (queue hijack + text loss across concurrent sessions).
     func stopSpeechForThisSession() {
+        replyPlayback.clear()
         speechSynthesizer.stopSpeaking(at: .immediate)
         VoiceOutputPlayer.shared.stopSession(sessionId ?? "")
         speechPaused = false
@@ -337,17 +390,21 @@ extension AIChatViewModel {
             VoiceLog.log("speakQueued SKIP — speakEnabled=\(speakEnabled) isCapturing=\(AudioSessionCoordinator.shared.isCapturing) empty=\(text.isEmpty)")
             return
         }
+        enqueueSpeech(text)
+    }
+
+    private func enqueueSpeech(_ text: String, explicitReply: UUID? = nil) {
         isReadingAloud = true
         syncSpeechStateToGlobal(registerActive: true)
         AudioSessionCoordinator.shared.begin(.replyTTS)
         if useCloudTTS {
-            VoiceOutputPlayer.shared.enqueue(text, sessionId: sessionId ?? "")
+            VoiceOutputPlayer.shared.enqueue(text, sessionId: sessionId ?? "", explicitReply: explicitReply)
             return
         }
         if BackgroundKeepAliveManager.shared.backgroundSpeakEnabled {
             BackgroundKeepAliveManager.shared.stopSilentAudio()
-            speechSynthesizer.delegate = speechDelegate
         }
+        speechSynthesizer.delegate = speechDelegate
         let utterance = makeUtterance(text)
         speechSynthesizer.speak(utterance)  // queues automatically, does NOT interrupt
     }

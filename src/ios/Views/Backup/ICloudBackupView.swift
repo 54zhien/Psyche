@@ -19,7 +19,7 @@ struct ICloudBackupView: View {
                         Spacer()
                         PsycheStatusPill("Unavailable", tone: .error)
                     }
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 } else {
                     HStack(spacing: PsycheSpacing.md) {
                         PsycheSettingsIconBadge(systemImage: "checkmark.icloud.fill", tint: .green)
@@ -29,7 +29,7 @@ struct ICloudBackupView: View {
                         Spacer()
                         PsycheStatusPill("Connected", tone: .success, dotColor: PsycheColors.connectionReady)
                     }
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 }
             }
 
@@ -62,12 +62,12 @@ struct ICloudBackupView: View {
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .disabled(manager.isBackingUp || manager.isRestoring)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                     }
 
                     if manager.isBackingUp {
                         progressRow
-                            .psycheGroupedRow()
+                            .settingsNovaListCardRow()
                     }
                 } header: {
                     Text("Backup")
@@ -78,7 +78,7 @@ struct ICloudBackupView: View {
             if manager.isRestoring {
                 Section {
                     progressRow
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 } header: {
                     Text("Restoring")
                         .settingsSectionHeading()
@@ -93,7 +93,7 @@ struct ICloudBackupView: View {
                 Section {
                     ForEach(grouped[device] ?? []) { entry in
                         backupRow(entry)
-                            .psycheGroupedRow()
+                            .settingsNovaListCardRow()
                     }
                 } header: {
                     Text(device)
@@ -106,7 +106,7 @@ struct ICloudBackupView: View {
                     Text("No backups found")
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(PsycheColors.textSecondary)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 }
             }
 
@@ -117,7 +117,7 @@ struct ICloudBackupView: View {
                     .settingsSectionFooter()
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("iCloud Backup")
         .navigationBarTitleDisplayMode(.inline)
         .task {

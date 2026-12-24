@@ -32,18 +32,18 @@ struct HomeRoster {
         typealias DatedItem = (item: HomeChatItem, date: Date)
         var pinned: [DatedItem] = []
         var regular: [DatedItem] = []
-        for bot in bots where snapshot.matches(bot: bot, filter: filter) && matches(bot.name, bot.roleSummary) {
+        for bot in bots where matches(bot.name, bot.roleSummary) {
             let main = bot.isMain || bot.id == BotProfile.defaultMainId
             if search == nil, main || bot.isPinned {
                 pinned.append((.bot(bot), main ? .distantFuture : bot.pinnedAt ?? .distantPast))
-            } else {
+            } else if search != nil || snapshot.matches(bot: bot, filter: filter) {
                 regular.append((.bot(bot), timestamp(bot)))
             }
         }
-        for room in rooms where snapshot.matches(room: room, filter: filter) && matches(room.name, room.topic) {
+        for room in rooms where matches(room.name, room.topic) {
             if search == nil, let pin = room.pinnedAt {
                 pinned.append((.room(room), pin))
-            } else {
+            } else if search != nil || snapshot.matches(room: room, filter: filter) {
                 regular.append((.room(room), room.updatedAt))
             }
         }
@@ -51,6 +51,15 @@ struct HomeRoster {
             a.date == b.date ? a.item.id < b.item.id : a.date > b.date
         }
         stars = pinned.sorted(by: newest).map { $0.item }
-        rows = regular.sorted(by: newest).map { $0.item }
+        rows = regular.sorted { a, b in
+            if search != nil {
+                switch (a.item, b.item) {
+                case (.bot, .room): return true
+                case (.room, .bot): return false
+                default: break
+                }
+            }
+            return newest(a, b)
+        }.map { $0.item }
     }
 }

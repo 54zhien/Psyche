@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Combine
 
 // MARK: - Voice-output preference (persisted)
 
@@ -179,6 +180,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         let seq: Int
         let text: String
         let ownerSessionId: String
+        var explicitReply: UUID?
         var audio: Data?          // nil until synthesize completes
         var failed = false        // synthesize errored → skip on playback
         var task: Task<Void, Never>?
@@ -192,6 +194,16 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     private var playingSeq = -1         // seq currently playing (-1 = idle)
     /// Owner session of the unit currently playing (nil = idle).
     private var playingSessionId: String?
+    private var playingReply: UUID?
+
+    // Sends after ownership changes. An explicit read can be queued behind
+    // another session, so a process-wide isPlaying flag cannot drive the icon.
+    let replyStateChanged = PassthroughSubject<Void, Never>()
+
+    func replyPhase(for id: UUID) -> ReplyPlayback.Phase? {
+        if playingReply == id { return isPaused ? .paused : .playing }
+        return queue.contains { $0.explicitReply == id && !$0.failed } ? .preparing : nil
+    }
 
     /// Owner id used by non-session read-aloud entry points (long-press menu,
     /// markdown preview) — never collides with a real session id.
@@ -287,11 +299,12 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     /// No-op when read-aloud is off or the text is blank. Order is preserved.
     /// `sessionId` tags the unit's owner so `stopSession` can clear one
     /// session's speech without touching concurrent sessions'.
-    func enqueue(_ text: String, sessionId: String) {
+    func enqueue(_ text: String, sessionId: String, explicitReply: UUID? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard VoiceOutputPreferences.isEnabled, !trimmed.isEmpty else { return }
+        guard explicitReply != nil || VoiceOutputPreferences.isEnabled, !trimmed.isEmpty else { return }
 
         let unit = Unit(seq: nextSeq, text: trimmed, ownerSessionId: sessionId); nextSeq += 1
+        unit.explicitReply = explicitReply
         queue.append(unit)
         VoiceLog.log(String(format: "TTS enqueue #%d owner=%@ chars=%d queue=%d buffered=%.2fs est[sec/ch=%.3f synth/ch=%.3f lat=%.2f minChars=%d] \"%@\"",
             unit.seq, String(sessionId.prefix(8)), trimmed.count, queue.count, bufferedAudioSeconds,
@@ -314,12 +327,14 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
 
     /// Stop everything: cancel in-flight synth, clear the queue, stop playback.
     func stopAll() {
+        defer { replyStateChanged.send() }
         for u in queue { u.task?.cancel() }
         queue.removeAll()
         player?.stop()
         player = nil
         playingSeq = -1
         playingSessionId = nil
+        playingReply = nil
         isPlaying = false
         isPaused = false
         isSynthesizing = false
@@ -334,6 +349,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     func stopSession(_ sessionId: String) {
         let owned = queue.filter { $0.ownerSessionId == sessionId }
         guard !owned.isEmpty || playingSessionId == sessionId else { return }
+        defer { replyStateChanged.send() }
         for u in owned { u.task?.cancel() }
         queue.removeAll { $0.ownerSessionId == sessionId }
         VoiceLog.log("TTS stopSession owner=\(String(sessionId.prefix(8))) cleared=\(owned.count) remaining=\(queue.count) playingWasOurs=\(playingSessionId == sessionId)")
@@ -342,6 +358,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
             player = nil
             playingSeq = -1
             playingSessionId = nil
+            playingReply = nil
             isPaused = false
             pumpPlayback()   // continue with other sessions' queued content
         }
@@ -379,6 +396,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
     /// pick the queue back up. Playback stays gated on `!isPaused` in
     /// `pumpPlayback`.
     func pause() {
+        defer { replyStateChanged.send() }
         if let p = player, p.isPlaying { p.pause() }
         isPaused = true
         loggedPauseHold = false
@@ -394,6 +412,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         // otherwise ignore the next real interruption.
         AudioSessionCoordinator.shared.clearExternalPauseLatch(reason: "resume")
         guard isPaused else { return }
+        defer { replyStateChanged.send() }
         isPaused = false
         loggedPauseHold = false
         if let p = player { p.play() } else { pumpPlayback() }
@@ -430,7 +449,12 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         guard slots > 0 else { return }
 
         guard let entry = VoiceProviderResolver.resolvedOutputEntry(),
-              let provider = VoiceProviderResolver.outputProvider(for: entry) else { return }
+              let provider = VoiceProviderResolver.outputProvider(for: entry) else {
+            // A provider can disappear between selection and synthesis.
+            queue.removeAll { $0.task == nil && $0.audio == nil }
+            refreshSynthesizingState()
+            return
+        }
         let model = entry.model
 
         for unit in queue where unit.task == nil && unit.audio == nil && !unit.failed {
@@ -567,6 +591,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
 
     /// Play the front unit if it's ready and nothing is currently playing.
     private func pumpPlayback() {
+        defer { replyStateChanged.send() }
         // Honor an external-audio pause: while paused (e.g. another app is
         // recording) we must NOT start the next queued unit, even though there
         // is no live `player` — otherwise a unit whose synthesis completes
@@ -600,6 +625,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         queue.removeFirst()
         playingSeq = front.seq
         playingSessionId = front.ownerSessionId
+        playingReply = front.explicitReply
         do {
             try activatePlaybackSession()
             let p = try AVAudioPlayer(data: audio)
@@ -612,7 +638,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
             // on the playing unit in real time.
             p.volume = VoiceOutputPreferences.readAloudVolume
             p.prepareToPlay()
-            p.play()
+            guard p.play() else { throw VoiceProviderError.parseError("Playback did not start") }
             player = p
             isPlaying = true
             VoiceLog.log(String(format: "TTS ▶︎ play #%d owner=%@ dur=%.2fs rate=%.2f volume=%.2f queueAhead=%d bufferedAfter=%.2fs",
@@ -621,6 +647,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
             logger.error("TTS play failed #\(front.seq): \(error.localizedDescription)")
             playingSeq = -1
             playingSessionId = nil
+            playingReply = nil
             pumpPlayback()                              // try next
         }
         pumpPrefetch()
@@ -635,6 +662,10 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
 }
 
 extension VoiceOutputPlayer: AVAudioPlayerDelegate {
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        audioPlayerDidFinishPlaying(player, successfully: false)
+    }
+
     nonisolated func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
             // Only react if THIS player is still the current one — stopAll() or a
@@ -644,6 +675,7 @@ extension VoiceOutputPlayer: AVAudioPlayerDelegate {
             self.player = nil
             self.playingSeq = -1
             self.playingSessionId = nil
+            self.playingReply = nil
             // Detect an UNDER-RUN: audio finished but the next unit isn't ready yet
             // (still generating) → a gap. Logged so the dynamic window can be tuned.
             let nextReady = self.queue.first?.audio != nil

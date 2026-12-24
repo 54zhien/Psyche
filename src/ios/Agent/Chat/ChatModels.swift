@@ -68,9 +68,6 @@ final class ChatMessage: Identifiable, ObservableObject {
     @Published var isAwaitingModelResponse = false
     /// True when this message is queued but not yet injected into the agent loop.
     @Published var isQueued = false
-    /// UI-only disclosure state for a peer-bot handoff card (never persisted;
-    /// the raw content stays intact for the model and storage).
-    @Published var isBotHandoffExpanded = false
     /// True if this message is from the compacted history zone (read-only, no actions).
     @Published var isCompactedHistory = false
     /// True when this compact divider is still loading (LLM generating summary).
@@ -101,7 +98,7 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// agentHistory entry lands. send() appends the entry only after several
     /// awaits, so a Stop + Edit can reach this bubble before it has one.
     var awaitingHistoryEntry = false
-    let timestamp = Date()
+    let timestamp: Date
     /// [T-usage-capsule-time] When this turn FINISHED, for the clock on the
     /// usage capsule.
     ///
@@ -122,7 +119,8 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// change happens to repaint it.
     @Published var completedAt: Date?
 
-    init(role: ChatMessageRole, content: String, blocks: [AssistantBlock] = [], isQueued: Bool = false) {
+    init(role: ChatMessageRole, content: String, blocks: [AssistantBlock] = [], isQueued: Bool = false, timestamp: Date = Date()) {
+        self.timestamp = timestamp
         self.role = role
         self.content = content
         self.blocks = blocks
@@ -171,6 +169,13 @@ final class ChatMessage: Identifiable, ObservableObject {
         role == .user && agentCallback == nil && botHandoffEnvelope == nil && !isQueued && !isCompactedHistory
     }
 
+    /// A scheduled user request remains visible. Sub-agent progress and
+    /// completion envelopes are implementation details of the parent reply.
+    var isInternalCallback: Bool {
+        guard let callback = agentCallback else { return false }
+        return callback.kind != .scheduled
+    }
+
     var isInternalBridge: Bool {
         guard role == .assistant else { return false }
         if RawMessage.isInternalBridgeText(content) { return true }
@@ -214,6 +219,14 @@ final class ChatMessage: Identifiable, ObservableObject {
         }
     }
 
+    func shouldShowTypingIndicator(replyOnly: Bool) -> Bool {
+        if replyOnly {
+            // The last visible bubble already has its own live avatar.
+            return role == .assistant && error == nil && !blocks.contains(where: \.isReplyContent)
+        }
+        return shouldShowTypingIndicator
+    }
+
     var shouldShowTypingIndicator: Bool {
         if isUnanswered { return true }
         guard isAwaitingModelResponse else { return false }
@@ -222,6 +235,37 @@ final class ChatMessage: Identifiable, ObservableObject {
             case .streaming, .running: return true
             default: return false
             }
+        }
+    }
+}
+
+/// Stateful because a peer assignment may span multiple assistant records.
+/// Search and the visible transcript must agree on which messages can be
+/// reached. The original records stay in the agent's history.
+struct ReplyTimeline {
+    private var handlingPeerRequest = false
+
+    mutating func includes(_ message: ChatMessage) -> Bool {
+        if message.isInternalBridge || message.isInternalCallback { return false }
+        switch message.role {
+        case .user:
+            switch BotHandoffLedger.peerPromptKind(message.content) {
+            case .assignment:
+                handlingPeerRequest = true
+                return false
+            case .resume:
+                handlingPeerRequest = false
+                return false
+            case nil:
+                handlingPeerRequest = false
+                return true
+            }
+        case .assistant:
+            // Interactive questions and actionable errors still need a host.
+            return !handlingPeerRequest || message.error != nil
+                || message.blocks.contains { $0.kind == .userAskTool }
+        case .compactDivider, .systemInfo:
+            return true
         }
     }
 }
@@ -615,6 +659,18 @@ final class AssistantBlock: Identifiable, ObservableObject {
             return action.isEmpty ? "Memory" : action
         case .info:
             return ""
+        }
+    }
+}
+
+extension AssistantBlock {
+    /// Filter only the presentation. Raw tool calls and results are still
+    /// needed for execution, authorization, persistence and subsequent rounds.
+    var isReplyContent: Bool {
+        switch kind {
+        case .text: return content.contains { !$0.isWhitespace }
+        case .userAskTool: return true
+        default: return false
         }
     }
 }

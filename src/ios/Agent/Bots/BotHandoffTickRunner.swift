@@ -241,9 +241,14 @@ actor BotHandoffTickRunner {
 
     /// Mirrors `HandoffTicks.kick()`: when the loop is sleeping on a parked or
     /// idle delay, wakes it immediately; during busy (delay <= 250ms) or while
-    /// a tick is running this is a no-op. Ignored before `start()`.
+    /// a tick is running, mark a pending wake so writes made after the
+    /// snapshot do not get lost to an idle stop. Ignored before `start()`.
     func kick() {
-        guard loopTask != nil, !ticking else { return }
+        guard loopTask != nil else { return }
+        if ticking {
+            kickPending = true
+            return
+        }
         let delay = lastScheduledDelayMs ?? BotHandoffPace.busy.tickIntervalMs
         guard delay > BotHandoffPace.busy.tickIntervalMs else { return }
         kickPending = true
@@ -379,7 +384,7 @@ actor BotHandoffTickRunner {
         if let reason = preTickStopReason(now: now) {
             return reason
         }
-        if report.pace == .idle {
+        if report.pace == .idle && !kickPending {
             if let idleStopAfter = budget.idleStopAfter {
                 let since = idleSince ?? now
                 idleSince = since
@@ -422,8 +427,10 @@ actor BotHandoffTickRunner {
 
         let loaded = await loadActive()
         let live = loaded.filter { !$0.status.isTerminal }
-        let pace = BotHandoffLedger.pace(for: live)
         let advanceResult = await advance(live, now, budget)
+        // A deliverable result waiting for the requester to go idle should
+        // retry on the busy cadence, not the parked question interval.
+        let pace = advanceResult.rechecked > 0 ? BotHandoffPace.busy : BotHandoffLedger.pace(for: live)
 
         // `stop()` or a restart bumps the generation: the awaited work may
         // have finished, but its result must not leak into the new session.

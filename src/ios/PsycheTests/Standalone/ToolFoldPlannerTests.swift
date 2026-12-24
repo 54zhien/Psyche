@@ -55,7 +55,8 @@ var failures = 0
 func check(_ l: String, _ ok: Bool) {
     if ok { print("  ✅ \(l)") } else { print("  ❌ \(l)"); failures += 1 }
 }
-let root = FileManager.default.currentDirectoryPath + "/../../"
+let root = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path + "/"
 func read(_ p: String) -> String { (try? String(contentsOfFile: root + p, encoding: .utf8)) ?? "" }
 let plannerSrc = read("Agent/MessageList/ToolFoldPlanner.swift")
 check("ToolFoldPlanner.swift readable", !plannerSrc.isEmpty)
@@ -207,7 +208,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
 }
 let bin = tmp.appendingPathComponent("t").path
-let (cs, cout) = run("/usr/bin/xcrun", ["swiftc", "-o", bin, main.path])
+let (cs, cout) = run("/usr/bin/env", ["swiftc", "-o", bin, main.path])
 check("ToolFoldPlanner compiles standalone", cs == 0)
 if cs != 0 { print(cout); exit(1) }
 let (_, o) = run(bin, [])
@@ -388,7 +389,7 @@ check("the list plans from inputs(for:), so remarks become notes [T-fold-tool-no
       && plannerSrc.contains("markingNotes(blocks.map(input(for:))) { isSingleLine(blocks[$0].content) }"))
 check("a run that changed under the same row is reconfigured (skip path and full apply)",
       v3.contains("guard let old = previousFoldRuns[first], old != run else { return nil }")
-      && v3.contains("snap.reconfigureItems(changedToolGroupItems.filter { snap.indexOfItem($0) != nil })")
+      && v3.contains("snap.reconfigureItems((changedToolGroupItems + changedBubbles).filter { snap.indexOfItem($0) != nil })")
       && v3.contains("if !regroupedRows.isEmpty { snapshot.reconfigureItems(regroupedRows) }"))
 check("the fold key is the first TOOL's id, not a leading thinking block's [T-fold-lead-thinking]",
       plannerSrc.contains("let firstTool = members.first { $0.toolUseId != nil } ?? members[members.startIndex]")
@@ -406,22 +407,13 @@ check("the row shows the total time after the title, in the capsule's format",
       row.contains("Text(verbatim: durationText).monospacedDigit()")
       && row.contains("if dur < 1 { return String(format: \"%.1fs\", dur) }")
       && row.contains("if let durationText { parts.append(durationText) }"))
-check("the setting is read with a default of OFF",
-      plannerSrc.contains("(UserDefaults.standard.object(forKey: settingsKey) as? Bool) ?? false")
-      && plannerSrc.contains("static let settingsKey = \"chat.foldConsecutiveTools\""))
 
 print("▶️  settings")
-check("Appearance has the toggle, default off",
-      content.contains("@AppStorage(\"chat.foldConsecutiveTools\") private var foldConsecutiveTools: Bool = false"))
-check("the toggle re-lays the open chat out",
-      content.contains("NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)"))
-check("ConfigRegistry registers it, default false",
-      registry.contains("path: \"chat.foldTools\"") && registry.contains("userDefaultsKey: \"chat.foldConsecutiveTools\",\n            defaultValue: false"))
+check("the chat UI has no obsolete tool-fold controls",
+      !content.contains("chat.foldConsecutiveTools") && !registry.contains("chat.foldTools"))
 
 print("▶️  localization")
-let keys = ["Fold Consecutive Tool Calls", "Tool Calls",
-            "Consecutive tool calls are shown as one line. Tap it to see each call.",
-            "Ran %lld tools", "%lld failed", "%lld cancelled", "Shows each tool call", "Hides the tool calls"]
+let keys = ["Ran %lld tools", "%lld failed", "%lld cancelled", "Shows each tool call", "Hides the tool calls"]
 let locales = ["de", "es", "fil", "fr", "hr", "id", "ja", "ko", "ms", "pl", "pt-BR", "ro", "ru", "th", "tr", "zh-Hans", "zh-Hant"]
 for k in keys {
     guard let r = catalog.range(of: "\n    \"\(k)\" : {") else { check("xcstrings has \"\(k)\"", false); continue }
@@ -430,8 +422,6 @@ for k in keys {
     let missing = locales.filter { !entry.contains("\"\($0)\" : {") }
     check("xcstrings \"\(k)\" has all 18 locales\(missing.isEmpty ? "" : " — missing \(missing)")", missing.isEmpty)
 }
-check("the switch description never says 'default'",
-      !keys[2].lowercased().contains("default"))
 check("the group row uses the localized strings",
       blockView.contains("AppLocalized(\"Ran \\(toolCount) tools\")")
       && blockView.contains("AppLocalized(\"\\(failedCount) failed\")")

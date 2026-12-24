@@ -20,12 +20,59 @@ extension ChatStore {
         mode, reply, brief, done_when, rework, fan_out,
         status, outcome, outcome_detail, result,
         question, answer, answered_by_bot_id,
-        executions, created_at, started_at, last_activity_at, finished_at, reported_at
+        executions, created_at, started_at, last_activity_at, finished_at, reported_at, dialogue_json
         """
+
+    /// Resolve the *actual* source of a tool call or callback. An active
+    /// one-to-one chat is never a fallback for a deleted or closed room.
+    func handoffEndpoint(botId: String, threadId: String) -> (bot: BotProfile, roomId: String?)? {
+        guard let session = getSession(threadId), session.botId == botId,
+              !session.isArchivedBotSegment,
+              let bot = getBot(botId), !bot.isPrivate else { return nil }
+        if session.source == "bot" { return (bot, nil) }
+        guard session.source == "room",
+              let roomId = BotRoom.roomId(sessionId: threadId, botId: botId),
+              let room = getRoom(roomId), !room.threadClosed,
+              room.memberBotIds.contains(botId) else { return nil }
+        return (bot, roomId)
+    }
+
+    /// Only the requesting member speaks in the room. Do not broadcast the
+    /// outside Bot's assignment or turn its reply into new @mention triggers.
+    func appendHandoffRoomReply(parent: BotHandoffRecord, text: String) -> Bool {
+        guard parent.parentId == nil, let roomId = parent.roomId,
+              let origin = handoffEndpoint(botId: parent.assigneeBotId, threadId: parent.assigneeThreadId),
+              origin.roomId == roomId else { return false }
+        let reply = BotRoomEngine.roomTurnReply([text])
+        guard !reply.isEmpty else { return false }
+        appendRoomMessage(BotRoomMessage(
+            id: "handoff-\(parent.id)-\(parent.executions)",
+            roomId: roomId,
+            senderKind: .bot,
+            senderId: origin.bot.id,
+            senderName: origin.bot.name,
+            text: reply
+        ))
+        return true
+    }
 
     // MARK: - Writes
 
-    func upsertHandoff(_ record: BotHandoffRecord) {
+    /// Save a fan-out and its waiting parent in the same SQLite snapshot.
+    /// Neither a tick nor a fast reply can see a partially admitted batch.
+    func saveHandoffBatch(_ records: [BotHandoffRecord]) -> Bool {
+        guard sqlite3_exec(db, "SAVEPOINT handoff_batch", nil, nil, nil) == SQLITE_OK else { return false }
+        if records.allSatisfy({ upsertHandoff($0) }),
+           sqlite3_exec(db, "RELEASE handoff_batch", nil, nil, nil) == SQLITE_OK {
+            return true
+        }
+        exec("ROLLBACK TO handoff_batch")
+        exec("RELEASE handoff_batch")
+        return false
+    }
+
+    @discardableResult
+    func upsertHandoff(_ record: BotHandoffRecord) -> Bool {
         let originKindRaw = record.originKind.rawValue
         let destinationKindRaw = record.destinationKind.rawValue
         let modeRaw = record.mode.rawValue
@@ -43,7 +90,7 @@ extension ChatStore {
                 ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?,
                 ?, ?, ?,
-                ?, ?, ?, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?
             )
             ON CONFLICT(id) DO UPDATE SET
                 root_id = excluded.root_id,
@@ -75,7 +122,8 @@ extension ChatStore {
                 started_at = excluded.started_at,
                 last_activity_at = excluded.last_activity_at,
                 finished_at = excluded.finished_at,
-                reported_at = excluded.reported_at
+                reported_at = excluded.reported_at,
+                dialogue_json = excluded.dialogue_json
             """
 
         var stmt: OpaquePointer?
@@ -83,7 +131,7 @@ extension ChatStore {
             let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
             logger.error("[Handoffs] upsertHandoff prepare failed: \(err)")
             sqlite3_finalize(stmt)
-            return
+            return false
         }
         defer { sqlite3_finalize(stmt) }
 
@@ -125,11 +173,15 @@ extension ChatStore {
         sqlite3_bind_double(stmt, 30, record.lastActivityAt)
         bindOptionalDouble(stmt, index: 31, value: record.finishedAt)
         bindOptionalDouble(stmt, index: 32, value: record.reportedAt)
+        let dialogue = record.dialogue.flatMap { try? JSONEncoder().encode($0) }
+        bindOptionalText(stmt, index: 33, value: dialogue.flatMap { String(data: $0, encoding: .utf8) })
 
         if sqlite3_step(stmt) != SQLITE_DONE {
             let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
             logger.error("[Handoffs] upsertHandoff step failed for \(record.id): \(err)")
+            return false
         }
+        return true
     }
 
     @discardableResult
@@ -236,6 +288,37 @@ extension ChatStore {
         return collectHandoffRows(stmt)
     }
 
+    func peerExchanges(sessionId: String) -> [BotPeerExchange] {
+        guard let session = getSession(sessionId), session.source == "bot", let botId = session.botId else { return [] }
+        return peerExchanges(filter: "requester_thread_id = ? OR assignee_thread_id = ?", ids: [sessionId, sessionId])
+            .filter { $0.requesterBotId == botId || $0.assigneeBotId == botId }
+    }
+
+    func peerExchanges(roomId: String) -> [BotPeerExchange] {
+        guard let room = getRoom(roomId), !room.memberBotIds.isEmpty else { return [] }
+        let sessions = room.memberBotIds.map { BotRoom.sessionId(roomId: roomId, botId: $0) }
+        let placeholders = Array(repeating: "?", count: sessions.count).joined(separator: ",")
+        return peerExchanges(filter: "requester_thread_id IN (\(placeholders))", ids: sessions)
+    }
+
+    private func peerExchanges(filter: String, ids: [String]) -> [BotPeerExchange] {
+        let sql = """
+            SELECT \(Self.handoffSelectColumns)
+            FROM bot_handoffs
+            WHERE parent_id IS NOT NULL AND (\(filter))
+              AND requester_bot_id IN (SELECT id FROM bots WHERE is_private = 0)
+              AND assignee_bot_id IN (SELECT id FROM bots WHERE is_private = 0)
+            ORDER BY created_at ASC, id ASC
+            """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        for (index, id) in ids.enumerated() {
+            bindText(stmt, index: Int32(index + 1), value: id)
+        }
+        return collectHandoffRows(stmt).compactMap(BotPeerExchange.init)
+    }
+
     // MARK: - Helpers
 
     private func bindOptionalDouble(_ stmt: OpaquePointer?, index: Int32, value: TimeInterval?) {
@@ -268,7 +351,7 @@ extension ChatStore {
         let reportedAt: TimeInterval? = sqlite3_column_type(stmt, 31) != SQLITE_NULL
             ? sqlite3_column_double(stmt, 31) : nil
 
-        return BotHandoffRecord(
+        var record = BotHandoffRecord(
             id: id,
             rootId: Self.colText(stmt, 1),
             parentId: Self.colTextOpt(stmt, 2),
@@ -302,5 +385,9 @@ extension ChatStore {
             finishedAt: finishedAt,
             reportedAt: reportedAt
         )
+        if let json = Self.colTextOpt(stmt, 32) {
+            record.dialogue = try? JSONDecoder().decode([BotPeerMessage].self, from: Data(json.utf8))
+        }
+        return record
     }
 }

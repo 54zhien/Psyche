@@ -675,6 +675,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 if self.speechSynthesizer.isSpeaking {
                     self.speechSynthesizer.stopSpeaking(at: .immediate)
                 }
+                self.replyPlayback.clear()
                 self.isReadingAloud = false
                 self.speechPaused = false
             }
@@ -884,10 +885,14 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// spends it, and it survives Retry.
     var sentPastExtrapolatedLimitThisLoop = false
 
+    /// Repeated coordination calls in one turn share a root. A later user turn
+    /// in the same chat must not inherit that root while its peers are working.
+    private(set) var botHandoffTurnId = UUID().uuidString
     @Published var isProcessing = false {
         didSet {
             _deinitSnapshot = "isProcessing=\(isProcessing) session=\(sessionId ?? "nil") draft=\(draftId ?? "nil")"
             if isProcessing && !oldValue {
+                botHandoffTurnId = UUID().uuidString
                 // Agent loop starting — defer iCloud sync sends until completion.
                 // [T-p0-sync-defer-refcount] Owner-keyed: two sessions can run
                 // loops concurrently (ViewModelCache + SessionConcurrencyManager),
@@ -1148,7 +1153,12 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     // assistant row. Other error writers automatically retire this target.
     var modelRetryMessageID: UUID?
     @Published var errorMessage: String? {
-        didSet { modelRetryMessageID = nil }
+        didSet {
+            modelRetryMessageID = nil
+            if let sessionId {
+                SessionActivityTracker.shared.setFailure(errorMessage?.isEmpty == false, for: sessionId)
+            }
+        }
     }
 
     /// [T-ios-retry-keyboard] Marks the in-flight turn as one the user started
@@ -1504,8 +1514,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     // MARK: - Speech
 
     let speechSynthesizer = AVSpeechSynthesizer()
-    lazy var speechDelegate = SpeechFinishedDelegate()
-    /// True when speech is paused (not stopped). Toggled by the floating speech button.
+    let replyPlayback = ReplyPlayback()
+    lazy var speechDelegate = SpeechFinishedDelegate { [weak self] in
+        self?.systemSpeechDidChange()
+    }
+    /// True when speech is paused (not stopped). Can also be controlled by a Live Activity.
     @Published var speechPaused = false
 
     /// Accumulates reasons for provider fallbacks within a single attempt, consumed by runAgentLoop to insert info blocks.
@@ -1524,15 +1537,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// Source of truth is VoiceOutputPreferences.speedMultiplier.
     @Published var speechSpeed: Float = VoiceOutputPreferences.speedMultiplier
 
-    /// True once the first reply utterance has been handed to a TTS engine — used
-    /// by the player control to collapse from expanded to compact on first speak.
     @Published var isReadingAloud = false
-
-    /// Whether the floating speech player control is expanded (vs compact). Lives
-    /// here so the chat view can overlay a tap-to-dismiss layer while expanded.
-    /// Defaults to COMPACT — expansion is only initiated by an explicit user action
-    /// that turns reading on (so a new session / relaunch shows compact).
-    @Published var speechPlayerExpanded = false
 
     /// Per-reply snapshot of the TTS engine choice; cleared at each reply start.
     var replyUsesCloudTTS: Bool?

@@ -47,12 +47,11 @@ struct SettingsSheet<Actions: View>: View {
 
     var body: some View {
         PsycheSettingsScrollPage {
-            accountSection
-            customSection
             everydaySection
-            storageSection
+            modelSection
+            privacySection
             dataSection
-            diagnosticsSection
+            systemSection
         }
         .environment(\.psycheSettingsShowsLeadingIcons, true)
         .modifier(HomeSettingsChrome())
@@ -172,7 +171,7 @@ struct SettingsSheet<Actions: View>: View {
     }
 
     @ViewBuilder
-    private var accountSection: some View {
+    private var modelSection: some View {
         PsycheSettingsNovaSection {
             PsycheSettingsNovaNavRow("Manage Providers", icon: .navProviders) {
                 value(Text(providers.instances.count, format: .number))
@@ -184,12 +183,7 @@ struct SettingsSheet<Actions: View>: View {
             PsycheSettingsNovaNavRow("Models", icon: .cpu) {
                 ModelSettingsView()
             }
-        }
-    }
-
-    @ViewBuilder
-    private var customSection: some View {
-        PsycheSettingsNovaSection {
+            PsycheSettingsNovaDivider()
             PsycheSettingsNovaNavRow("Custom", icon: .sliders) {
                 CustomSettingsView()
             }
@@ -200,8 +194,6 @@ struct SettingsSheet<Actions: View>: View {
     private var everydaySection: some View {
         PsycheSettingsNovaSection {
             PsycheSettingsNovaNavRow("General", icon: .navAppearance) {
-                value(Text(appearanceLabel))
-            } destination: {
                 AppearanceSettingsView()
             }
             PsycheSettingsNovaDivider()
@@ -212,7 +204,11 @@ struct SettingsSheet<Actions: View>: View {
             PsycheSettingsNovaNavRow("Background & Awake", icon: .sun) {
                 EnhancedBackgroundSettingsView()
             }
-            PsycheSettingsNovaDivider()
+        }
+    }
+
+    private var privacySection: some View {
+        PsycheSettingsNovaSection {
             PsycheSettingsNovaNavRow("Face ID Protection", systemImage: "faceid") {
                 FaceIDProtectionSettingsView()
             }
@@ -224,48 +220,34 @@ struct SettingsSheet<Actions: View>: View {
     }
 
     @ViewBuilder
-    private var storageSection: some View {
+    private var dataSection: some View {
         PsycheSettingsNovaSection {
             PsycheSettingsNovaNavRow("Storage", icon: .navStorage) {
                 StorageManagementView()
             }
             PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Rootfs Management", systemImage: "folder.tree") {
-                RootfsManagementView()
-            }
-            PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Browser Settings", systemImage: "globe.badge.gearshape") {
-                BrowserManagementView(pool: browserPool)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var dataSection: some View {
-        PsycheSettingsNovaSection {
             PsycheSettingsNovaNavRow("Data Management", systemImage: "database.cog") {
                 DataManagementSettingsView()
             }
         }
     }
 
-    @ViewBuilder
-    private var diagnosticsSection: some View {
+    private var systemSection: some View {
         PsycheSettingsNovaSection {
+            PsycheSettingsNovaNavRow("Browser Settings", systemImage: "globe.badge.gearshape") {
+                BrowserManagementView(pool: browserPool)
+            }
+            PsycheSettingsNovaDivider()
+            PsycheSettingsNovaNavRow("Rootfs Management", systemImage: "folder.tree") {
+                RootfsManagementView()
+            }
+            PsycheSettingsNovaDivider()
             PsycheSettingsNovaActionRow("Linux Terminal", icon: .navTerminal) {
                 dismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     showTerminal = true
                 }
             }
-        }
-    }
-
-    private var appearanceLabel: LocalizedStringKey {
-        switch appearanceMode {
-        case 1: "Light"
-        case 2: "Dark"
-        default: "System"
         }
     }
 
@@ -451,11 +433,17 @@ extension View {
 
     /// Outlined rounded row for pages that still need SwiftUI's native List gestures.
     func settingsNovaListCardRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
+        settingsNovaControlRow(minHeight: minHeight)
+            .settingsOutlinedListRows(verticalInset: PsycheSpacing.xs)
+    }
+
+    /// Apply list traits directly to sections containing native text fields,
+    /// swipe actions and navigation links. Each child keeps its own row.
+    func settingsOutlinedListRows(verticalInset: CGFloat = PsycheSpacing.lg) -> some View {
         let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
         return self
-            .settingsNovaControlRow(minHeight: minHeight)
-            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: 2 * PsycheSpacing.lg,
-                                     bottom: PsycheSpacing.xs, trailing: 2 * PsycheSpacing.lg))
+            .listRowInsets(EdgeInsets(top: verticalInset, leading: 2 * PsycheSpacing.lg,
+                                     bottom: verticalInset, trailing: 2 * PsycheSpacing.lg))
             .listRowSeparator(.hidden)
             .listRowBackground(
                 shape
@@ -473,6 +461,7 @@ extension View {
         self
             .font(PsycheTypography.bodySmall)
             .foregroundStyle(PsycheColors.textSecondary)
+            .padding(.horizontal, PsycheSpacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -484,41 +473,35 @@ extension View {
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
     }
 
-    func psycheSettingsFlatFormCanvas() -> some View {
-        self
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(PsycheColors.bgCanvas.ignoresSafeArea())
-    }
-
-    /// Removes grouped card chrome from a Settings List row and draws a hairline divider instead.
     func psycheSettingsFlatRow(top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
         self
-            .listRowInsets(EdgeInsets(top: top, leading: PsycheSpacing.lg, bottom: bottom, trailing: PsycheSpacing.lg))
-            .listRowBackground(PsycheColors.bgCanvas)
-            .listRowSeparator(.visible)
-            .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
+            .padding(.top, top)
+            .padding(.bottom, bottom)
+            .settingsNovaListCardRow()
     }
 
     func settingsGroupedCanvas() -> some View {
-        self
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        psycheSettingsFlatListCanvas()
     }
 
-    func settingsSectionHeading() -> some View {
+    /// Native list section text starts one inset from the edge. The second
+    /// inset lines it up with the text inside an outlined row.
+    func settingsSectionHeading(iconInset: CGFloat = 0) -> some View {
         self
-            .font(PsycheTypography.sectionHeader)
+            .font(PsycheTypography.bodyLarge)
             .foregroundStyle(PsycheColors.textSecondary)
             .textCase(nil)
+            .padding(.horizontal, PsycheSpacing.lg)
+            .padding(.leading, iconInset)
             .accessibilityAddTraits(.isHeader)
     }
 
-    func settingsSectionFooter() -> some View {
+    func settingsSectionFooter(iconInset: CGFloat = 0) -> some View {
         self
             .font(PsycheTypography.bodySmall)
-            .foregroundStyle(PsycheColors.textTertiary)
+            .foregroundStyle(PsycheColors.textSecondary)
+            .padding(.horizontal, PsycheSpacing.lg)
+            .padding(.leading, iconInset)
     }
 
 }
@@ -580,17 +563,17 @@ private struct SettingsNavBarChromeModifier: ViewModifier {
 struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey?
     let value: Text
     let selection: Binding<Selection>
-    let showsAppIcon: Bool
     @ViewBuilder let options: () -> Options
 
-    init(_ title: LocalizedStringKey, value: Text, selection: Binding<Selection>,
-         showsAppIcon: Bool = false, @ViewBuilder options: @escaping () -> Options) {
+    init(_ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, value: Text, selection: Binding<Selection>,
+         @ViewBuilder options: @escaping () -> Options) {
         self.title = title
+        self.subtitle = subtitle
         self.value = value
         self.selection = selection
-        self.showsAppIcon = showsAppIcon
         self.options = options
     }
 
@@ -600,21 +583,24 @@ struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: PsycheSpacing.xs))
             : AnyLayout(HStackLayout(spacing: PsycheSpacing.sm))
         layout {
-            Text(title)
-                .layoutPriority(1)
-                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                Text(title)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(PsycheTypography.bodySmall)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                }
+            }
+            .layoutPriority(1)
+            .accessibilityHidden(true)
             if !stacked { Spacer(minLength: 0) }
             Menu {
                 Picker(title, selection: selection, content: options)
                     .labelsHidden()
             } label: {
                 HStack(spacing: PsycheSpacing.xs) {
-                    if showsAppIcon {
-                        PsycheAppIconPreview()
-                            .frame(width: 28, height: 28)
-                            .clipShape(RoundedRectangle(cornerRadius: PsycheRadius.sm, style: .continuous))
-                    }
                     value.lineLimit(2).multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: subtitle != nil, vertical: true)
                     SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
                 }
                 .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
@@ -624,6 +610,7 @@ struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
             .menuIndicator(.hidden)
             .accessibilityLabel(Text(title))
             .accessibilityValue(value)
+            .accessibilityHint(Text(subtitle ?? ""))
         }
         .font(PsycheTypography.bodyLarge)
         .foregroundStyle(PsycheColors.textPrimary)

@@ -20,7 +20,7 @@ extension AIChatViewModel {
         return [
             AgentToolDefinition(
                 name: coordinateBotsToolName,
-                description: "Send concrete work, a consultation, or a one-way notice to one or more reachable non-private teammate Bots, or answer a teammate's parked NEEDS INPUT question. Returns immediately with receipts; awaited results resume this conversation automatically when teammates finish — do not poll or wait in a loop. Use rework=true only for concrete additional work after an assignment completed, never for acknowledgements.",
+                description: "Send concrete work, a consultation, or a one-way notice to one or more reachable non-private teammate Bots (no shared group required; share only the brief they need), or answer a teammate's parked NEEDS INPUT question. Returns immediately with receipts; awaited results resume this conversation automatically when teammates finish — do not poll or wait in a loop. Use rework=true only for concrete additional work after an assignment completed, never for acknowledgements.",
                 parameters: [
                     "tool_title": AgentToolParam(
                         type: .string,
@@ -102,7 +102,7 @@ extension AIChatViewModel {
         if selfBot.isPrivate {
             return (Self.jsonString(["ok": false, "error": "This is a Private Bot, so it cannot reach other bots."]), false)
         }
-        guard let requesterThreadId = sessionId ?? selfBot.activeSessionId, !requesterThreadId.isEmpty else {
+        guard let requesterThreadId = sessionId, !requesterThreadId.isEmpty else {
             return (Self.jsonString(["ok": false, "error": "Missing active thread id for this Bot conversation."]), false)
         }
 
@@ -146,10 +146,20 @@ extension AIChatViewModel {
         let requesterBrief = messages.last(where: { $0.role == .user })?.content ?? ""
         let originKind: BotHandoffOriginKind = (sessionSource == "scheduled") ? .routine : .person
 
+        // Only a coordinator-owned runtime turn may inherit an assignment.
+        // A new user turn in that same session always starts a separate tree.
+        let parentId: String?
+        if case .job(let jobId)? = programmaticTurnOrigin, jobId.hasPrefix("peer-") {
+            parentId = String(jobId.dropFirst("peer-".count))
+        } else {
+            parentId = nil
+        }
         let req = BotHandoffCoordinator.CoordinateRequest(
             requesterBot: selfBot,
             requesterThreadId: requesterThreadId,
             requesterBrief: requesterBrief,
+            turnId: botHandoffTurnId,
+            parentId: parentId,
             rawTargets: rawTargets,
             message: message,
             consult: consult,
@@ -191,10 +201,12 @@ extension AIChatViewModel {
         if selfBot.isPrivate {
             return (Self.jsonString(["ok": false, "error": "This is a Private Bot, so it has no peer handoffs."]), false)
         }
-        let threadId = sessionId ?? selfBot.activeSessionId ?? ""
+        guard !isHelper, let threadId = sessionId, !threadId.isEmpty else {
+            return (Self.jsonString(["ok": false, "error": "Missing Bot conversation."]), false)
+        }
         let handoffId = (args["handoff_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let records = await BotHandoffCoordinator.shared.handoffsForThread(threadId, handoffId: handoffId)
+        let records = await BotHandoffCoordinator.shared.handoffsForThread(threadId, botId: selfBot.id, handoffId: handoffId)
         let pace = BotHandoffLedger.pace(for: records)
         let detailedSingle = (handoffId?.isEmpty == false)
 

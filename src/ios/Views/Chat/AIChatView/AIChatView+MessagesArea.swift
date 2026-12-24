@@ -46,7 +46,6 @@ extension AIChatView {
                 .modifier(ChatSearchComposerHider(hidden: isChatSearchActive))
             #endif
         }
-        .capsuleProtectedFrame("inputBar")
         .sheet(item: $helperSheetTarget) { target in
             HelperTranscriptPage(target: target)
                 .helperTranscriptSheetStyle()
@@ -146,6 +145,7 @@ extension AIChatView {
         ZStack {
             CollectionViewMessageListV3(
                 vm: vm,
+                replyOnly: true,
                 inputFocused: inputFocused,
                 onRetryMessage: { vm.retryFromMessage($0); vm.forceScrollToBottom.send() },
                 onRetryLast: { vm.retry(); vm.forceScrollToBottom.send() },
@@ -189,7 +189,7 @@ extension AIChatView {
             )
             .ignoresSafeArea(.container, edges: .bottom)
             // Empty/loading overlay for tap-to-dismiss-keyboard.
-            if vm.messages.isEmpty || vm.isLoadingSession {
+            if vm.isLoadingSession || (vm.messages.isEmpty && vm.activeBotProfile == nil) {
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
@@ -199,7 +199,7 @@ extension AIChatView {
         .overlay(alignment: .bottom) {
             ZStack {
                 // Keep the animation host mounted while the buttons transition.
-                if !vm.messages.isEmpty && !vm.isNearBottom {
+                if !vm.isNearBottom && (!vm.messages.isEmpty || vm.activeBotProfile != nil) {
                     VStack(spacing: 10) {
                         // Up-button: walk back one user turn at a time. Visible when
                         // off the bottom AND there's still an earlier turn to jump to
@@ -210,12 +210,7 @@ extension AIChatView {
                                 dismissChatKeyboard()
                                 vm.forceScrollToTop.send()
                             } label: {
-                                // arrow.up.to.line: "jump to a top anchor" reads truer
-                                // for the turn-walk / scroll-to-top action than a plain
-                                // chevron, and distinguishes it from the down button's
-                                // chevron.down. Available since iOS 16 (both our legacy
-                                // and iOS 26 floors).
-                                scrollFloatingButtonLabel("arrow.up.to.line")
+                                scrollFloatingButtonLabel(.arrowUpToLine)
                             }
                             .accessibilityLabel(Text("Jump to previous turn"))
                             .transition(.opacity.combined(with: .scale(scale: 0.8)))
@@ -227,24 +222,21 @@ extension AIChatView {
                             dismissChatKeyboard()
                             vm.forceScrollToBottom.send()
                         } label: {
-                            scrollFloatingButtonLabel("chevron.down")
+                            scrollFloatingButtonLabel(.arrowDown)
                         }
                         .accessibilityLabel(Text("Jump to latest message"))
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
-                    .padding(.trailing, 4)
                     .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, composerSideInset)
                     .padding(.bottom, inputBarHeight + 12)
-                    // The capsule must not cover these floating scroll-jump buttons.
-                    .capsuleProtectedFrame("scrollButtons")
                 }
             }
             .modifier(ScrollJumpMotion(nearBottom: vm.isNearBottom, atFirstTurn: vm.isAtFirstTurn))
         }
         // [T-browser-download-ux-v2] Floating download button — same visual
         // family as the scroll buttons, stacked ABOVE their slot (the scroll
-        // group can show up to two 36pt buttons + spacing, so offset by 92pt)
+        // group can show up to two 44pt buttons + spacing, so offset by 108pt)
         // so the two never overlap regardless of scroll state. Hidden while
         // the session has no download records.
         .overlay(alignment: .bottom) {
@@ -252,11 +244,9 @@ extension AIChatView {
                 dismissChatKeyboard()
                 showDownloadsPanel = true
             }
-            .padding(.trailing, 4)
             .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
-            .padding(.horizontal, 12)
-            .padding(.bottom, inputBarHeight + 12 + 92)
-            .capsuleProtectedFrame("downloadButton")
+            .padding(.horizontal, composerSideInset)
+            .padding(.bottom, inputBarHeight + 12 + 108)
         }
     }
 
@@ -277,36 +267,16 @@ extension AIChatView {
 
     /// Shared label style for the floating scroll buttons (up / down).
     /// Surface lives in `FloatingCircleButtonSurface` (glass on iOS 26+).
-    private func scrollFloatingButtonLabel(_ systemName: String) -> some View {
-        PsycheIconView(systemName: systemName, size: 15)
-            .foregroundStyle(FloatingCircleButtonSurface.glyphStyle)
-            .frame(width: 36, height: 36)
+    private func scrollFloatingButtonLabel(_ icon: PsycheIcon) -> some View {
+        PsycheIconView(icon, size: 22)
+            .foregroundStyle(PsycheColors.textPrimary)
+            .frame(width: 44, height: 44)
             .modifier(FloatingCircleButtonSurface())
     }
 
-    // MARK: - Floating Speech Button
-
-    /// Floating read-replies player control (compact ↔ expanded capsule), shown
-    /// only when read-replies is enabled.
-    @ViewBuilder
-    // The read-replies speech capsule is now a SINGLE app-root instance (mounted
-    // in PsycheApp beside AudioPiPCapsule) so it persists across chat → home. No
-    // per-session copy is rendered here anymore.
-    var floatingSpeechButton: some View { EmptyView() }
-
-    /// Height the floating scroll-jump button stack occupies right now (0 when
-    /// hidden), used to lift the speech control so the two never overlap. Mirrors
-    /// the visibility conditions of the jump-button overlay above.
-    private var scrollJumpButtonsHeight: CGFloat {
-        guard !vm.messages.isEmpty else { return 0 }
-        // Up and down buttons now share one condition (!isNearBottom): both are
-        // present together or both hidden.
-        guard !vm.isNearBottom else { return 0 }
-        // Sized for the TALLEST case (both buttons: 2×36 + 10 spacing = 82pt). The
-        // control already rests +48pt above the buttons' baseline, so lift the
-        // excess over that head start, plus a 10pt gap.
-        let maxStack: CGFloat = 2 * 36 + 10
-        return max(0, maxStack + 10 - 48)
+    private var composerSideInset: CGFloat {
+        let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && maxContentWidth == nil
+        return PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: false).trailing
     }
 
     /// Max content width — unconstrained in compact (portrait iPhone),

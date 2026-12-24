@@ -3,6 +3,39 @@ import XCTest
 final class HomeInteractionTests: XCTestCase {
     #if HOME_FIXTURE
     @MainActor
+    func testNewRoomPickerAndPeerTranscript() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkGroupControls"]
+        app.launch()
+        let search = app.textFields["room.search"]
+        let create = app.buttons["room.create"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(create.exists || app.buttons["room.member.p"].exists)
+        search.typeText("Alp")
+        XCTAssertFalse(app.buttons["room.member.b"].exists)
+        app.buttons["room.member.a"].tap()
+        XCTAssertFalse(create.exists)
+        app.buttons["room.remove.a"].tap()
+        app.buttons["room.member.a"].tap()
+        app.buttons["room.member.b"].tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 3))
+        let picker = XCTAttachment(screenshot: app.screenshot())
+        picker.name = "Selected Bot capsules"
+        picker.lifetime = .keepAlways
+        add(picker)
+        create.tap()
+        XCTAssertTrue(app.staticTexts["Alpha、Beta"].waitForExistence(timeout: 4))
+        app.buttons["peer.summary.demo"].tap()
+        XCTAssertTrue(app.staticTexts["Read only"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.textFields.firstMatch.exists)
+        let messages = XCTAttachment(screenshot: app.screenshot())
+        messages.name = "Read-only peer transcript"
+        messages.lifetime = .keepAlways
+        add(messages)
+    }
+
+    @MainActor
     func testGroupedChatColumnsAndModelTiers() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-checkChatControls"]
@@ -22,6 +55,11 @@ final class HomeInteractionTests: XCTestCase {
         let medium = app.buttons["bot.thinking.medium"]
         let ultra = app.buttons["bot.thinking.ultra"]
         XCTAssertFalse(medium.exists || ultra.exists)
+        let rail = app.descendants(matching: .any).matching(identifier: "bot.thinking.slider").firstMatch
+        XCTAssertTrue(rail.exists)
+        rail.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5)))
+        XCTAssertTrue(app.buttons["bot.thinking.xhigh"].isSelected)
         high.tap()
         XCTAssertTrue(high.isSelected)
         app.buttons["change.model"].tap()

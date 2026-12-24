@@ -461,7 +461,7 @@ extension ChatStore {
         roomName: String,
         modelId: String
     ) -> ChatSession {
-        let sessionId = "room-\(roomId)-\(botId)"
+        let sessionId = BotRoom.sessionId(roomId: roomId, botId: botId)
         if let existing = getSession(sessionId) {
             return existing
         }

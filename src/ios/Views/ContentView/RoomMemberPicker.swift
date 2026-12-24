@@ -1,0 +1,194 @@
+import SwiftUI
+
+/// Group membership is scoped to the new room. A Bot can be in any number of rooms.
+struct RoomMemberPicker: View {
+    let onCreated: (BotRoom) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var botStore = BotStore.shared
+    @State private var selected: [String] = []
+    @State private var query = ""
+    @State private var saving = false
+    @State private var failure: String?
+    @FocusState private var focused: Bool
+
+    private var members: [BotProfile] {
+        selected.compactMap { botStore.bot(id: $0) }.filter { !$0.isPrivate }
+    }
+
+    private var matches: [BotProfile] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return botStore.bots.filter { !$0.isPrivate && (term.isEmpty || $0.name.localizedStandardContains(term)) }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Button { dismiss() } label: {
+                    PsycheIconView(systemName: "chevron.left", size: PsycheIconMetrics.action)
+                        .frame(width: 44, height: 44)
+                        .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                }
+                .accessibilityLabel(Text("Cancel"))
+                selectionField
+                if members.count >= 2 {
+                    Button {
+                        Task { await create() }
+                    } label: {
+                        Text("Create")
+                            .font(.body.weight(.semibold))
+                            .fixedSize()
+                            .padding(.horizontal, 16)
+                            .frame(height: 46)
+                            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                            .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    }
+                    .accessibilityIdentifier("room.create")
+                    .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+            if let failure {
+                Text(verbatim: failure).foregroundStyle(PsycheColors.statusErrorText)
+                    .padding(.horizontal)
+            }
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    let results = matches
+                    if results.isEmpty {
+                        Text(query.isEmpty ? "No available Bots" : "No matches")
+                            .foregroundStyle(PsycheColors.textSecondary)
+                            .padding(.top, 36)
+                    }
+                    ForEach(results) { bot in
+                        memberRow(bot)
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .disabled(saving)
+        .task {
+            await Task.yield()
+            focused = true
+        }
+    }
+
+    private var selectionField: some View {
+        ScrollViewReader { proxy in
+            GeometryReader { geometry in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if members.isEmpty {
+                            PsycheIconView(systemName: "magnifyingglass", size: PsycheIconMetrics.compact)
+                                .foregroundStyle(PsycheColors.textSecondary)
+                                .padding(.leading, 6)
+                        }
+                        ForEach(members) { bot in
+                            Button { toggle(bot) } label: {
+                                HStack(spacing: 4) {
+                                    portrait(bot, size: 28)
+                                    Text(verbatim: bot.name).lineLimit(1).frame(maxWidth: 100)
+                                    PsycheIconView(systemName: "xmark", size: 14)
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .padding(.leading, 4)
+                                .padding(.trailing, 10)
+                                .frame(height: 36)
+                                .background(PsycheColors.bgSecondary, in: Capsule())
+                                .frame(height: 44)
+                            }
+                            .accessibilityIdentifier("room.remove." + bot.id)
+                            .accessibilityLabel(Text("Remove from selection") + Text(verbatim: " " + bot.name))
+                        }
+                        TextField("Search Bots", text: $query)
+                            .focused($focused)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit {
+                                let results = matches
+                                if results.count == 1, let first = results.first, !selected.contains(first.id) {
+                                    toggle(first)
+                                }
+                            }
+                            .frame(minWidth: members.isEmpty ? max(70, geometry.size.width - 52) : 100)
+                            .frame(height: 48)
+                            .accessibilityIdentifier("room.search")
+                            .id("room.search")
+                    }
+                    .padding(.horizontal, 8)
+                }
+                .onChange(of: selected) { _ in
+                    proxy.scrollTo("room.search", anchor: .trailing)
+                }
+                .onChange(of: focused) { hasFocus in
+                    if hasFocus { proxy.scrollTo("room.search", anchor: .trailing) }
+                }
+            }
+        }
+        .frame(height: 48)
+        .clipShape(Capsule())
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+    }
+
+    private func memberRow(_ bot: BotProfile) -> some View {
+        let chosen = selected.contains(bot.id)
+        return Button { toggle(bot) } label: {
+            HStack(spacing: 12) {
+                portrait(bot, size: 48)
+                Text(verbatim: bot.name).font(.body.weight(.medium)).lineLimit(1)
+                Spacer()
+                PsycheIconView(chosen ? .checkCircleFilled : .circle, size: 22)
+                    .foregroundStyle(chosen ? PsycheColors.textAccent : PsycheColors.iconTertiary)
+            }
+            .padding(.horizontal, 18)
+            .frame(minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .accessibilityIdentifier("room.member." + bot.id)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func portrait(_ bot: BotProfile, size: CGFloat) -> some View {
+        BloubAvatar(name: bot.name, size: size, live: false,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+    }
+
+    private func toggle(_ bot: BotProfile) {
+        failure = nil
+        withAnimation(PsycheMotion.resolved(.spring(response: 0.28, dampingFraction: 0.84),
+                                            reduceMotion: reduceMotion)) {
+            if let i = selected.firstIndex(of: bot.id) {
+                selected.remove(at: i)
+            } else {
+                selected.append(bot.id)
+                query = ""
+            }
+        }
+        focused = true
+    }
+
+    private func create() async {
+        let bots = members
+        guard !saving, bots.count >= 2 else { return }
+        saving = true
+        defer { saving = false }
+        let title = bots.map(\.name).joined(separator: "、").prefix(BotRoomValidator.maxRoomNameLength)
+        let result = await BotRoomStore.shared.createRoom(name: String(title), topic: "", memberBotIds: bots.map(\.id))
+        switch result {
+        case .success(let room):
+            focused = false
+            onCreated(room)
+        case .failure(let error):
+            failure = error.localizedDescription
+        }
+    }
+}

@@ -707,13 +707,12 @@ enum PsycheIcon: String, CaseIterable {
 }
 
 #if canImport(UIKit)
-/// The flat preview inside the app follows its appearance or the explicit icon choice.
+/// The flat preview inside the app follows its appearance.
 struct PsycheAppIconPreview: View {
-    @AppStorage("appIconMode") private var mode = 0
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        if mode == 2 || (mode != 1 && colorScheme == .dark) {
+        if colorScheme == .dark {
             Image("PsycheSereneIconDark")
                 .resizable()
                 .scaledToFit()

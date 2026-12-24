@@ -166,7 +166,9 @@ enum ChatSearchUnitBuilder {
             out.append(ChatSearchPendingUnit(key: ChatSearchUnitKey(messageId: messageId, blockId: blockId, field: field),
                                              source: .plain(text)))
         }
+        var timeline = ReplyTimeline()
         for message in messages {
+            guard timeline.includes(message) else { continue }
             let mid = message.id
             switch message.role {
             case .user:
@@ -182,7 +184,7 @@ enum ChatSearchUnitBuilder {
                 }
                 add(mid, nil, .body, ChatSearchDisplayText.userBubble(message.content))
             case .assistant:
-                for block in message.blocks {
+                for block in message.blocks where block.isReplyContent {
                     if case .member = UserAskNotSentStore.shared.role(block.id) { continue }
                     let bid = block.id
                     switch block.kind {
@@ -195,20 +197,9 @@ enum ChatSearchUnitBuilder {
                             key: ChatSearchUnitKey(messageId: mid, blockId: bid, field: .body),
                             source: .markdown(raw: block.content, blocks: block.cachedMarkdown?.blocks,
                                               finalised: finalised)))
-                    case .info:
-                        let lines = ChatSearchDisplayText.infoLines(block.content)
-                        for (i, line) in lines.reasons.enumerated() { add(mid, bid, .line(i), line) }
-                        if let switched = lines.switched { add(mid, bid, .title, switched) }
                     case .userAskTool:
                         addUserAsk(block, messageId: mid, add: add)
-                    case .delegateTool where HelperBlockInfo.controlSummary(block) == nil:
-                        let info = HelperBlockInfo.parse(block)
-                        add(mid, bid, .title, info.title)
-                        if let second = ChatSearchDisplayText.helperSecondLine(info) {
-                            add(mid, bid, .activity, second)
-                        }
-                    default:
-                        add(mid, bid, .body, ChatSearchDisplayText.toolCapsule(block))
+                    default: continue
                     }
                 }
                 if let error = message.error { add(mid, nil, .footerError, error) }

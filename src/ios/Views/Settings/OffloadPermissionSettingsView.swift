@@ -9,21 +9,6 @@ struct OffloadPermissionSettingsView: View {
 
     var body: some View {
         PsycheSettingsScrollPage {
-            PsycheSettingsNovaSection("App & Sessions") {
-                PsycheSettingsNovaNavRow("Background", systemImage: nil) {
-                    EnhancedBackgroundSettingsView()
-                }
-                if BiometricAuth.isAvailable {
-                    PsycheSettingsNovaDivider()
-                    PsycheSettingsNovaNavRow(
-                        "\(BiometricAuth.biometryDisplayName) Protection",
-                        systemImage: nil
-                    ) {
-                        FaceIDProtectionSettingsView()
-                    }
-                }
-            }
-
             PsycheSettingsNovaSection(
                 "Configuration Tool",
                 footer: "Lets the assistant read and change app settings."
@@ -34,8 +19,9 @@ struct OffloadPermissionSettingsView: View {
             }
 
             PsycheSettingsNovaSection("Privacy") {
-                ForEach(settingsCommands, id: \.name) { cmd in
-                    if cmd.name != settingsCommands.first?.name {
+                let commands = OffloadPermissionManager.allCommands.filter(\.showInSettings)
+                ForEach(commands, id: \.name) { cmd in
+                    if cmd.name != commands.first?.name {
                         PsycheSettingsNovaDivider()
                     }
                     CommandPermissionRow(command: cmd)
@@ -99,43 +85,25 @@ struct OffloadPermissionSettingsView: View {
             }
         }
     }
-
-    private var settingsCommands: [OffloadCommandInfo] {
-        OffloadPermissionManager.allCommands.filter { $0.showInSettings }
-    }
 }
 
 private struct CommandPermissionRow: View {
     let command: OffloadCommandInfo
     @ObservedObject private var manager = OffloadPermissionManager.shared
 
-    @State private var level: OffloadPermissionLevel
-
-    init(command: OffloadCommandInfo) {
-        self.command = command
-        _level = State(initialValue: OffloadPermissionManager.shared.permissionLevel(for: command.name))
-    }
-
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(command.displayLabel)
-                Text(command.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Picker("", selection: $level) {
-                ForEach(OffloadPermissionLevel.allCases, id: \.self) { lvl in
-                    Text(lvl.displayName).tag(lvl)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .tint(PsycheColors.textSecondary)
-            .accessibilityLabel(Text(command.displayLabel))
-            .onChange(of: level) { newValue in
-                manager.setPermissionLevel(newValue, for: command.name)
+        let selection = Binding<OffloadPermissionLevel>(
+            get: { manager.permissionLevel(for: command.name) },
+            set: { manager.setPermissionLevel($0, for: command.name) }
+        )
+        SettingsMenuPicker(
+            LocalizedStringKey(command.displayLabel),
+            subtitle: LocalizedStringKey(command.description),
+            value: Text(LocalizedStringKey(selection.wrappedValue.displayName)),
+            selection: selection
+        ) {
+            ForEach(OffloadPermissionLevel.allCases, id: \.self) { level in
+                Text(LocalizedStringKey(level.displayName)).tag(level)
             }
         }
     }

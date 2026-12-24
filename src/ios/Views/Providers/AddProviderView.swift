@@ -551,11 +551,6 @@ struct AddProviderView: View {
         } header: {
             Text("Choose Provider")
                 .psycheSectionHeaderText()
-        } footer: {
-            VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                Text("You can add multiple instances of the same provider (e.g. work and personal accounts).")
-                Text("OpenAI and Anthropic also work with compatible third-party endpoints — set a custom API Base URL after choosing the matching protocol.")
-            }
         }
 
         voiceProviderSection
@@ -580,8 +575,6 @@ struct AddProviderView: View {
                 }
             }
             .settingsNovaListCardRow()
-        } footer: {
-            Text("Import a provider configuration that was exported from another device.")
         }
     }
 
@@ -626,11 +619,11 @@ struct AddProviderView: View {
                 .psycheSectionHeaderText()
         } footer: {
             VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                Text("Speech-to-text and text-to-speech vendors. The provider type and base URL are prefilled — just add your API key.")
                 ForEach(notes, id: \.self) { note in
                     Text(note)
                 }
             }
+                .settingsSectionFooter()
         }
     }
 
@@ -839,8 +832,6 @@ struct AddProviderView: View {
                 } header: {
                     Text("API Key")
                         .psycheSectionHeaderText()
-                } footer: {
-                    Text("Your key is stored securely in the iOS Keychain and never leaves the device.")
                 }
 
             if selectedType != .antigravity {
@@ -858,10 +849,6 @@ struct AddProviderView: View {
                         Text("Responses API").tag(true)
                     }
                     .settingsNovaListCardRow()
-                } footer: {
-                    Text(useResponsesAPI
-                        ? "Uses /v1/responses endpoint format. Required for some Responses-API-only services."
-                        : "Standard /v1/chat/completions format. Compatible with most OpenAI-compatible services.")
                 }
             }
 
@@ -1010,8 +997,6 @@ struct AddProviderView: View {
             } header: {
                 Text("Or Configure Manually")
                     .psycheSectionHeaderText()
-            } footer: {
-                Text("For third-party Coding Plans (e.g. MiniMax, Kimi) or compatible proxy endpoints, enter the API base URL and bearer token manually.")
             }
         }
 
@@ -1054,14 +1039,16 @@ struct AddProviderView: View {
             Text("Custom API Base (Optional)")
                 .psycheSectionHeaderText()
         } footer: {
-            if enteredViaVoiceTemplate {
-                Text("The voice service endpoint URL.")
-            } else if selectedType == .gemini {
-                Text("Leave empty to use the default Google endpoint. Enter the full base URL including version path.")
-            } else {
-                Text(appendV1SuffixInput
-                     ? "Leave empty to use the default endpoint. \"/v1\" is appended automatically — enter the base host only."
-                     : "The URL is used verbatim. Include the full path up to (but not including) the endpoint.")
+            if !enteredViaVoiceTemplate {
+                if selectedType == .gemini {
+                    Text("Leave empty to use the default Google endpoint. Enter the full base URL including version path.")
+                        .settingsSectionFooter()
+                } else {
+                    Text(appendV1SuffixInput
+                         ? "Leave empty to use the default endpoint. \"/v1\" is appended automatically — enter the base host only."
+                         : "The URL is used verbatim. Include the full path up to (but not including) the endpoint.")
+                        .settingsSectionFooter()
+                }
             }
         }
     }

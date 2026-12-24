@@ -635,10 +635,7 @@ struct StorageManagementView: View {
     private var storageContent: some View {
         List {
             storageUsage
-            PsycheSettingsNovaSection(
-                "Overview",
-                footer: "Total is the app's full container size and should match the figure iOS Settings shows for Psyche. \"Other\" covers everything not itemized above, so the categories always add up to the total."
-            ) {
+            PsycheSettingsNovaSection("Overview") {
                 storageRow(label: "Shell Container", value: vm.format(vm.shellContainerSize))
                 PsycheSettingsNovaDivider()
                 storageRow(label: "Chat Database", value: vm.format(vm.chatDatabaseSize))
@@ -675,9 +672,6 @@ struct StorageManagementView: View {
                 }
                 .disabled(vm.isClearingLogsAndCaches)
                     .settingsNovaListCardRow()
-            } footer: {
-                Text("Deletes all logs, including crash reports, and cached data such as model lists and web page caches. Logs older than 15 days are also deleted automatically. Chats, files and settings are not affected.")
-                    .settingsSectionFooter()
             }
 
             orphanCleanupSection
@@ -859,7 +853,7 @@ struct StorageManagementView: View {
                         .foregroundStyle(selected ? PsycheColors.iconAccent : PsycheColors.iconSecondary)
                         .font(PsycheTypography.titleLarge)
                         .accessibilityHidden(true)
-                    sessionLabel(session, busy: busy, showsDisclosure: false)
+                    sessionLabel(session, busy: busy)
                 }
                 .contentShape(Rectangle())
             }
@@ -871,7 +865,7 @@ struct StorageManagementView: View {
             NavigationLink {
                 SessionStorageDetailView(sessionId: session.id, fallback: session, vm: vm)
             } label: {
-                sessionLabel(session, busy: busy, showsDisclosure: true)
+                sessionLabel(session, busy: busy)
             }
             .disabled(busy)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -895,7 +889,7 @@ struct StorageManagementView: View {
         }
     }
 
-    private func sessionLabel(_ session: StorageManagementViewModel.SessionStorage, busy: Bool, showsDisclosure: Bool = false) -> some View {
+    private func sessionLabel(_ session: StorageManagementViewModel.SessionStorage, busy: Bool) -> some View {
         HStack {
             Text(session.title ?? "Untitled")
                 .font(PsycheTypography.bodyLarge)
@@ -909,9 +903,6 @@ struct StorageManagementView: View {
                 Text(vm.format(session.totalSize))
                     .font(PsycheTypography.bodyMedium.monospacedDigit())
                     .foregroundStyle(PsycheColors.textSecondary)
-                if showsDisclosure {
-                    SettingsNovaDisclosure()
-                }
             }
         }
     }
@@ -1096,7 +1087,6 @@ struct SessionStorageDetailView: View {
                             Spacer()
                             Text(formatter.string(fromByteCount: currentPsycheSize))
                                 .foregroundStyle(.secondary)
-                            SettingsNovaDisclosure()
                         }
                     }
                         .settingsNovaListCardRow()

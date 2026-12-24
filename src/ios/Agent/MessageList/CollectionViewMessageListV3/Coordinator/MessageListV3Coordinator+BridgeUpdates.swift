@@ -61,11 +61,12 @@ extension CollectionViewMessageListV3.Coordinator {
             let beforeShape = lastFooterShapeByMessage[message.id]
                 ?? FooterHeightShape(bridge: bridge, message: message)
 
+            bridge.replyOnly = replyOnly
             bridge.isActiveMessage = isActive
             bridge.commandStartTime = vm.commandStartTime
             bridge.onStop = isActive ? { [weak self] in self?.onStop?() } : nil
             bridge.browserPool = vm.browserTabPool
-            bridge.toolSnapshots = vm.toolSnapshots
+            if !replyOnly { bridge.toolSnapshots = vm.toolSnapshots }
             bridge.autoRetryAttempt = isLiveTail ? vm.autoRetryAttempt : 0
             bridge.autoRetryCountdown = isLiveTail ? vm.autoRetryCountdown : 0
             // [T-ios-session-status-mismatch] Defense-in-depth: even if vm.canResume
@@ -206,7 +207,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 hasRetryRow = bridge.autoRetryAttempt != 0
                 showsReplyActions = bridge.showsReplyActions
                 showsTypingIndicator = bridge.isActiveMessage
-                    && message.shouldShowTypingIndicator
+                    && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)
             }
         }
 

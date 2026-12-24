@@ -42,6 +42,8 @@ struct BotRoomChatView: View {
     @StateObject private var voiceVM = VoiceInputViewModel()
 
     @State private var roomRows: [RoomRow] = []
+    @State private var viewportHeight: CGFloat = 0
+    @State private var awayFromBottom = false
     @State private var reloadGeneration = 0
     @State private var hasLoadedMessages = false
     @State private var draftText = ""
@@ -184,18 +186,16 @@ struct BotRoomChatView: View {
                     } else {
                         LazyVStack(spacing: 0) {
                             ForEach(roomRows) { row in
-                                let message = row.message
-                                BotRoomMessageRow(
-                                    message: message,
-                                    bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil,
-                                    neighbors: row.neighbors
-                                )
-                                .padding(.top, row.topSpacing)
-                                .id(message.id)
+                                roomRow(row)
+                                    .id(row.id)
                             }
                         }
                         .padding(.horizontal, BotBubbleMetrics.rowMargin)
                         .padding(.vertical, PsycheSpacing.md)
+                        .onGeometryChange(for: Bool.self) { geometry in
+                            let visibleHeight = viewportHeight - roomBottomOverlayHeight - composerAttachmentPanel.keyboardReservation
+                            return visibleHeight > 0 && geometry.frame(in: .named(roomId)).maxY > visibleHeight + 80
+                        } action: { awayFromBottom = $0 }
                     }
                 } else {
                     Text("Room not found")
@@ -205,6 +205,8 @@ struct BotRoomChatView: View {
                         .padding(.top, PsycheSpacing.xxxl)
                 }
             }
+            .coordinateSpace(name: roomId)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
             .scrollDismissesKeyboard(.immediately)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
             .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
@@ -219,6 +221,26 @@ struct BotRoomChatView: View {
                 Color.clear
                     .frame(height: roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation)
                     .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottom) {
+                if awayFromBottom {
+                    let compact = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
+                    let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: compact, raised: keyboard.isVisible)
+                    Button {
+                        scrollToBottom(proxy: proxy, targetId: roomRows.last?.id)
+                    } label: {
+                        PsycheIconView(.arrowDown, size: 22)
+                            .foregroundStyle(PsycheColors.textPrimary)
+                            .frame(width: 44, height: 44)
+                            .modifier(FloatingCircleButtonSurface())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Scroll to bottom"))
+                    .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity, alignment: .trailing)
+                    .padding(.horizontal, insets.leading)
+                    .padding(.bottom, roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation + 12)
+                    .transition(.scale.combined(with: .opacity))
+                }
             }
             .onChange(of: roomRows.last?.id) { lastId in
                 scrollToBottom(proxy: proxy, targetId: lastId)
@@ -390,6 +412,9 @@ struct BotRoomChatView: View {
         .task(id: roomId) {
             await reloadMessages()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .botHandoffsDidChange)) { _ in
+            Task { await reloadMessages() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .botRoomsDidChange)) { _ in
             Task { await reloadMessages() }
         }
@@ -502,7 +527,10 @@ struct BotRoomChatView: View {
                         name: bot.name,
                         size: 44, botID: bot.id,
                         ringColor: PsycheColors.bgCanvas,
-                        ringWidth: 2
+                        ringWidth: displayed.count > 1 ? 3 : 0,
+                        activity: activeSpeakerBot?.id == bot.id ? .thinking : .idle,
+                        live: activeSpeakerBot?.id == bot.id,
+                        shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor
                     )
                     .zIndex(Double(index))
                 }
@@ -542,7 +570,7 @@ struct BotRoomChatView: View {
     /// with no visible way to answer the request.
     private var roomApprovalBanners: some View {
         ForEach(room?.memberBotIds ?? [], id: \.self) { botId in
-            BotApprovalBannerHost(sessionId: "room-\(roomId)-\(botId)")
+            BotApprovalBannerHost(sessionId: BotRoom.sessionId(roomId: roomId, botId: botId))
         }
     }
 
@@ -940,11 +968,44 @@ struct BotRoomChatView: View {
         }
     }
 
+    private enum Event: Equatable {
+        case message(BotRoomMessage)
+        case exchange(BotPeerExchange)
+
+        var date: Date {
+            switch self {
+            case .message(let message): message.createdAt
+            case .exchange(let exchange): exchange.createdAt
+            }
+        }
+    }
+
     private struct RoomRow: Identifiable {
-        let message: BotRoomMessage
+        let event: Event
         let neighbors: BubbleNeighbors
         let topSpacing: CGFloat
-        var id: String { message.id }
+        var id: String {
+            switch event {
+            case .message(let message): message.id
+            case .exchange(let exchange): "exchange:" + exchange.id
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func roomRow(_ row: RoomRow) -> some View {
+        switch row.event {
+        case .message(let message):
+            BotRoomMessageRow(
+                message: message,
+                bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil,
+                isWorking: message.id == roomRows.last?.id && activeSpeakerBot?.id == message.senderId,
+                neighbors: row.neighbors
+            )
+            .padding(.top, row.topSpacing)
+        case .exchange(let exchange):
+            BotPeerSummary(exchange: exchange, perspectiveBotID: exchange.requesterBotId)
+        }
     }
 
     private struct RoomSpeaker: Equatable {
@@ -957,20 +1018,24 @@ struct BotRoomChatView: View {
         reloadGeneration &+= 1
         let generation = reloadGeneration
         let messages = await BotRoomStore.shared.messages(for: roomId, limit: 200)
+        let exchanges = await ChatStore.shared.peerExchanges(roomId: roomId)
         guard generation == reloadGeneration, !Task.isCancelled else { return }
         hasLoadedMessages = true
-        guard !roomRows.elementsEqual(messages, by: { $0.message == $1 }) else { return }
+        let oldest = messages.count >= 200 ? messages.first?.createdAt ?? .distantPast : .distantPast
+        var events = messages.map(Event.message)
+        events += exchanges.filter { !$0.messages.isEmpty && $0.createdAt >= oldest }.map(Event.exchange)
+        events.sort { $0.date < $1.date }
+        guard !roomRows.elementsEqual(events, by: { $0.event == $1 }) else { return }
 
-        // Compute once per changed transcript, outside draft and keyboard updates.
-        let groups = BubbleGroups(items: Array(messages.indices)) { index -> RoomSpeaker? in
-            let message = messages[index]
-            guard message.senderKind != .system, !message.text.isEmpty, message.attachments.isEmpty else { return nil }
+        let groups = BubbleGroups(items: Array(events.indices)) { index -> RoomSpeaker? in
+            guard case .message(let message) = events[index],
+                  message.senderKind != .system, !message.text.isEmpty, message.attachments.isEmpty else { return nil }
             return RoomSpeaker(kind: message.senderKind, id: message.senderId)
         }
-        roomRows = messages.indices.map { index in
+        roomRows = events.indices.map { index in
             let neighbors = groups.neighbors[index] ?? BubbleNeighbors()
             let gap = neighbors.above ? BotBubbleMetrics.joinedSpacing : PsycheSpacing.md
-            return RoomRow(message: messages[index], neighbors: neighbors, topSpacing: index == 0 ? 0 : gap)
+            return RoomRow(event: events[index], neighbors: neighbors, topSpacing: index == 0 ? 0 : gap)
         }
     }
 
@@ -991,6 +1056,7 @@ struct BotRoomChatView: View {
 private struct BotRoomMessageRow: View {
     let message: BotRoomMessage
     let bot: BotProfile?
+    let isWorking: Bool
     let neighbors: BubbleNeighbors
 
     var body: some View {
@@ -1062,7 +1128,8 @@ private struct BotRoomMessageRow: View {
         }
         .modifier(BotBubbleColumn(neighbors: neighbors) {
             BloubAvatar(name: bot?.name ?? message.senderName, size: BotBubbleMetrics.avatarSize,
-                        botID: message.senderId, ringWidth: BotBubbleMetrics.avatarRingWidth, live: false)
+                        activity: isWorking ? .thinking : .idle, live: isWorking,
+                        shape: bot?.flatShape, expression: bot?.flatExpression, hex: bot?.flatColor)
         })
     }
 
@@ -1217,6 +1284,8 @@ struct BotRoomSettingsSheet: View {
                 .padding(20)
             }
             .background(PsycheColors.bgCanvas)
+            .coordinateSpace(name: roomId)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Room Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -1275,7 +1344,7 @@ struct BotRoomSettingsSheet: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: -14) {
                 ForEach(Array(selectedMemberBots.enumerated()), id: \.element.id) { index, bot in
-                    BloubAvatar(name: bot.name, size: 64, botID: bot.id, ringColor: PsycheColors.bgCanvas, ringWidth: 3)
+                    BloubAvatar(name: bot.name, size: 64, botID: bot.id, ringColor: PsycheColors.bgCanvas, ringWidth: selectedMemberBots.count > 1 ? 3 : 0)
                         .zIndex(Double(index))
                 }
             }

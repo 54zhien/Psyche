@@ -172,7 +172,7 @@ struct ThinkingRulesSection: View {
                 Text("Default rules are built in and cannot be deleted. Add a rule above them to override one.")
                     .foregroundStyle(PsycheColors.textSecondary)
             }
-            .font(PsycheTypography.bodySmall)
+            .settingsSectionFooter()
         }
         .task(id: instanceId) {
             guard !didLoad else { return }

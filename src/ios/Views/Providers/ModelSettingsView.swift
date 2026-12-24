@@ -11,8 +11,6 @@ struct ModelSettingsView: View {
                 selection("Default Primary", entryId: $store.defaultPrimaryEntryId)
                 selection("Default Sub", entryId: $store.defaultSubEntryId)
                 selection("Vision Input", entryId: $store.visionEntryId, vision: true)
-            } footer: {
-                Text("The vision model reads images when the chat model cannot.")
             }
             Section {
                 voiceRow("Voice Input", id: voice.inputEntryId, config: .voiceInput())

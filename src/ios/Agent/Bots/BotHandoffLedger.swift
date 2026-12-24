@@ -130,6 +130,50 @@ struct BotHandoffLimits: Codable, Equatable, Sendable {
     }
 }
 
+enum BotPeerPromptKind: String, Equatable, Sendable {
+    case assignment
+    case resume
+
+    var marker: String { "<psyche-peer-\(rawValue)>\n" }
+}
+
+struct BotPeerMessage: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let senderBotId: String
+    let text: String
+    let createdAt: Date
+}
+
+/// Read-only projection of actual exchanged text. The coordinator's
+/// instructions, provenance, root prompt and status metadata never appear.
+struct BotPeerExchange: Equatable, Identifiable, Sendable {
+    let id: String
+    let requesterBotId: String
+    let assigneeBotId: String
+    let createdAt: Date
+    let messages: [BotPeerMessage]
+
+    init?(_ record: BotHandoffRecord) {
+        guard record.parentId != nil, record.requesterBotId != record.assigneeBotId else { return nil }
+        id = record.id
+        requesterBotId = record.requesterBotId
+        assigneeBotId = record.assigneeBotId
+        createdAt = Date(timeIntervalSince1970: record.createdAt)
+        var entries = [BotPeerMessage(
+            id: "\(id)-brief", senderBotId: requesterBotId, text: record.brief, createdAt: createdAt
+        )]
+        entries += record.dialogue ?? record.legacyDialogue
+        if record.status == .completed, record.reply != .none,
+           !record.result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            entries.append(BotPeerMessage(
+                id: "\(id)-result", senderBotId: assigneeBotId, text: record.result,
+                createdAt: Date(timeIntervalSince1970: record.finishedAt ?? record.lastActivityAt)
+            ))
+        }
+        messages = entries
+    }
+}
+
 struct BotHandoffRecord: Codable, Equatable, Identifiable, Sendable {
     let id: String
     var rootId: String
@@ -163,6 +207,32 @@ struct BotHandoffRecord: Codable, Equatable, Identifiable, Sendable {
     var lastActivityAt: TimeInterval
     var finishedAt: TimeInterval?
     var reportedAt: TimeInterval?
+    // Only repeated clarification turns need extra storage. Brief and final
+    // answer already have their own columns in the existing ledger.
+    var dialogue: [BotPeerMessage]?
+
+    fileprivate var legacyDialogue: [BotPeerMessage] {
+        guard let question else { return [] }
+        let at = Date(timeIntervalSince1970: startedAt ?? createdAt)
+        var entries = [BotPeerMessage(
+            id: "\(id)-question", senderBotId: assigneeBotId, text: question, createdAt: at
+        )]
+        if let answer, let answeredByBotId {
+            entries.append(BotPeerMessage(
+                id: "\(id)-answer", senderBotId: answeredByBotId, text: answer, createdAt: at
+            ))
+        }
+        return entries
+    }
+
+    mutating func recordClarification(sender: String, text: String, at time: TimeInterval) {
+        var entries = dialogue ?? legacyDialogue
+        entries.append(BotPeerMessage(
+            id: "\(id)-clarify-\(entries.count)", senderBotId: sender,
+            text: text, createdAt: Date(timeIntervalSince1970: time)
+        ))
+        dialogue = entries
+    }
 
     init(
         id: String,
@@ -798,6 +868,9 @@ enum BotHandoffLedger {
         now: TimeInterval
     ) -> BotHandoffRecord {
         let limits = BotHandoffLimits.defaultLimits
+        // A room prompt contains a transcript and may include other bots'
+        // instructions. Do not present it to an outside peer as a user quote.
+        let originKind: BotHandoffOriginKind = roomId == nil ? originKind : .outside
         let quote = originKind == .person ? quoteInNote(brief, max: limits.quoteMax) : nil
         return BotHandoffRecord(
             id: id,
@@ -999,7 +1072,7 @@ enum BotHandoffLedger {
             parentId: parent.id,
             depth: parent.depth + 1,
             originKind: parent.originKind,
-            originQuote: parent.originQuote,
+            originQuote: parent.roomId == nil ? parent.originQuote : nil,
             requesterBotId: requesterBot.id,
             requesterThreadId: parent.assigneeThreadId,
             requesterIsChief: requesterBot.isMain || parent.requesterIsChief,
@@ -1023,6 +1096,26 @@ enum BotHandoffLedger {
     }
 
     // MARK: - 5. Envelope, Report & Resume Composition (runtime/envelope.ts)
+
+    static func peerPromptKind(_ text: String) -> BotPeerPromptKind? {
+        if text.hasPrefix(BotPeerPromptKind.assignment.marker) { return .assignment }
+        if text.hasPrefix(BotPeerPromptKind.resume.marker) { return .resume }
+        // Pre-marker sessions. Match complete signatures rather than hiding
+        // normal messages containing mentions or a quoted [From ...] line.
+        if text.hasPrefix("[From @"), text.contains(" (bot) · "),
+           text.contains(consentRule), text.contains("\nBrief from @") { return .assignment }
+        if text.hasPrefix("Your downstream requests have settled. Review the results against ")
+            || text.hasPrefix("A teammate you are waiting on stopped on a question for ") {
+            guard text.contains("\n\n[From @") else { return nil }
+            return text.contains("against your assignment:") ? .assignment : .resume
+        }
+        return nil
+    }
+
+    static func belongsToThread(_ record: BotHandoffRecord, botId: String, threadId: String) -> Bool {
+        !threadId.isEmpty && ((record.requesterThreadId == threadId && record.requesterBotId == botId)
+            || (record.assigneeThreadId == threadId && record.assigneeBotId == botId))
+    }
 
     static func composeEnvelope(
         _ record: BotHandoffRecord,
@@ -1229,6 +1322,17 @@ enum BotHandoffLedger {
             return .parked
         }
         return .idle
+    }
+
+    /// A parked question needs one delivery even when the parent was busy
+    /// when it arrived. Final reports wait for all awaited siblings.
+    static func nextDelivery(for parentId: String, in records: [BotHandoffRecord]) -> BotHandoffRecord? {
+        let awaited = records.filter { $0.parentId == parentId && $0.reply == .resume }
+        if let question = awaited.first(where: { $0.status == .needsInput && $0.reportedAt == nil }) {
+            return question
+        }
+        guard awaited.allSatisfy({ $0.status.isTerminal }) else { return nil }
+        return awaited.first { $0.reportedAt == nil }
     }
 
     static func outstandingChildren(of parentId: String, in records: [BotHandoffRecord]) -> [BotHandoffRecord] {

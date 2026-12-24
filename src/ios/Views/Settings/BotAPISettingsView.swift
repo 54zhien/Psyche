@@ -181,6 +181,7 @@ struct BotAPISettingsView: View {
             .settingsNovaListCardRow()
         } header: {
             Text("Server")
+                .settingsSectionHeading()
         } footer: {
             Text("Accepts local network requests only while Psyche is in the foreground.")
                 .settingsSectionFooter()
@@ -250,6 +251,7 @@ struct BotAPISettingsView: View {
             }
         } header: {
             Text("Endpoints")
+                .settingsSectionHeading()
         } footer: {
             Text(verbatim: endpointsFooter(endpoints))
                 .settingsSectionFooter()
@@ -323,6 +325,7 @@ struct BotAPISettingsView: View {
             urlRow(title: AppLocalized("Status"), value: service.statusURL(botId: bot.id), field: "status")
         } header: {
             Text("Request URLs")
+                .settingsSectionHeading()
         } footer: {
             Text("Send JSON like {\"message\":\"Hello\",\"wait\":30} to the Messages URL with `Content-Type: application/json` and `Authorization: Bearer <key>`. Poll with GET ?thread=<thread>. Use your Mac/PC on the same Wi-Fi network; the address shown is this device's current local IP.")
                 .settingsSectionFooter()
@@ -386,6 +389,7 @@ struct BotAPISettingsView: View {
             }
         } header: {
             Text("Recent Attempts")
+                .settingsSectionHeading()
         }
     }
 

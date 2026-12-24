@@ -19,7 +19,7 @@ struct MCPJSONImportSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextEditor(text: $text)
                         .font(PsycheTypography.code)
@@ -77,7 +77,7 @@ struct MCPJSONImportSheet: View {
                     }
                 }
             }
-            .psycheSettingsFlatFormCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle(Text("Import JSON"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

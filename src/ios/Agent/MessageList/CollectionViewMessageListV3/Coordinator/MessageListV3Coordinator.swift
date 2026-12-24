@@ -33,6 +33,8 @@ extension CollectionViewMessageListV3 {
 
     @objc(PsycheMessageListV3Coordinator)
     final class Coordinator: NSObject, UICollectionViewDelegate, UIScrollViewDelegate, UICollectionViewDataSourcePrefetching {
+        var replyOnly = false
+
         // Callbacks
         var onRetryMessage: ((UUID) -> Void)?
         var onOpenSoulSettings: (() -> Void)?
@@ -205,10 +207,13 @@ extension CollectionViewMessageListV3 {
         // already-inserted user message; see .psycheUserAttachmentsMounted.
         var attachMountSub: AnyCancellable?
 
-        // === Peer-bot handoff card disclosure ===
-        // [bot-handoff-card] Re-measure the card row when its inline raw
-        // envelope expands/collapses; see .botHandoffDisclosureToggled.
-        var botHandoffToggleSub: AnyCancellable?
+        // Peer summaries are presentation-only items. Their identities are
+        // deliberately separate from the underlying assistant and user records.
+        var peerSessionID: String?
+        var peerPerspective: String?
+        var peerLoad: Task<Void, Never>?
+        var peerRows: [ConversationPeerRow] = []
+        var peerRowsByID: [UUID: ConversationPeerRow] = [:]
 
         // === Async attachment size invalidate ===
         // [T-attachment-size-invalidate 2026-05-21] Image / video / thumbnail

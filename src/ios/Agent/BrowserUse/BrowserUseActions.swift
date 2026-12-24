@@ -207,13 +207,6 @@ extension UserAgentProfile {
         let got = raw.map { "\"\($0)\" is not a user agent profile" } ?? "user_agent is missing"
         return "set_user_agent: \(got). Use desktop_safari or mobile_safari (aliases: desktop, mobile). Nothing was changed."
     }
-
-    /// Which profile the browser panel's title icon stands for: the selected
-    /// tab's own profile, because that is what the page on screen was loaded
-    /// with; the global default only when no tab is open yet.
-    static func panelProfile(activeTab: UserAgentProfile?, globalDefault: UserAgentProfile) -> UserAgentProfile {
-        activeTab ?? globalDefault
-    }
 }
 
 // MARK: - Browser Action Result

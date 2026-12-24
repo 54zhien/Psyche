@@ -23,6 +23,7 @@ struct BridgedAssistantFooterV3: View {
     @ObservedObject var bridge: CellStateBridgeV2
     var maxWidth: CGFloat
     /// [T-retry-log-sheet] Which conversation's retry log the marker reads.
+    let vm: AIChatViewModel
     var retryLogKey: String
     var botID: String?
     @ObservedObject private var retryLog = RetryLogStore.shared
@@ -35,7 +36,7 @@ struct BridgedAssistantFooterV3: View {
     /// [T-ios-typing-indicator-scope] Single source of truth on `ChatMessage`
     /// — see `shouldShowTypingIndicator` for the per-round semantics.
     private var showsTypingIndicator: Bool {
-        bridge.isActiveMessage && message.shouldShowTypingIndicator
+        bridge.isActiveMessage && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)
     }
 
     /// True when any of the footer's conditional sections will actually
@@ -50,7 +51,7 @@ struct BridgedAssistantFooterV3: View {
         return showTyping || showError || showResume || showUsageRow || bridge.showsReplyActions
     }
 
-    nonisolated static let replyActionsHeight = PsycheControlHeight.standard + 2 * PsycheSpacing.xxs
+    nonisolated static let replyActionsHeight: CGFloat = 34
 
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
@@ -80,7 +81,10 @@ struct BridgedAssistantFooterV3: View {
             }
 
             if bridge.showsReplyActions {
-                replyActions
+                ReplyActionBar(message: message, vm: vm, playback: vm.replyPlayback,
+                               copy: copyReply, regenerate: bridge.onRetry,
+                               canRead: bridge.onReadAloud != nil)
+                    .id(message.id)
             }
 
             // Token usage
@@ -116,8 +120,8 @@ struct BridgedAssistantFooterV3: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, hasFooterContent ? PsycheMetrics.Conversation.rowPaddingH : 0)
-        .padding(.vertical, hasFooterContent ? PsycheSpacing.xxs : 0)
+        .padding(.horizontal, hasFooterContent && !bridge.showsReplyActions ? PsycheMetrics.Conversation.rowPaddingH : 0)
+        .padding(.vertical, hasFooterContent && !bridge.showsReplyActions ? PsycheSpacing.xxs : 0)
         .environment(\.chatSearchDimmed, message.isCompactedHistory)
         .opacity(message.isCompactedHistory ? 0.5 : 1.0)
         .accessibilityIdentifier("assistantFooter")
@@ -188,33 +192,10 @@ struct BridgedAssistantFooterV3: View {
         }
     }
 
-    private var replyActions: some View {
-        HStack(spacing: 0) {
-            replyAction("Copy reply", icon: "doc.on.doc", action: copyReply)
-            if let onRetry = bridge.onRetry {
-                replyAction("Regenerate reply", icon: "arrow.clockwise", action: onRetry)
-            }
-            if let onReadAloud = bridge.onReadAloud {
-                replyAction("Read aloud", icon: "speaker.wave.2", action: onReadAloud)
-            }
-        }
-    }
-
     private func copyReply() {
         UIPasteboard.general.string = message.blocks
             .filter { if case .text = $0.kind { return true }; return false }
             .map(\.content).joined(separator: "\n\n")
-    }
-
-    private func replyAction(_ title: LocalizedStringKey, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            PsycheIconView(systemName: icon, size: 21)
-                .foregroundStyle(PsycheColors.iconSecondary)
-                .frame(width: PsycheControlHeight.standard, height: PsycheControlHeight.standard)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PsychePressableButtonStyle())
-        .accessibilityLabel(Text(title))
     }
 
     // MARK: - Footer sub-views
@@ -319,5 +300,109 @@ struct BridgedAssistantFooterV3: View {
     }
     private func fmtTok(_ c: Int) -> String {
         c >= 1000 ? (c >= 10000 ? "\(c/1000)k" : String(format: "%.1fk", Double(c)/1000)) : "\(c)"
+    }
+}
+
+/// The icon edge, not the transparent hit target, lines up with the bubble.
+/// Playback ownership outlives cell reuse, but transient tap feedback does not.
+private struct ReplyActionBar: View {
+    let message: ChatMessage
+    let vm: AIChatViewModel
+    @ObservedObject var playback: ReplyPlayback
+    let copy: () -> Void
+    let regenerate: (() -> Void)?
+    let canRead: Bool
+    @State private var copyRevision = 0
+    @State private var rotating = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isReading: Bool { playback.messageID == message.id }
+    private let side: CGFloat = 16
+    private let slot: CGFloat = 34
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                copy()
+                copyRevision &+= 1
+            } label: {
+                glyph {
+                    PsycheIconView(copyRevision == 0 ? .copy : .check, size: side)
+                        .foregroundStyle(copyRevision == 0 ? PsycheColors.iconSecondary : PsycheColors.statusSuccessText)
+                }
+            }
+            .accessibilityLabel(Text("Copy reply"))
+            .task(id: copyRevision) {
+                guard copyRevision != 0 else { return }
+                do { try await Task.sleep(nanoseconds: 1_350_000_000) } catch { return }
+                copyRevision = 0
+            }
+
+            if let regenerate {
+                Button {
+                    guard !rotating else { return }
+                    rotating = true
+                    // Retry removes this cell synchronously. Give the glyph a
+                    // moment to turn, then recheck the target before retrying.
+                    let target = message.id
+                    let animate = !reduceMotion
+                    Task { @MainActor [weak vm] in
+                        if animate { try? await Task.sleep(nanoseconds: 240_000_000) }
+                        defer { rotating = false }
+                        guard let vm, !vm.isProcessing, !vm.isCompacting,
+                              vm.messages.last?.id == target else { return }
+                        regenerate()
+                    }
+                } label: {
+                    glyph {
+                        PsycheIconView(.refresh, size: side)
+                            .rotationEffect(.degrees(rotating ? 360 : 0))
+                            .animation(reduceMotion || !rotating ? nil : .easeInOut(duration: 0.24), value: rotating)
+                    }
+                }
+                .accessibilityLabel(Text("Regenerate reply"))
+            }
+
+            if canRead {
+                Button { vm.toggleReplyPlayback(message) } label: {
+                    glyph {
+                        if isReading {
+                            switch playback.phase {
+                            case .preparing:
+                                ProgressView().controlSize(.mini)
+                            case .paused:
+                                PsycheIconView(.pause, size: side)
+                            case .playing:
+                                waveform
+                            }
+                        } else {
+                            PsycheIconView(.speaker, size: side)
+                        }
+                    }
+                }
+                .accessibilityLabel(isReading ? Text("Stop") : Text("Read aloud"))
+            }
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+        .foregroundStyle(PsycheColors.iconSecondary)
+        .padding(.leading, BotBubbleMetrics.rowMargin + BotBubbleMetrics.avatarColumn - (slot - side) / 2)
+    }
+
+    private func glyph<V: View>(@ViewBuilder content: () -> V) -> some View {
+        content()
+            .frame(width: slot, height: BridgedAssistantFooterV3.replyActionsHeight)
+            .contentShape(Rectangle())
+    }
+
+    private var waveform: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { timeline in
+            let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate * 9
+            HStack(spacing: 2) {
+                ForEach(0..<4, id: \.self) { index in
+                    let wave = abs(sin(t + Double(index) * 1.3))
+                    Capsule().frame(width: 2, height: 5 + 11 * wave)
+                }
+            }
+        }
     }
 }

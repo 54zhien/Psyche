@@ -58,6 +58,7 @@ struct BackupSkippedFilesView: View {
                     Text("These files' contents are not in the backup — it records that they existed, at these sizes.")
                 }
             }
+            .settingsOutlinedListRows()
 
             ForEach(groups) { group in
                 Section {
@@ -76,12 +77,12 @@ struct BackupSkippedFilesView: View {
                     }
                 } header: {
                     Text(group.title)
+                        .settingsSectionHeading()
                 }
+                .settingsOutlinedListRows()
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .psycheSettingsFlatListCanvas()
         .navigationTitle("Excluded Files")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -72,7 +72,8 @@ struct HomeStarStrip: View {
     private func botTile(_ bot: BotProfile) -> some View {
         let main = bot.isMain || bot.id == BotProfile.defaultMainId
         return HomeStarTile(title: bot.name, action: { onOpenBot(bot) }) {
-            HomeStarBotAvatar(bot: bot, status: statusForBot(bot), size: HomeDockMetrics.starAvatarSize)
+            HomeBotPortrait(bot: bot, status: statusForBot(bot), size: HomeDockMetrics.starAvatarSize)
+                .overlay(alignment: .bottomTrailing) { HomeStarBadge() }
                 .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
         }
         .contextMenu {
@@ -96,9 +97,7 @@ struct HomeStarStrip: View {
                 size: HomeDockMetrics.starAvatarSize
             )
             .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
-            .overlay(alignment: .bottomLeading) {
-                HomeStarBadge().offset(x: 9, y: -6)
-            }
+            .overlay(alignment: .bottomTrailing) { HomeStarBadge() }
         }
         .contextMenu {
             HomeRoomContextMenu(
@@ -122,11 +121,11 @@ private struct HomeStarTile<Avatar: View>: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
+            VStack(spacing: 4) {
                 avatar()
                 Text(verbatim: title)
-                    .font(.system(size: fontSettings.scaledApp(13), weight: .semibold))
-                    .foregroundStyle(PsycheColors.textPrimary)
+                    .font(.system(size: fontSettings.scaledApp(14), weight: .medium))
+                    .foregroundStyle(PsycheColors.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(width: HomeDockMetrics.starTileWidth)
@@ -138,141 +137,93 @@ private struct HomeStarTile<Avatar: View>: View {
     }
 }
 
-// MARK: - Starred Bot Avatar
-
-private struct HomeStarBotAvatar: View {
+/// Include the editable appearance in SwiftUI's inputs so an unchanged ID
+/// still invalidates both the cached still image and the live portrait.
+struct HomeBotPortrait: View {
     let bot: BotProfile
     let status: HomeFilterKind
     let size: CGFloat
+    @ObservedObject private var badges = SessionBadgeStore.shared
 
     var body: some View {
-        BloubAvatar(
-            name: bot.name,
-            size: size, botID: bot.id,
-            ringColor: PsycheColors.bgCanvas,
-            ringWidth: HomeDockMetrics.avatarRingWidth(for: size),
-            activity: status.portraitActivity, live: status == .working || status == .needsReply
-        )
-            .overlay(alignment: .bottomTrailing) {
-                HomeStarBadge().offset(x: -10, y: -9)
-            }
-            .overlay(alignment: .topTrailing) {
-                if status == .working || status == .scheduled {
-                    HomeBotRunningDot()
-                        .offset(x: -8, y: 8)
+        BloubAvatar(name: bot.name, size: size,
+                    activity: status.portraitActivity, live: status == .working || status == .needsReply,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+            .overlay(alignment: .topLeading) {
+                if let id = bot.activeSessionId, badges.hasUnread(for: id) {
+                    Circle().fill(Color.blue)
+                        .frame(width: size * 0.17, height: size * 0.17)
+                        .padding(2.5)
+                        .background(PsycheColors.bgCanvas, in: Circle())
+                        .offset(x: size * 0.04, y: size * 0.04)
+                        .accessibilityLabel(Text("Unread"))
                 }
             }
-            .accessibilityHidden(true)
+            .overlay(alignment: .topTrailing) {
+                if status == .scheduled { HomeBotRunningDot() }
+            }
     }
 }
 
+/// The opaque disk also covers the tips between the five points of the star.
 private struct HomeStarBadge: View {
     var body: some View {
-        PsycheIconView(.starFilled, size: 22)
-            .foregroundStyle(.yellow)
-            .background {
-                PsycheKeylineIconView(assetName: "keyline_star_border", size: 31)
-                    .foregroundStyle(PsycheColors.bgCanvas)
-            }
-            .frame(width: 31, height: 31)
+        PsycheIconView(.starFilled, size: 12)
+            .foregroundStyle(Color.white)
+            .frame(width: 21, height: 21)
+            .background(Color.orange, in: Circle())
+            .padding(4)
+            .background(PsycheColors.bgCanvas, in: Circle())
+            .offset(x: -2, y: -2)
             .accessibilityHidden(true)
     }
 }
 
-// MARK: - Composite Room Avatar
-
-/// Composite avatar for a multi-Bot room: up to three member avatars stacked
-/// left-to-right with an app-background ring so each overlaps the previous
-/// one (later members on top), plus a `+N` overflow badge, falling back to the
-/// room icon when no member profile can be resolved. Scales from 88pt list
-/// rows to 104pt stars.
 struct HomeRoomAvatarView: View {
     let room: BotRoom
     let members: [BotProfile]
     let size: CGFloat
 
-    private var shownMembers: [BotProfile] { Array(members.prefix(3)) }
-    private var overflowCount: Int { max(0, members.count - shownMembers.count) }
+    private var shown: [BotProfile] { Array(members.prefix(members.count > 4 ? 3 : 4)) }
 
     var body: some View {
-        Group {
-            if shownMembers.isEmpty {
-                fallbackAvatar
-            } else {
-                memberCluster
+        let count = members.count
+        let side = size * (count == 1 ? 1 : count == 2 ? 0.66 : 0.55)
+        ZStack {
+            if count == 0 {
+                if room.icon.isEmpty {
+                    PsycheIconView(.group, size: size * 0.55)
+                } else {
+                    Text(verbatim: room.icon).font(.system(size: size * 0.48))
+                }
+            }
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, bot in
+                BloubAvatar(name: bot.name, size: side,
+                            ringWidth: count > 1 ? HomeDockMetrics.avatarRingWidth(for: side) : 0,
+                            live: false, shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                    .offset(offset(i, count: count))
+            }
+            if count > 4 {
+                Text(verbatim: "+\(count - 3)")
+                    .font(.system(size: size * 0.27, weight: .bold))
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .frame(width: side)
+                    .offset(offset(3, count: count))
             }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 
-    private var fallbackAvatar: some View {
-        Group {
-            if room.icon.isEmpty {
-                PsycheIconView(.group, size: size * 0.48)
-            } else {
-                Text(verbatim: room.icon).font(.system(size: size * 0.48))
-            }
+    private func offset(_ i: Int, count: Int) -> CGSize {
+        let d = size * 0.20
+        switch count {
+        case 1: return .zero
+        case 2: return CGSize(width: i == 0 ? -d : d, height: i == 0 ? -d : d)
+        case 3 where i == 2: return CGSize(width: 0, height: d)
+        default: return CGSize(width: i.isMultiple(of: 2) ? -d : d, height: i < 2 ? -d : d)
         }
-            .frame(width: size, height: size)
-            .background(Circle().fill(PsycheColors.bgListIcon))
-            .clipShape(Circle())
-            .overlay {
-                Circle()
-                    .strokeBorder(PsycheColors.borderListIcon, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-    }
-
-    private var memberCluster: some View {
-        let count = shownMembers.count
-        let avatarSize = size * 0.68
-        let step = count > 1 ? (size - avatarSize) / CGFloat(count - 1) : 0
-        let clusterWidth = avatarSize + step * CGFloat(max(0, count - 1))
-        return ZStack(alignment: .leading) {
-            ForEach(Array(shownMembers.enumerated()), id: \.element.id) { index, bot in
-                memberAvatar(bot, avatarSize: avatarSize)
-                    .offset(x: CGFloat(index) * step, y: verticalOffset(index: index, count: count))
-                    .zIndex(Double(index))
-            }
-        }
-        .frame(width: clusterWidth, height: avatarSize, alignment: .topLeading)
-        .frame(width: size, height: size, alignment: .center)
-        .overlay(alignment: .bottomTrailing) {
-            if overflowCount > 0 {
-                overflowBadge
-            }
-        }
-    }
-
-    private func verticalOffset(index: Int, count: Int) -> CGFloat {
-        guard count == 3 else { return 0 }
-        return index == 1 ? -size * 0.10 : size * 0.05
-    }
-
-    private func memberAvatar(_ bot: BotProfile, avatarSize: CGFloat) -> some View {
-        BloubAvatar(
-            name: bot.name,
-            size: avatarSize, botID: bot.id,
-            ringColor: PsycheColors.bgCanvas,
-            ringWidth: HomeDockMetrics.avatarRingWidth(for: avatarSize),
-            activity: .idle, live: false
-        )
-    }
-
-    private var overflowBadge: some View {
-        Text(verbatim: "+\(overflowCount)")
-            .font(.system(size: max(9, size * 0.125), weight: .semibold))
-            .foregroundStyle(PsycheColors.textPrimary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, max(4, size * 0.07))
-            .frame(minWidth: size * 0.27, minHeight: size * 0.27)
-            .background(Capsule().fill(PsycheColors.bgElevatedPrimary))
-            .overlay {
-                Capsule()
-                    .strokeBorder(PsycheColors.borderDefault, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
     }
 }

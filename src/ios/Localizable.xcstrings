@@ -1,6 +1,121 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld messages with" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld messages with"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条消息，与"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 則訊息，與"
+          }
+        }
+      }
+    },
+    "Bot features" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot features"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 功能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 功能"
+          }
+        }
+      }
+    },
+    "Add at least two Bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add at least two Bots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "至少选择两个 Bot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "至少選擇兩個 Bot"
+          }
+        }
+      }
+    },
+    "Chat history" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat history"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天記錄"
+          }
+        }
+      }
+    },
+    "Additional Models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Additional Models"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可调用模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可呼叫的模型"
+          }
+        }
+      }
+    },
     "Color" : {
       "localizations" : {
         "en" : {
@@ -13,6 +128,75 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "颜色"
+          }
+        }
+      }
+    },
+    "Communication" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Communication"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通信空间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通訊空間"
+          }
+        }
+      }
+    },
+    "Linux uses the first three DNS servers." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux uses the first three DNS servers."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux 仅使用前三个 DNS 服务器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux 僅使用前三個 DNS 伺服器。"
+          }
+        }
+      }
+    },
+    "General" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通用"
           }
         }
       }
@@ -36,6 +220,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型已就緒，可以重試"
+          }
+        }
+      }
+    },
+    "Personality" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personality"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人格设定"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人格設定"
+          }
+        }
+      }
+    },
+    "No available Bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No available Bots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无可选 Bot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫無可選的 Bot"
+          }
+        }
+      }
+    },
+    "No matches" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无匹配结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合的結果"
+          }
+        }
+      }
+    },
+    "Nothing here yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing here yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫無"
+          }
+        }
+      }
+    },
+    "Needs attention" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs attention"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要处理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要處理"
+          }
+        }
+      }
+    },
+    "Needs your reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs your reply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待回覆"
           }
         }
       }
@@ -82,6 +404,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服務商已停用"
+          }
+        }
+      }
+    },
+    "Read only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "唯讀"
+          }
+        }
+      }
+    },
+    "Remove from selection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from selection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移出所选成员"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從已選成員移除"
+          }
+        }
+      }
+    },
+    "Retry if no data arrives within this interval." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry if no data arrives within this interval."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超过此时间未收到数据时重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超過此時間未收到資料時重試。"
+          }
+        }
+      }
+    },
+    "Scroll to bottom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scroll to bottom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到底部"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到底部"
+          }
+        }
+      }
+    },
+    "Search Bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Bots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索 Bot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋 Bot"
+          }
+        }
+      }
+    },
+    "Scheduled tasks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定時任務"
           }
         }
       }
@@ -307,6 +767,12 @@
             "state" : "translated",
             "value" : "插件"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外掛模組"
+          }
         }
       }
     },
@@ -324,6 +790,12 @@
             "state" : "translated",
             "value" : "Bot 设置"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 設定"
+          }
         }
       }
     },
@@ -340,6 +812,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "数据管理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料管理"
           }
         }
       }
@@ -22137,6 +22615,12 @@
             "state" : "translated",
             "value" : "关于我"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關於我"
+          }
         }
       }
     },
@@ -23983,6 +24467,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加环境变量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增環境變數"
           }
         }
       }
@@ -33622,118 +34112,6 @@
         }
       }
     },
-    "App Icon" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App-Symbol"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App Icon"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Icono de la app"
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App Icon"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Icône de l'app"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ikona aplikacije"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ikon Aplikasi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アプリアイコン"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "앱 아이콘"
-          }
-        },
-        "ms" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ikon Apl"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ikona aplikacji"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ícone do app"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pictograma aplicației"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Значок приложения"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ไอคอนแอป"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uygulama Simgesi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用图标"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "應用圖標"
-          }
-        }
-      }
-    },
     "App Language" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33747,6 +34125,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "应用语言"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 語言"
           }
         }
       }
@@ -34553,6 +34937,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "审批"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准"
           }
         }
       }
@@ -35674,13 +36064,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次询问"
+            "value" : "每个会话询问一次"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次詢問"
+            "value" : "每個對話詢問一次"
           }
         }
       }
@@ -40538,6 +40928,12 @@
             "state" : "translated",
             "value" : "后台与唤醒"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景與喚醒"
+          }
         }
       }
     },
@@ -43931,6 +44327,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot API"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bot API"
@@ -61695,119 +62097,6 @@
         }
       }
     },
-    "Consecutive tool calls are shown as one line. Tap it to see each call." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aufeinanderfolgende Tool-Aufrufe werden als eine Zeile angezeigt. Tippe darauf, um jeden Aufruf zu sehen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Consecutive tool calls are shown as one line. Tap it to see each call."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las llamadas a herramientas seguidas se muestran en una sola línea. Tócala para ver cada llamada."
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ipinapakita bilang isang linya ang magkakasunod na tool call. I-tap ito para makita ang bawat call."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les appels d’outils consécutifs sont affichés sur une seule ligne. Touchez-la pour voir chaque appel."
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uzastopni pozivi alata prikazuju se kao jedan redak. Dodirnite ga za prikaz svakog poziva."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panggilan alat berturut-turut ditampilkan sebagai satu baris. Ketuk untuk melihat setiap panggilan."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連続したツール呼び出しを 1 行にまとめて表示します。タップすると各呼び出しを確認できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "연속된 도구 호출을 한 줄로 표시합니다. 탭하면 각 호출을 볼 수 있습니다."
-          }
-        },
-        "ms" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panggilan alat berturut-turut dipaparkan sebagai satu baris. Ketik untuk melihat setiap panggilan."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wywołania narzędzi następujące po sobie są pokazywane w jednym wierszu. Stuknij go, aby zobaczyć każde wywołanie."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chamadas de ferramentas seguidas aparecem em uma só linha. Toque nela para ver cada chamada."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apelurile de instrumente consecutive sunt afișate pe un singur rând. Atinge-l pentru a vedea fiecare apel."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Идущие подряд вызовы инструментов показываются одной строкой. Нажмите на неё, чтобы увидеть каждый вызов."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "การเรียกใช้เครื่องมือที่ต่อเนื่องกันจะแสดงรวมเป็นบรรทัดเดียว แตะเพื่อดูการเรียกใช้แต่ละครั้ง"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Art arda gelen araç çağrıları tek satır olarak gösterilir. Her çağrıyı görmek için satıra dokunun."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连续的工具调用会合并为一行显示。轻点即可查看每次调用。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連續的工具呼叫會合併為一行顯示。輕點即可查看每次呼叫。"
-          }
-        }
-      }
-    },
     "Consultation from @%@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -61838,6 +62127,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在连接 GitHub…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在聯絡 GitHub…"
           }
         }
       }
@@ -67861,6 +68156,12 @@
             "state" : "translated",
             "value" : "复制回复"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製回覆"
+          }
         }
       }
     },
@@ -70962,13 +71263,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建"
+            "value" : "新建"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "創建"
+            "value" : "新增"
           }
         }
       }
@@ -81988,6 +82289,12 @@
             "state" : "translated",
             "value" : "日志详细程度"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "詳細程度"
+          }
         }
       }
     },
@@ -82569,6 +82876,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "诊断日志"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診斷記錄"
           }
         }
       }
@@ -102560,6 +102873,12 @@
             "state" : "translated",
             "value" : "发现"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "發現"
+          }
         }
       }
     },
@@ -102673,119 +102992,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "修復：安裝 %@"
-          }
-        }
-      }
-    },
-    "Fold Consecutive Tool Calls" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aufeinanderfolgende Tool-Aufrufe zusammenfassen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fold Consecutive Tool Calls"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agrupar llamadas a herramientas consecutivas"
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pagsamahin ang magkakasunod na tool call"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Regrouper les appels d’outils consécutifs"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sažmi uzastopne pozive alata"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ringkas panggilan alat berturut-turut"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連続したツール呼び出しをまとめる"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "연속된 도구 호출 접기"
-          }
-        },
-        "ms" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lipat panggilan alat berturut-turut"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zwijaj kolejne wywołania narzędzi"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agrupar chamadas de ferramentas consecutivas"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restrânge apelurile consecutive de instrumente"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сворачивать подряд идущие вызовы инструментов"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ยุบการเรียกใช้เครื่องมือที่ต่อเนื่องกัน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Art arda araç çağrılarını daralt"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "折叠连续的工具调用"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "摺疊連續的工具呼叫"
           }
         }
       }
@@ -104195,6 +104401,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字体缩放"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字體縮放"
           }
         }
       }
@@ -107782,6 +107994,12 @@
             "state" : "translated",
             "value" : "GitHub Copilot 登录"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 GitHub Copilot"
+          }
         }
       }
     },
@@ -108170,6 +108388,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全局共享记忆"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全域共享記憶"
           }
         }
       }
@@ -110100,13 +110324,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "健康"
+            "value" : "健康数据"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "健康"
+            "value" : "健康資料"
           }
         }
       }
@@ -111162,6 +111386,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏值"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏值"
           }
         }
       }
@@ -113318,7 +113548,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "空閒"
+            "value" : "閒置"
           }
         }
       }
@@ -116950,13 +117180,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "进行中"
+            "value" : "工作中"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "進行中"
+            "value" : "工作中"
           }
         }
       }
@@ -125846,6 +126076,12 @@
             "state" : "translated",
             "value" : "许可证"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授權條款"
+          }
         }
       }
     },
@@ -126441,6 +126677,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Linux 终端"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux 終端機"
           }
         }
       }
@@ -142477,6 +142719,12 @@
             "state" : "translated",
             "value" : "新建群聊"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增群組對話"
+          }
         }
       }
     },
@@ -145575,6 +145823,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂未配置 MCP 服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未設定 MCP 伺服器"
           }
         }
       }
@@ -170863,6 +171117,12 @@
             "state" : "translated",
             "value" : "主动性"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主動性"
+          }
         }
       }
     },
@@ -180377,6 +180637,12 @@
             "state" : "translated",
             "value" : "朗读"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朗讀"
+          }
         }
       }
     },
@@ -184278,6 +184544,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新生成回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新產生回覆"
           }
         }
       }
@@ -197143,6 +197415,12 @@
             "state" : "translated",
             "value" : "显示值"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示值"
+          }
         }
       }
     },
@@ -198901,6 +199179,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "例行任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例行任務"
           }
         }
       }
@@ -211108,6 +211392,12 @@
             "state" : "translated",
             "value" : "分享日志"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享記錄"
+          }
         }
       }
     },
@@ -212059,6 +212349,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shell 与终端（iSH）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 與終端機（iSH）"
           }
         }
       }
@@ -214925,6 +215221,12 @@
             "state" : "translated",
             "value" : "显示 %d 条最匹配结果(共 %d 条)。继续输入可缩小范围。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示前 %d 筆結果，共 %d 筆。輸入更多文字以縮小搜尋範圍。"
+          }
         }
       }
     },
@@ -215852,6 +216154,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 GitHub 登录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 GitHub 登入"
           }
         }
       }
@@ -256265,6 +256573,12 @@
             "state" : "translated",
             "value" : "非官方接入方式。使用本功能可能导致你的 GitHub Copilot 账号被限制,风险自负。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是非官方整合，使用後可能導致 GitHub Copilot 帳號受限制，請自行評估風險。"
+          }
         }
       }
     },
@@ -256473,6 +256787,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未讀"
           }
         }
       }
@@ -260586,6 +260906,12 @@
             "state" : "translated",
             "value" : "请使用 Kimi Coding API 密钥。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請使用 Kimi Coding API 金鑰。"
+          }
         }
       }
     },
@@ -264080,6 +264406,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "详细"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "詳細"
           }
         }
       }
@@ -287233,6 +287565,12 @@
             "state" : "translated",
             "value" : "始终允许的工具"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一律允許的工具"
+          }
         }
       }
     },
@@ -287253,23 +287591,6 @@
         }
       }
     },
-    "Allow the assistant to call these models for individual tasks." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow the assistant to call these models for individual tasks."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "助手可在处理单项任务时调用这些模型。"
-          }
-        }
-      }
-    },
     "No models added" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -287284,22 +287605,11 @@
             "state" : "translated",
             "value" : "尚未添加模型"
           }
-        }
-      }
-    },
-    "The vision model reads images when the chat model cannot." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The vision model reads images when the chat model cannot."
-          }
         },
-        "zh-Hans" : {
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聊天模型无法看图时，由视觉模型识别图片。"
+            "value" : "未加入模型"
           }
         }
       }
@@ -287692,6 +288002,12 @@
             "state" : "translated",
             "value" : "屏保会隐藏聊天内容，轻点屏幕即可恢复。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "螢幕保護程式會隱藏聊天內容，點一下螢幕即可恢復。"
+          }
         }
       }
     },
@@ -287862,6 +288178,12 @@
             "state" : "translated",
             "value" : "允许助手读取和修改应用设置。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許助手讀取和變更 App 設定。"
+          }
         }
       }
     },
@@ -287878,6 +288200,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在本机保存纠错记录，改善语音输入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這台裝置上儲存修正記錄，改善語音輸入。"
           }
         }
       }

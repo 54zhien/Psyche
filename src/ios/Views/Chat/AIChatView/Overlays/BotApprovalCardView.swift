@@ -27,7 +27,7 @@ struct BotApprovalBannerHost: View {
 
     private var pendingRequests: [BotApprovalRequest] {
         guard let sid = sessionId, !sid.isEmpty else { return [] }
-        return center.pendingApprovals(inSession: sid)
+        return center.presentedApprovals(inSession: sid)
     }
 
     var body: some View {

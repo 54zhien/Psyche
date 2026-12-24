@@ -290,7 +290,7 @@ private struct ImportSkillSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Picker("Import Method", selection: $importMode) {
                     ForEach(ImportMode.allCases, id: \.self) { mode in
                         Text(mode.rawValue).tag(mode)
@@ -355,7 +355,7 @@ private struct ImportSkillSheet: View {
                     }
                 }
             }
-            .psycheSettingsFlatFormCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle(AppLocalized("Import Skill"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -495,7 +495,7 @@ private struct SettingsActionIcon: View {
     let tint: PsycheCategoryTint
 
     var body: some View {
-        PsycheSettingsIconBadge(systemImage: systemImage, tint: tint, outline: .circle)
+        PsycheSettingsIconBadge(systemImage: systemImage, tint: tint)
     }
 }
 
@@ -668,7 +668,7 @@ private struct SkillDetailView: View {
                                         .font(PsycheTypography.bodyLarge)
                                         .foregroundStyle(PsycheColors.textPrimary)
                                 } icon: {
-                                    PsycheSettingsIconBadge(systemImage: "arrow.triangle.2.circlepath", tint: .green, outline: .circle)
+                                    PsycheSettingsIconBadge(systemImage: "arrow.triangle.2.circlepath", tint: .green)
                                 }
                                 Spacer()
                                 if isUpdating {

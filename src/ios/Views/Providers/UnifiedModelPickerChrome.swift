@@ -137,7 +137,8 @@ private struct ModelPickerSectionHeaderChrome: ViewModifier {
     func body(content: Content) -> some View {
         if settings {
             content
-                .font(PsycheTypography.bodyMedium.weight(.medium))
+                .font(PsycheTypography.bodyLarge)
+                .textCase(nil)
                 .foregroundStyle(PsycheColors.textSecondary)
         } else {
             content.psycheSectionHeaderText()

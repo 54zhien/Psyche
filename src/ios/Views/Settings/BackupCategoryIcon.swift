@@ -6,10 +6,9 @@ struct BackupActionIcon: View {
     let tint: Color
 
     var body: some View {
-        PsycheIconView(systemName: systemName, size: PsycheIconMetrics.menu)
-            .foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background(tint, in: Circle())
+        PsycheIconView(systemName: systemName, size: PsycheIconMetrics.action)
+            .foregroundStyle(tint)
+            .frame(width: 26, height: 26)
             .accessibilityHidden(true)
     }
 }

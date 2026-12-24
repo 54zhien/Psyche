@@ -81,7 +81,7 @@ struct RcloneAddServerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if connectedRemote == nil {
                     typeSection
                     if backend != nil {
@@ -103,11 +103,13 @@ struct RcloneAddServerView: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    .settingsOutlinedListRows()
                 }
             }
             .backupHUD(Binding(
                 get: { connectedRemote == nil ? nil : errorText },
                 set: { if $0 == nil { errorText = nil } }))
+            .psycheSettingsFlatListCanvas()
             .navigationTitle(connectedRemote == nil ? "Add Server" : "Choose Folder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -199,7 +201,9 @@ struct RcloneAddServerView: View {
             }
         } header: {
             Text("Type")
+                .settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
     }
 
     // MARK: - Step 2
@@ -213,9 +217,9 @@ struct RcloneAddServerView: View {
                     .textInputAutocapitalization(.never)
             } header: {
                 Text("Name")
-            } footer: {
-                Text("Shown in the destination list.")
+                    .settingsSectionHeading()
             }
+            .settingsOutlinedListRows()
 
             Section {
                 ForEach(b.fields) { f in
@@ -258,12 +262,15 @@ struct RcloneAddServerView: View {
                 }
             } header: {
                 Text("Connection")
+                    .settingsSectionHeading()
             } footer: {
                 // Say where the password goes. "Stored in the Keychain" is the
                 // difference between this and typing a password into a text
                 // file, and the user cannot see that from the form itself.
                 Text("Passwords are stored in the iOS Keychain on this device only — never in the backup file.")
+                    .settingsSectionFooter()
             }
+            .settingsOutlinedListRows()
         }
     }
 
@@ -326,6 +333,7 @@ struct RcloneAddServerView: View {
                 }
             }
         }
+        .settingsOutlinedListRows()
     }
 
     // MARK: - Step 3
@@ -403,9 +411,8 @@ struct RcloneAddServerView: View {
                 .disabled(isListing)
             }
             .textCase(nil)
-        } footer: {
-            Text("Browse to the folder where backups should be saved, then tap Save Here.")
         }
+        .settingsOutlinedListRows()
     }
 
     // MARK: - Actions

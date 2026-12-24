@@ -308,10 +308,6 @@ extension ToolFoldPlanner {
         return foldHorizon(blockIds: message.blocks.map(\.id), separators: separators[message.id] ?? [])
     }
 
-    /// Settings key for the feature. Off unless the user turns it on.
-    static let settingsKey = "chat.foldConsecutiveTools"
-
-    static var isEnabled: Bool {
-        (UserDefaults.standard.object(forKey: settingsKey) as? Bool) ?? false
-    }
+    /// Folding is opt-in only for explicit exports.
+    static let isEnabled = false
 }

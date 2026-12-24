@@ -105,7 +105,6 @@ struct ContentView: View {
     @State var newBotInitiallyPrivate: Bool = false
     @State var deletingBot: BotProfile? = nil
     @State var activeHomeFilter: HomeFilterKind? = nil
-    @State var showNewRoomSheet: Bool = false
     @State var roomSettingsRoom: BotRoom? = nil
     @State var roomLastMessagePreviews: [String: String] = [:]
     /// [T-ios-session-list-equatable-jank] id → ChatSession lookup backing the
@@ -464,11 +463,6 @@ struct ContentView: View {
             if showTerminal { showTerminal = false }
         }
         .modifier(botSheetsModifier)
-        .sheet(isPresented: $showNewRoomSheet) {
-            QuickNewRoomSheet { createdRoom in
-                openRoom(createdRoom.id)
-            }
-        }
         .sheet(item: $roomSettingsRoom) { room in
             BotRoomSettingsSheet(room: room) {
                 roomSettingsRoom = nil

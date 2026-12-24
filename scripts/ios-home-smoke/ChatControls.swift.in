@@ -1,10 +1,60 @@
 import SwiftUI
 
 // No app state or credentials in the simulator host.
-struct BotStore {
+final class BotStore: ObservableObject {
     static let shared = BotStore()
-    func bot(id: String) -> BotProfile? { nil }
+    let bots = [
+        BotProfile(id: "a", name: "Alpha", flatColor: "#8B5CF6", flatShape: .pebble),
+        BotProfile(id: "b", name: "Beta", flatColor: "#18987D", flatShape: .ghost),
+        BotProfile(id: "p", name: "Private", isPrivate: true)
+    ]
+    func bot(id: String) -> BotProfile? { bots.first { $0.id == id } }
 }
+
+enum BotRoomValidator { static let maxRoomNameLength = 80 }
+struct BotRoom { let name: String }
+struct BotRoomStore {
+    static let shared = BotRoomStore()
+    func createRoom(name: String, topic: String, memberBotIds: [String]) async -> Result<BotRoom, Error> {
+        guard memberBotIds == ["a", "b"] else { return .failure(CocoaError(.fileWriteUnknown)) }
+        return .success(BotRoom(name: name))
+    }
+}
+
+struct BotPeerMessage: Identifiable {
+    let id: String
+    let senderBotId: String
+    let text: String
+    let createdAt = Date()
+}
+struct BotPeerExchange {
+    let id = "demo"
+    let requesterBotId = "a"
+    let assigneeBotId = "b"
+    let messages = [
+        BotPeerMessage(id: "m1", senderBotId: "a", text: "帮我核对一下两个版本的时间。"),
+        BotPeerMessage(id: "m2", senderBotId: "b", text: "已核对，两个版本都是明天上午十点。")
+    ]
+}
+enum HomeMessageFormatting {
+    static func listTimestamp(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
+}
+struct GroupControlsFixture: View {
+    @State private var created: BotRoom?
+    var body: some View {
+        NavigationStack {
+            if let created {
+                VStack {
+                    Text(verbatim: created.name)
+                    BotPeerSummary(exchange: BotPeerExchange(), perspectiveBotID: "a")
+                }
+            } else {
+                RoomMemberPicker { created = $0 }
+            }
+        }
+    }
+}
+
 extension EnvironmentValues {
     var chatSnapshotRendering: Bool { false }
 }

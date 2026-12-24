@@ -19,6 +19,7 @@ struct BotTurnRequest: Sendable {
     let sessionId: String
     let prompt: String
     let initiator: BotRunInitiator
+    let handoffId: String?
     let attachments: [URL]
 
     init(
@@ -26,12 +27,14 @@ struct BotTurnRequest: Sendable {
         sessionId: String,
         prompt: String,
         initiator: BotRunInitiator = .person,
+        handoffId: String? = nil,
         attachments: [URL] = []
     ) {
         self.botId = botId
         self.sessionId = sessionId
         self.prompt = prompt
         self.initiator = initiator
+        self.handoffId = handoffId
         self.attachments = attachments
     }
 }

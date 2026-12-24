@@ -96,6 +96,7 @@ extension Notification.Name {
 /// - **O(1) message lookup**: UUID index rebuilt on each snapshot
 struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     @ObservedObject var vm: AIChatViewModel
+    var replyOnly = false
     var inputFocused: Bool
     var onRetryMessage: ((UUID) -> Void)?
     var onRetryLast: (() -> Void)?
@@ -134,6 +135,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> MessageListViewController {
         let vc = MessageListViewController()
         vc.composerBlurHeight = composerBlurHeight
+        context.coordinator.replyOnly = replyOnly
         context.coordinator.onRetryLast = onRetryLast
         context.coordinator.onOpenSoulSettings = onOpenSoulSettings
         context.coordinator.maxContentWidth = maxContentWidth
@@ -159,6 +161,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // floating ↑/↓ buttons never appeared again for the whole session
         // (device ring trace: coordinator vm read false at every sync while
         // the buttons stayed hidden at diff≈2700pt from the bottom).
+        coord.replyOnly = replyOnly
         coord.rebindViewModelIfNeeded(vm)
         vc.composerBlurHeight = composerBlurHeight
         coord.composerBlurHeightOffset = (composerBlurHeight ?? 0) > 0 ? 0 : nil

@@ -31,12 +31,24 @@ enum BotRoomModelsChecks {
         checkBotRoomMessageConversionsAndCodable()
         checkMemberValidation()
         checkRoomNameValidation()
+        checkSharedMemberSessionIds()
 
         if failures > 0 {
             print("\(failures) BotRoomModels check(s) failed.")
             exit(1)
         }
         print("BotRoomModels checks passed.")
+    }
+
+    private static func checkSharedMemberSessionIds() {
+        let ids = ["bot-a", "bot-b"]
+        let first = BotRoom(id: "team-1", name: "First", memberBotIds: ids)
+        let second = BotRoom(id: "team-2", name: "Second", memberBotIds: ids)
+        let session = BotRoom.sessionId(roomId: first.id, botId: ids[0])
+        expect(session != BotRoom.sessionId(roomId: second.id, botId: ids[0]), "same members retain distinct room sessions")
+        expect(BotRoom.roomId(sessionId: session, botId: ids[0]) == first.id, "hyphenated IDs route the callback to the exact origin")
+        expect(BotRoom.roomId(sessionId: session, botId: ids[1]) == nil, "another member cannot reuse the caller's room session")
+        expect(BotRoom.roomId(sessionId: "ordinary-chat", botId: ids[0]) == nil, "direct calls never become room deliveries")
     }
 
     private static func checkBotRoomCodableRoundTrip() {

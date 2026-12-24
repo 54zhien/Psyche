@@ -54,6 +54,7 @@ struct ShadowVoiceProviderDetailView: View {
             } footer: {
                 Text("This voice service shares the API key and endpoint of its provider. To change them, edit that provider.",
                      comment: "Shadow voice provenance note")
+                    .settingsSectionFooter()
             }
 
             if let asr = shadow?.inputModels, !asr.isEmpty {
@@ -93,6 +94,7 @@ struct ShadowVoiceProviderDetailView: View {
             } footer: {
                 Text("Turn off to hide this voice service. The provider's text models are unaffected.",
                      comment: "Shadow voice toggle note")
+                    .settingsSectionFooter()
             }
         }
         .psycheSettingsFlatListCanvas()

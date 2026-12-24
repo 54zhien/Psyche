@@ -468,12 +468,12 @@ struct MirrorsSectionView: View {
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                 } icon: {
-                    PsycheSettingsIconBadge(systemImage: "bolt.fill", tint: .orange, outline: .circle)
+                    SettingsLeadingIcon(systemImage: "bolt.fill")
                 }
             }
             .buttonStyle(PsychePressableButtonStyle())
             .disabled(vm.isTesting)
-            .psycheGroupedRow()
+            .settingsNovaListCardRow()
 
             if vm.isTesting {
                 VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
@@ -490,7 +490,7 @@ struct MirrorsSectionView: View {
                     PsycheProgressBar(progress: vm.testProgress)
                 }
                 .padding(.vertical, PsycheSpacing.xs)
-                .psycheGroupedRow()
+                .settingsNovaListCardRow()
             }
 
             ForEach(MirrorCategory.allCases) { category in
@@ -498,11 +498,7 @@ struct MirrorsSectionView: View {
                     MirrorCategoryDetailView(category: category)
                 } label: {
                     HStack(spacing: PsycheSpacing.md) {
-                        PsycheSettingsIconBadge(
-                            systemImage: category.systemImage,
-                            tint: categoryTint(category),
-                            outline: .circle
-                        )
+                        SettingsLeadingIcon(systemImage: category.systemImage)
                         Text(category.displayName)
                             .font(PsycheTypography.bodyLarge)
                             .foregroundStyle(PsycheColors.textPrimary)
@@ -518,19 +514,11 @@ struct MirrorsSectionView: View {
                         }
                     }
                 }
-                .psycheGroupedRow()
+                .settingsNovaListCardRow()
             }
         } header: {
             Text(AppLocalized("Mirrors"))
                 .settingsSectionHeading()
-        }
-    }
-
-    private func categoryTint(_ category: MirrorCategory) -> PsycheCategoryTint {
-        switch category {
-        case .alpine: return .blue
-        case .pip: return .green
-        case .npm: return .red
         }
     }
 
@@ -564,7 +552,7 @@ struct MirrorCategoryDetailView: View {
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.textPrimary)
                 .disabled(vm.selectedMirrorId[category] == nil)
-                .psycheGroupedRow()
+                .settingsNovaListCardRow()
 
                 if vm.isActive(for: category), let mirror = vm.selectedMirror(for: category) {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
@@ -576,12 +564,12 @@ struct MirrorCategoryDetailView: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                             .lineLimit(1)
                     }
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 } else {
                     Text(AppLocalized("Official (default)"))
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(PsycheColors.textSecondary)
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                 }
             } header: {
                 Text(AppLocalized("Current"))
@@ -599,7 +587,7 @@ struct MirrorCategoryDetailView: View {
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .accessibilityAddTraits(vm.selectedMirrorId[category] == mirror.id ? .isSelected : [])
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                     }
                 } else {
                     ForEach(sortedResults) { result in
@@ -610,7 +598,7 @@ struct MirrorCategoryDetailView: View {
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .accessibilityAddTraits(vm.selectedMirrorId[category] == result.mirror.id ? .isSelected : [])
-                        .psycheGroupedRow()
+                        .settingsNovaListCardRow()
                     }
                 }
             } header: {
@@ -627,12 +615,12 @@ struct MirrorCategoryDetailView: View {
                             .font(PsycheTypography.bodyLarge)
                             .foregroundStyle(PsycheColors.textPrimary)
                     } icon: {
-                        PsycheSettingsIconBadge(systemImage: "bolt.fill", tint: .orange, outline: .circle)
+                        SettingsLeadingIcon(systemImage: "bolt.fill")
                     }
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .disabled(vm.isTesting)
-                .psycheGroupedRow()
+                .settingsNovaListCardRow()
 
                 if vm.isTesting {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
@@ -649,11 +637,11 @@ struct MirrorCategoryDetailView: View {
                         PsycheProgressBar(progress: vm.testProgress)
                     }
                     .padding(.vertical, PsycheSpacing.xs)
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                 }
             }
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .navigationTitle(category.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -13,7 +13,7 @@
 //      popups and the replacement for a dead tab - reads the setting as it is;
 //   3. set_user_agent switches its target tab only and persists nothing;
 //   4. Browser Settings / psyche-config set the global default (UserDefaults);
-//   5. the browser panel's title icon is the selected tab's own profile;
+//   5. Browser Settings distinguishes mobile and desktop profiles;
 //   6. a missing / unknown user_agent is an error, not a silent "mobile".
 //
 // [1] RUNS the shipping code: the functions below are lifted from the app
@@ -37,7 +37,8 @@ func source(_ rel: String) -> String {
         let parts = ["BrowserTabPoolRegistry.swift"].map { source("Agent/BrowserUse/" + $0) }
         return ([base] + parts).joined(separator: "\n")
     }
-    (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    return (try? String(contentsOf: iosRoot.appendingPathComponent(rel), encoding: .utf8))?
+        .replacingOccurrences(of: "\r\n", with: "\n") ?? ""
 }
 /// The declaration starting at `marker`, through its matching closing brace.
 func block(_ src: String, _ marker: String) -> String {
@@ -63,7 +64,6 @@ func line(_ src: String, containing needle: String) -> String {
 let pool = source("Agent/BrowserUse/BrowserTabPool.swift")
 let actions = source("Agent/BrowserUse/BrowserUseActions.swift")
 let manager = ["Agent/BrowserUse/BrowserUseManager.swift","Agent/BrowserUse/BrowserUseManager+Navigation.swift","Agent/BrowserUse/BrowserUseManager+CookiesAndJS.swift","Agent/BrowserUse/BrowserUseManager+InputAndEval.swift","Agent/BrowserUse/BrowserUseManager+Delegates.swift","Agent/BrowserUse/BrowserUseManager+Support.swift"].map { source($0) }.joined(separator: "\n")
-let sheet = source("Agent/BrowserUse/BrowserSheetView.swift")
 let settingsView = source("Agent/BrowserUse/BrowserManagementView.swift")
 let config = source("Shared/Config/ConfigRegistry+Builtins.swift")
 
@@ -186,6 +186,7 @@ final class BrowserTabPool {
     static let maxTabs = 10
     static let agentTabQuota = 2
     var tabs: [Tab] = []
+    var preemptedTabIds: Set<Int> = []
     var selectedTabId = 0
     var userAgentProfile: UserAgentProfile = .mobileSafari
     var customUserAgentString: String = ""
@@ -278,7 +279,7 @@ check("the result names the tab and says: this tab only, temporary, back to the 
       res.success && res.tabId == 1 && res.text.contains("Tab 1 switched to mobile_safari (390x844)")
       && res.text.contains("This tab only") && res.text.contains("temporary")
       && res.text.contains("Browser Settings default (desktop_safari)") && res.text.contains("if it is rebuilt"))
-check("observers are told once, so the panel icon can follow", chatB.objectWillChange.sends == sends + 1)
+check("observers are told once about the profile change", chatB.objectWillChange.sends == sends + 1)
 let b2 = chatB.manager(chatB.newTab().tabId!)
 check("a third tab opened afterwards → the global default (desktop)", b2.currentProfile == .desktopSafari && b2.size(1280, 800))
 let b1again = chatB.manager(chatB.replaceDeadTab(1))
@@ -349,11 +350,7 @@ check("the error names the value, the accepted values and that nothing changed",
       msg.contains("\"banana\"") && msg.contains("desktop_safari") && msg.contains("mobile_safari") && msg.contains("Nothing was changed"))
 check("…and says so when the argument is missing", UserAgentProfile.invalidArgumentMessage(raw: nil).contains("user_agent is missing"))
 
-print("1i. The panel's title icon")
-check("an open tab: its own profile, whatever the global default is",
-      UserAgentProfile.panelProfile(activeTab: .mobileSafari, globalDefault: .desktopSafari) == .mobileSafari
-      && UserAgentProfile.panelProfile(activeTab: .desktopSafari, globalDefault: .mobileSafari) == .desktopSafari)
-check("no tab: the global default", UserAgentProfile.panelProfile(activeTab: nil, globalDefault: .desktopSafari) == .desktopSafari)
+print("1i. Settings profile icons")
 check("the two icons differ", UserAgentProfile.mobileSafari.icon != UserAgentProfile.desktopSafari.icon)
 
 exit(failures == 0 ? 0 : 1)
@@ -438,9 +435,9 @@ check("the manager reports the UA its tab is using", manager.contains("var effec
 check("the manager refuses a missing profile too",
       manager.contains("guard let profile = input.userAgent else {\n                return .error(UserAgentProfile.invalidArgumentMessage(raw: input.userAgentRaw))"))
 
-check("the panel icon is the selected tab's profile, the global default only without a tab",
-      sheet.contains("UserAgentProfile.panelProfile(\n                            activeTab: pool.activeManager?.currentProfile,\n                            globalDefault: pool.userAgentProfile).icon")
-      && !code(sheet).contains("pool.userAgentProfile.icon"))
+check("Browser Settings distinguishes the profiles with localized labels and their own icons",
+      settingsView.contains("LocalizedStringKey(profile.displayName)")
+      && settingsView.contains("SettingsLeadingIcon(systemImage: profile.icon)"))
 check("Browser Settings: tapping a profile calls the setter; the screen shows the stored value when it appears",
       settingsView.contains("pool.setUserAgentProfile(profile)") && settingsView.contains(".onAppear { pool.syncGlobalDefaultsFromStore() }"))
 check("psyche-config's comment matches: UserDefaults only, every pool re-reads on tab creation",

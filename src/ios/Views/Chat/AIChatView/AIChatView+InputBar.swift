@@ -218,7 +218,7 @@ extension AIChatView {
             .animation(reduceMotion ? nil : composerAttachmentPanel.raisedAnimation, value: raised)
             // Include the floating notice in the existing composer measurement.
             // Keyboard and attachment changes then keep the last bubble visible.
-            .modifier(ComposerModelNotice(vm: vm, maxWidth: maxContentWidth))
+            .modifier(ComposerModelNotice(vm: vm, maxWidth: maxContentWidth, horizontalInset: insets.leading))
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
             // GeometryReader scaffold (async-renderer SIGTRAP — see the
             // floating-bar site). Fires with the initial value too, so the
@@ -520,6 +520,9 @@ extension AIChatView {
 private struct ComposerModelNotice: ViewModifier {
     let vm: AIChatViewModel
     let maxWidth: CGFloat?
+    let horizontalInset: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openComposerModels) private var openModels
 
@@ -527,7 +530,8 @@ private struct ComposerModelNotice: ViewModifier {
     private let issue: ChatModelIssue?
     private let isProcessing: Bool
 
-    init(vm: AIChatViewModel, maxWidth: CGFloat?) {
+    init(vm: AIChatViewModel, maxWidth: CGFloat?, horizontalInset: CGFloat) {
+        self.horizontalInset = horizontalInset
         self.vm = vm
         self.maxWidth = maxWidth
         visible = vm.modelRetryMessageID != nil && vm.modelRetryMessageID == vm.messages.last?.id
@@ -544,7 +548,7 @@ private struct ComposerModelNotice: ViewModifier {
             if visible {
                 notice
                     .frame(maxWidth: maxWidth)
-                    .padding(.horizontal, PsycheMetrics.Composer.outerMarginH)
+                    .padding(.horizontal, horizontalInset)
                     .padding(.bottom, PsycheSpacing.xs)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
@@ -553,8 +557,17 @@ private struct ComposerModelNotice: ViewModifier {
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: visible)
     }
 
+    private var noticeTint: Color {
+        if reduceTransparency {
+            return scheme == .dark
+                ? Color(red: 0.29, green: 0.07, blue: 0.09)
+                : Color(red: 1, green: 0.86, blue: 0.87)
+        }
+        return Color.red.opacity(scheme == .dark ? 0.38 : 0.26)
+    }
+
     private var notice: some View {
-        HStack(spacing: PsycheSpacing.sm) {
+        HStack(spacing: 0) {
             switch issue {
             case nil:
                 PsycheIconView(.checkCircle, size: 20)
@@ -575,11 +588,11 @@ private struct ComposerModelNotice: ViewModifier {
                         PsycheIconView(.warning, size: 20)
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: issue.message)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: issue.message).font(.subheadline.weight(.medium))
                             Text(needsProvider ? AppLocalized("Settings") : AppLocalized("Select Model"))
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(PsycheColors.textSecondary)
+                                .foregroundStyle(PsycheColors.textPrimary.opacity(0.82))
                         }
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -588,20 +601,24 @@ private struct ComposerModelNotice: ViewModifier {
                     .contentShape(Rectangle())
                 }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: PsycheSpacing.sm)
             Button { vm.retry() } label: {
-                PsycheLabel("Retry", icon: .restore, iconSize: 17)
-                    .font(.footnote.weight(.semibold))
+                HStack(spacing: 4) {
+                    PsycheIconView(.restore, size: 16)
+                    Text("Retry").font(.footnote.weight(.semibold))
+                }
+                    .fixedSize()
+                    .foregroundStyle(Color.black)
                     .padding(.horizontal, PsycheSpacing.md)
                     .frame(minHeight: 34)
-                    .background(PsycheColors.bgUserBubble, in: Capsule())
+                    .background(Color.yellow, in: Capsule())
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .disabled(isProcessing)
             Button { vm.errorMessage = nil } label: {
-                PsycheIconView(.close, size: 17)
-                    .foregroundStyle(PsycheColors.iconSecondary)
+                PsycheIconView(.close, size: 22)
+                    .foregroundStyle(PsycheColors.textPrimary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -612,7 +629,8 @@ private struct ComposerModelNotice: ViewModifier {
         .buttonStyle(.plain)
         .padding(.vertical, PsycheSpacing.xs)
         .padding(.leading, PsycheSpacing.lg)
-        .padding(.trailing, PsycheSpacing.xs)
-        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
+        .padding(.trailing, PsycheSpacing.xxs)
+        .frame(maxWidth: .infinity)
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: noticeTint, interactive: false))
     }
 }

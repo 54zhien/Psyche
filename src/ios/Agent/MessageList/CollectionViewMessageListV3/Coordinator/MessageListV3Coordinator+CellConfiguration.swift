@@ -72,6 +72,14 @@ extension CollectionViewMessageListV3.Coordinator {
             // Both reduce the window for the ViewGraphGeometryObservers race.
             switch item {
             case .wholeMessage(let msgId):
+                if let row = peerRowsByID[msgId] {
+                    cell.backgroundColor = .clear
+                    let config = UIHostingConfiguration {
+                        ConversationPeerCell(row: row)
+                    }.minSize(width: 0, height: 0).margins(.all, 0)
+                    cell.applyContentConfiguration(config)
+                    break
+                }
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
                 let message = messages[msgIdx]
                 let neighbors = bubbleGroups[item] ?? BubbleNeighbors()
@@ -135,6 +143,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         neighbors: neighbors,
                         botName: botName.isEmpty ? "Psyche" : botName,
                         botID: botID,
+                        playback: vm.replyPlayback,
                         onOpenSoulSettings: openSettings
                     )
                     .transaction { $0.disablesAnimations = true }
@@ -175,10 +184,10 @@ extension CollectionViewMessageListV3.Coordinator {
                         message: message,
                         bridge: bridge,
                         maxWidth: width,
+                        vm: vm,
                         retryLogKey: vm.retryLogKey,
                         botID: vm.activeBotProfile?.id
                     )
-                    .transaction { $0.disablesAnimations = true }
                     .environmentObject(vm)
                     .environment(\.chatSearchHighlights, vm.chatSearch.highlights)
                 }.minSize(width: 0, height: 0).margins(.all, 0)

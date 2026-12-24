@@ -493,6 +493,19 @@ final class BotRoomTurnStallRegistry: @unchecked Sendable {
 // MARK: - Room Model
 
 struct BotRoom: Codable, Equatable, Identifiable, Sendable {
+    static func sessionId(roomId: String, botId: String) -> String {
+        "room-\(roomId)-\(botId)"
+    }
+
+    /// Both IDs can contain hyphens. The caller has already verified the
+    /// session's owner and source, so remove the entire known Bot suffix.
+    static func roomId(sessionId: String, botId: String) -> String? {
+        let suffix = "-\(botId)"
+        guard !botId.isEmpty, sessionId.hasPrefix("room-"), sessionId.hasSuffix(suffix) else { return nil }
+        let id = sessionId.dropFirst("room-".count).dropLast(suffix.count)
+        return id.isEmpty ? nil : String(id)
+    }
+
     let id: String
     var name: String
     var topic: String

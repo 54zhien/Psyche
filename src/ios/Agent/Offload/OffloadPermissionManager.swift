@@ -217,12 +217,15 @@ final class OffloadPermissionManager: ObservableObject {
     }
 
     func setPermissionLevel(_ level: OffloadPermissionLevel, for command: String) {
+        guard permissionLevel(for: command) != level else { return }
+        objectWillChange.send()
         defaults.set(level.rawValue, forKey: defaultsKey(for: command))
     }
 
     func setAllBypass() {
-        for cmd in Self.allCommands {
-            setPermissionLevel(.bypass, for: cmd.name)
+        objectWillChange.send()
+        for cmd in Self.allCommands where cmd.showInSettings {
+            defaults.set(OffloadPermissionLevel.bypass.rawValue, forKey: defaultsKey(for: cmd.name))
         }
         sessionGrants.removeAll()
     }

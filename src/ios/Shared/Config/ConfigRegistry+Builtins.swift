@@ -997,15 +997,6 @@ extension ConfigRegistry {
             valueLabels: ["system": "System", "light": "Light", "dark": "Dark"],
             defaultIndex: 0
         ))
-        r.register(AppStorageIntCodedEnumField(
-            path: "appearance.appIcon",
-            displayName: "App icon",
-            description: "Home screen icon variant.",
-            userDefaultsKey: "appIconMode",
-            cases: ["auto", "light", "dark"],
-            valueLabels: ["auto": "Automatic", "light": "Light", "dark": "Dark"],
-            defaultIndex: 0
-        ))
         r.register(AppStorageStringField(
             path: "appearance.language",
             displayName: "App language",
@@ -1091,14 +1082,6 @@ extension ConfigRegistry {
             description: "Whether the assistant is offered subagent_task. When off that tool and the sub agent roster both leave the request. Configure the agents themselves under `subagents`.",
             userDefaultsKey: AgentToolSwitch.agents.key,
             defaultValue: AgentToolSwitch.agents.defaultValue
-        ))
-        // [T-fold-consecutive-tools] Settings → Appearance → Tool Calls.
-        r.register(AppStorageBoolField(
-            path: "chat.foldTools",
-            displayName: "Fold Consecutive Tool Calls",
-            description: "Show consecutive tool calls as one tappable line.",
-            userDefaultsKey: "chat.foldConsecutiveTools",
-            defaultValue: false
         ))
         // [T-stop-mode-longpress] Settings → Appearance → Confirm Before
         // Stopping; same key the stop button's long-press menu writes.

@@ -31,7 +31,7 @@ struct BackupDestinationPicker: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if !remotes.isEmpty || !folders.isEmpty {
                     savedSection
                 }
@@ -43,8 +43,10 @@ struct BackupDestinationPicker: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    .settingsOutlinedListRows()
                 }
             }
+            .psycheSettingsFlatListCanvas()
             .navigationTitle("Backup Destination")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -156,9 +158,12 @@ struct BackupDestinationPicker: View {
             }
         } header: {
             Text("Saved Destinations")
+                .settingsSectionHeading()
         } footer: {
             Text("Backups are copied to the enabled destinations. Tap for details, or swipe to remove.")
+                .settingsSectionFooter()
         }
+        .settingsOutlinedListRows()
     }
 
     // MARK: - Adding
@@ -196,7 +201,9 @@ struct BackupDestinationPicker: View {
             }
         } header: {
             Text("Add New")
+                .settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
     }
 
     // MARK: - Helpers

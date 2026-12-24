@@ -438,6 +438,8 @@ extension ChatStore {
                 reported_at         REAL
             )
         """)
+        addColumnIfMissing(table: "bot_handoffs", column: "dialogue_json", definition: "TEXT")
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_requester_thread ON bot_handoffs(requester_thread_id, created_at)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_root ON bot_handoffs(root_id, created_at)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_parent ON bot_handoffs(parent_id, created_at)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_handoffs_assignee_thread ON bot_handoffs(assignee_thread_id, status)")

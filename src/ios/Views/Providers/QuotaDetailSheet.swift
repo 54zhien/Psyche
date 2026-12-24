@@ -54,6 +54,7 @@ struct QuotaDetailSheet: View {
                             EmptyView()
                         } footer: {
                             Text("Figures come from the provider. Psyche's own token counts are not included.")
+                                .settingsSectionFooter()
                         }
                     case .loading:
                         Section {

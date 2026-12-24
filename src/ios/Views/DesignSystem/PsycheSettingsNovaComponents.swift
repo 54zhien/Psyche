@@ -77,6 +77,7 @@ struct PsycheSettingsScrollPage<Content: View>: View {
 struct PsycheSettingsNovaSection<Content: View>: View {
     let title: LocalizedStringKey?
     let footer: LocalizedStringKey?
+    @Environment(\.psycheSettingsShowsLeadingIcons) private var showsLeadingIcons
     @ViewBuilder let content: () -> Content
 
     init(
@@ -93,9 +94,11 @@ struct PsycheSettingsNovaSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
                 Text(title)
-                    .font(PsycheTypography.bodyMedium.weight(.medium))
+                    .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textSecondary)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, PsycheSpacing.lg)
+                    .padding(.leading, showsLeadingIcons ? 40 : 0)
+                    .padding(.bottom, PsycheSpacing.sm)
                     .accessibilityAddTraits(.isHeader)
             }
 
@@ -114,8 +117,8 @@ struct PsycheSettingsNovaSection<Content: View>: View {
 
             if let footer {
                 Text(footer)
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
+                    .settingsNovaFooter()
+                    .padding(.leading, showsLeadingIcons ? 40 : 0)
                     .padding(.top, PsycheSpacing.sm)
             }
         }

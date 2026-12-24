@@ -57,7 +57,6 @@ enum BotBubbleMetrics {
     static let outerVertical = vertical - 4
     static let rowMargin: CGFloat = 16
     static let avatarSize: CGFloat = 42
-    static let avatarRingWidth: CGFloat = 3.5
     static let avatarColumn = avatarSize + 8
     static let trailing: CGFloat = 24
     static let joinedSpacing: CGFloat = 2

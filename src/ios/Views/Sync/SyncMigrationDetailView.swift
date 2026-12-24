@@ -106,7 +106,7 @@ struct SyncMigrationDetailView: View {
     }
 
     var body: some View {
-        Form {
+        List {
             if !tipsDismissed, vm?.migration != nil {
                 Section {
                     upgradeTipsBanner
@@ -550,7 +550,7 @@ struct SyncMigrationDetailView: View {
             // deleting whole zones they no longer need.
             iCloudZonesSection
         }
-        .psycheSettingsFlatFormCanvas()
+        .psycheSettingsFlatListCanvas()
         .confirmationDialog("Request Migration", isPresented: $showRequestMigrationConfirm, titleVisibility: .visible) {
             Button("Start Migration") {
                 if #available(iOS 17.0, *) {
@@ -1065,7 +1065,7 @@ struct SyncMigrationDetailView: View {
         titleColor: Color? = nil
     ) -> some View {
         HStack(spacing: PsycheSpacing.smPlus) {
-            PsycheSettingsIconBadge(systemImage: systemImage, tint: .neutral, outline: .circle)
+            PsycheSettingsIconBadge(systemImage: systemImage, tint: .neutral)
             Text(title)
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(titleColor ?? PsycheColors.textPrimary)

@@ -25,6 +25,7 @@ struct BridgedAssistantBlockV3: View {
     var neighbors: BubbleNeighbors
     var botName: String
     var botID: String?
+    let playback: ReplyPlayback
     var onOpenSoulSettings: (() -> Void)?
     /// [T-in-chat-search] The "Search in Chat" opener (nil: no search bar).
     @Environment(\.chatSearchHighlights) private var searchHighlights
@@ -96,7 +97,12 @@ struct BridgedAssistantBlockV3: View {
                     }
                 }
                 .modifier(BotBubbleColumn(neighbors: neighbors) {
-                    BridgedAssistantAvatarV3(name: botName, botID: botID, onOpenSoulSettings: onOpenSoulSettings)
+                    BridgedAssistantAvatarV3(
+                        name: botName, botID: botID,
+                        activity: bridge.isActiveMessage ? (message.blocks.last?.id == block.id ? .play : .thinking) : .idle,
+                        messageID: message.id, playback: playback,
+                        onOpenSoulSettings: onOpenSoulSettings
+                    )
                 })
                 .padding(.horizontal, BotBubbleMetrics.rowMargin)
                 .frame(maxWidth: maxWidth > 0 ? maxWidth : .infinity, alignment: .leading)

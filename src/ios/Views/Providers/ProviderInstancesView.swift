@@ -565,9 +565,7 @@ extension View {
     }
 
     func psycheSectionHeaderText() -> some View {
-        self
-            .font(PsycheTypography.sectionHeader)
-            .foregroundStyle(PsycheColors.textSecondary)
+        settingsSectionHeading()
     }
 }
 

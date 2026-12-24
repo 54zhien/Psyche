@@ -119,7 +119,7 @@ struct ProviderInstanceDetailView: View {
         }
         .sheet(isPresented: $showManualTokenInput) {
             NavigationStack {
-                Form {
+                List {
                     Section {
                         SecureField("Bearer token", text: $manualTokenInputText)
                             .font(PsycheTypography.code)
@@ -139,11 +139,9 @@ struct ProviderInstanceDetailView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .settingsNovaListCardRow()
-                    } footer: {
-                        Text("Paste the bearer token. Whitespace and newlines will be stripped automatically.")
                     }
                 }
-                .psycheSettingsFlatFormCanvas()
+                .psycheSettingsFlatListCanvas()
                 .navigationTitle("Manual Bearer Token")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -236,10 +234,6 @@ struct ProviderInstanceDetailView: View {
             } header: {
                 Text("Credential")
                     .psycheSectionHeaderText()
-            } footer: {
-                Text(instance.credentialType == .apiKey
-                     ? "API key is stored securely in the iOS Keychain."
-                     : "OAuth tokens are stored per-instance in the iOS Keychain.")
             }
 
             // MARK: Custom Base URL
@@ -300,10 +294,6 @@ struct ProviderInstanceDetailView: View {
                         Text("Responses API").tag(true)
                     }
                     .settingsNovaListCardRow()
-                } footer: {
-                    Text(instance.providerType == .openAIResponses
-                        ? "Uses /v1/responses endpoint format."
-                        : "Standard /v1/chat/completions format.")
                 }
             }
 
@@ -440,6 +430,7 @@ struct ProviderInstanceDetailView: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                 }
+                    .settingsSectionFooter()
             }
 
             // MARK: Custom Model
@@ -472,9 +463,6 @@ struct ProviderInstanceDetailView: View {
                         }
                     }
                     .settingsNovaListCardRow()
-                } footer: {
-                    Text("Manage ASR/TTS models and Voice Services visibility.",
-                         comment: "Voice service section footer")
                 }
             }
 
@@ -734,6 +722,7 @@ struct ProviderInstanceDetailView: View {
             Text(instance.appendV1Suffix
                  ? "Leave empty to use the default endpoint. \"/v1\" is appended automatically — enter the base host only."
                  : "The URL is used verbatim. Include the full path up to (but not including) the endpoint, e.g. \"/chat/completions\".")
+                .settingsSectionFooter()
         }
     }
 
@@ -757,6 +746,7 @@ struct ProviderInstanceDetailView: View {
             .settingsNovaListCardRow()
         } footer: {
             Text(AppLocalized("Use Azure OpenAI authentication (api-key header). Paste your full Azure endpoint into Custom API Base above, including the ?api-version=… query. Works with both API formats."))
+                .settingsSectionFooter()
         }
     }
 
@@ -773,8 +763,6 @@ struct ProviderInstanceDetailView: View {
         } header: {
             Text(AppLocalized("Custom User-Agent"))
                 .psycheSectionHeaderText()
-        } footer: {
-            Text(AppLocalized("Override the User-Agent header sent to this endpoint. Leave empty to use the Psyche default. Useful for relays that only accept specific clients (e.g. \"claude-cli/1.0\")."))
         }
     }
 
@@ -834,7 +822,8 @@ struct ProviderInstanceDetailView: View {
             Text(AppLocalized("Response idle timeout"))
                 .psycheSectionHeaderText()
         } footer: {
-            Text(AppLocalized("How long to wait for the first response, and between pieces of a response, before treating the connection as stalled and retrying. This is not a limit on total generation time: a reply that keeps arriving never times out. Raise it for a local model that needs minutes to process a long context. With a longer value, a connection that really died also takes that long to be noticed. Saved on this device only."))
+            Text("Retry if no data arrives within this interval.")
+                .settingsSectionFooter()
         }
         .onAppear {
             let stored = ResponseIdleTimeoutSetting.seconds(forInstanceId: instance.id)
@@ -889,6 +878,7 @@ struct ProviderInstanceDetailView: View {
                 .psycheSectionHeaderText()
         } footer: {
             imageEndpointFooter(instance)
+                .settingsSectionFooter()
         }
     }
 
@@ -971,8 +961,6 @@ struct ProviderInstanceDetailView: View {
         } header: {
             Text("Manual Token")
                 .psycheSectionHeaderText()
-        } footer: {
-            Text("Use a static bearer token instead of the OAuth sign-in flow. Useful with custom proxy endpoints.")
         }
     }
 

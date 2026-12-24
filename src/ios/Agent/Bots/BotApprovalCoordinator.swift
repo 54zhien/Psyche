@@ -58,6 +58,9 @@ struct BotApprovalRequest: Identifiable, Equatable, Sendable {
     /// Policy assessment message (e.g. "This action needs your approval.").
     let detail: String
     let createdAt: Date
+    /// Additional presentation in the initiating chat. Authorization,
+    /// cancellation, API access and identity stay on the executing Bot.
+    var originatingSessionId: String? = nil
 }
 
 /// Registry of pending Bot approval prompts and the continuations waiting on
@@ -86,6 +89,11 @@ final class BotApprovalCenter: ObservableObject {
     private init() {}
 
     // MARK: - Queries
+
+    func presentedApprovals(inSession sessionId: String) -> [BotApprovalRequest] {
+        guard !sessionId.isEmpty else { return [] }
+        return pending.filter { $0.sessionId == sessionId || $0.originatingSessionId == sessionId }
+    }
 
     func pendingApprovals(inSession sessionId: String) -> [BotApprovalRequest] {
         guard !sessionId.isEmpty else { return [] }

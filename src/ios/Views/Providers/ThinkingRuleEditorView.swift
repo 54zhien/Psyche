@@ -86,7 +86,7 @@ struct ThinkingRuleEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField("Rule name", text: $label)
                         .autocorrectionDisabled()
@@ -153,11 +153,9 @@ struct ThinkingRuleEditorView: View {
                 } header: {
                     Text("Request preview")
                         .psycheSectionHeaderText()
-                } footer: {
-                    Text("The thinking fields this rule adds to a request at the High level.")
                 }
             }
-            .psycheSettingsFlatFormCanvas()
+            .psycheSettingsFlatListCanvas()
             .navigationTitle(existing == nil ? Text("New Rule") : Text("Edit Rule"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -29,22 +29,20 @@ struct AgentLoopModelsSection: View {
                 showAddModels = true
             } label: {
                 PsycheLabel("Add Models", icon: .plusCircle)
-                    .font(PsycheTypography.bodyMedium.weight(.medium))
+                    .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textAccent)
             }
             .settingsNovaListCardRow()
         } header: {
             HStack {
-                Text("Models Psyche Can Call at Runtime")
-                    .psycheSectionHeaderText()
+                Text("Additional Models")
                 Spacer()
                 if !currentEntries.isEmpty {
                     EditButton()
                         .font(PsycheTypography.bodySmall)
                 }
             }
-        } footer: {
-            Text("Allow the assistant to call these models for individual tasks.")
+            .settingsSectionHeading()
         }
     }
 
@@ -58,7 +56,7 @@ struct AgentLoopModelsSection: View {
 
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(entry.model.displayName)
-                    .font(PsycheTypography.bodyMedium)
+                    .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
                 HStack(spacing: PsycheSpacing.xs) {
                     if let instance = store.instance(for: entry.providerInstanceId) {

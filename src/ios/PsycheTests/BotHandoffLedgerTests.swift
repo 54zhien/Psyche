@@ -198,6 +198,55 @@ final class BotHandoffLedgerTests: XCTestCase {
         XCTAssertNil(afterPrune)
     }
 
+    func testCrossRoomDialogueIsOnlyVisibleAtItsTwoEndpoints() async throws {
+        let sender = BotProfile(id: "bot-sender", name: "Sender")
+        var receiver = BotProfile(id: "bot-receiver", name: "Receiver")
+        _ = await store.upsertBot(sender)
+        _ = await store.upsertBot(receiver)
+        let first = BotRoom(name: "One", memberBotIds: [sender.id])
+        let other = BotRoom(name: "Two", memberBotIds: [sender.id])
+        await store.upsertRoom(first)
+        await store.upsertRoom(other)
+        let origin = await store.ensureBotRoomSession(
+            botId: sender.id, roomId: first.id, roomName: first.name, modelId: "model"
+        )
+        let direct = await store.ensureActiveSession(forBot: receiver.id, defaultModelId: "model")
+        let target = try XCTUnwrap(direct)
+        let parent = BotHandoffLedger.makeRoot(
+            id: "ask", botId: sender.id, threadId: origin.id, isChief: false,
+            brief: "private transcript", roomId: first.id, now: 1
+        )
+        var child = BotHandoffRecord(
+            id: "transfer", rootId: parent.id, parentId: parent.id, depth: 1,
+            requesterBotId: sender.id, requesterThreadId: origin.id,
+            assigneeBotId: receiver.id, assigneeThreadId: target.id,
+            brief: "Check it", status: .completed, result: "Verified", createdAt: 2, finishedAt: 5
+        )
+        child.recordClarification(sender: receiver.id, text: "Which one?", at: 3)
+        child.recordClarification(sender: sender.id, text: "Mine", at: 4)
+        let saved = await store.saveHandoffBatch([parent, child])
+        XCTAssertTrue(saved)
+        let roomRows = await store.peerExchanges(roomId: first.id)
+        let unrelated = await store.peerExchanges(roomId: other.id)
+        let recipientRows = await store.peerExchanges(sessionId: target.id)
+        XCTAssertEqual(roomRows.first?.messages.map(\.text), ["Check it", "Which one?", "Mine", "Verified"])
+        XCTAssertEqual(roomRows, recipientRows)
+        XCTAssertTrue(unrelated.isEmpty)
+
+        let posted = await store.appendHandoffRoomReply(parent: parent, text: "Back in One")
+        XCTAssertTrue(posted)
+        let messages = await store.listRoomMessages(roomId: first.id, limit: 10)
+        XCTAssertEqual(messages.map(\.senderId), [sender.id])
+        XCTAssertEqual(messages.map(\.text), ["Back in One"])
+        receiver.isPrivate = true
+        _ = await store.upsertBot(receiver)
+        let hidden = await store.peerExchanges(roomId: first.id)
+        XCTAssertTrue(hidden.isEmpty)
+        await store.deleteRoom(first.id)
+        let delivered = await store.appendHandoffRoomReply(parent: parent, text: "Too late")
+        XCTAssertFalse(delivered)
+    }
+
     // MARK: - Tool Exposure Matrix
 
     func testBotCoordinationToolDefinitionsExposure() {

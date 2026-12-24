@@ -596,6 +596,7 @@ extension ChatStore {
                 lastToolUse = tu
                 continue
             case .text(var t) where !t.isEmpty:
+                guard BotHandoffLedger.peerPromptKind(t) == nil, !RawMessage.isBotHandoffAckText(t) else { continue }
                 // [T-ios-markdown-preview-cap] Bound the body HERE, before the
                 // reminder/attachment strips, the trims and the markdown
                 // pipeline below, all of which copy the whole string. This

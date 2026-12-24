@@ -303,6 +303,98 @@ extension ChatStore {
         }
     }
 
+    struct HomeHit: Identifiable, Sendable {
+        enum Destination: Sendable {
+            case bot(id: String, session: String)
+            case room(id: String)
+        }
+        let id: String
+        let destination: Destination
+        let date: Date
+        let snippet: String
+    }
+
+    /// The home screen displays user and assistant text only. Room transcripts
+    /// have a separate owner and must not be duplicated via their worker sessions.
+    static func homeHistorySQL(termCount n: Int) -> String {
+        let part = "json_extract(p.value, '$.value')"
+        return """
+        SELECT m.id, s.bot_id, m.session_id, m.created_at, \(part) AS body,
+               CASE WHEN m.role = 'assistant' THEN (
+                  SELECT json_extract(t.value, '$.value') FROM messages u
+                    JOIN json_each(CASE WHEN json_valid(u.parts_json) THEN u.parts_json ELSE '[]' END) t
+                   WHERE u.session_id = m.session_id AND u.role = 'user' AND u.sort_order < m.sort_order
+                     AND t.type = 'object' AND json_extract(t.value, '$.type') = 'text'
+                   ORDER BY u.sort_order DESC LIMIT 1
+               ) END AS prompt
+          FROM sessions s JOIN messages m ON m.session_id = s.id
+          JOIN json_each(CASE WHEN json_valid(m.parts_json) THEN m.parts_json ELSE '[]' END) p
+         WHERE s.source = 'bot' AND s.bot_id IS NOT NULL AND s.parent_session_id IS NULL
+           AND m.role IN ('user', 'assistant')
+           AND \(SearchKeywords.anyLike("m.parts_json", termCount: n))
+           AND p.type = 'object' AND json_extract(p.value, '$.type') = 'text'
+           AND \(SearchKeywords.anyLike(part, termCount: n))
+        UNION ALL
+        SELECT id, room_id, NULL, created_at, text, NULL
+          FROM bot_room_messages
+         WHERE sender_kind IN ('person', 'bot')
+           AND \(SearchKeywords.anyLike("text", termCount: n))
+        ORDER BY 4 DESC
+        """
+    }
+
+    func homeHistory(query: String, excluding locked: Set<String>) -> [HomeHit] {
+        let terms = SearchKeywords.terms(query)
+        guard !terms.isEmpty, !Task.isCancelled else { return [] }
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql = Self.homeHistorySQL(termCount: terms.count)
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            logger.warning("[Search] Home history query failed: \(String(cString: sqlite3_errmsg(db)))")
+            return []
+        }
+        Self.bindSearchPatterns(terms, to: stmt)
+        sqlite3_progress_handler(db, 4_096, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        defer { sqlite3_progress_handler(db, 0, nil, nil) }
+        var seen = Set<String>()
+        var hits: [HomeHit] = []
+        while hits.count < 80, !Task.isCancelled, sqlite3_step(stmt) == SQLITE_ROW {
+            guard let id = Self.colTextOpt(stmt, 0), let owner = Self.colTextOpt(stmt, 1),
+                  var text = Self.colTextOpt(stmt, 4) else { continue }
+            let destination: HomeHit.Destination
+            let key: String
+            if let session = Self.colTextOpt(stmt, 2) {
+                guard !locked.contains(session), !AgentCallback.isCallbackText(text),
+                      !RawMessage.isInternalBridgeText(text), !RawMessage.isInternalUserNudgeText(text),
+                      !RawMessage.isBotHandoffUserText(text), !RawMessage.isBotHandoffAckText(text),
+                      BotHandoffLedger.peerPromptKind(text) == nil else { continue }
+                if let prompt = Self.colTextOpt(stmt, 5), BotHandoffLedger.peerPromptKind(prompt) == .assignment {
+                    continue
+                }
+                destination = .bot(id: owner, session: session)
+                key = "bot:" + id
+                text = RawMessage.stripSystemReminders(text)
+                guard !AgentCallback.isCallbackText(text), BotHandoffLedger.peerPromptKind(text) == nil else { continue }
+                if let start = text.range(of: "<user-attached-files>") {
+                    let end = text.range(of: "</user-attached-files>", range: start.upperBound..<text.endIndex)
+                    text.removeSubrange(start.lowerBound..<(end?.upperBound ?? text.endIndex))
+                }
+                text = RawMessage.stripAttachmentMarkers(text)
+            } else {
+                destination = .room(id: owner)
+                key = "room:" + id
+            }
+            guard !seen.contains(key),
+                  let line = Self.searchHitLine(in: text, terms: terms, maxLength: 60, lead: 7) else { continue }
+            seen.insert(key)
+            let plain = MarkdownStripper.plainText(line, inlinePassCap: MarkdownStripper.inlinePassCap)
+            let snippet = SearchKeywords.firstHit(in: plain, terms: terms) == nil ? line : plain
+            hits.append(HomeHit(id: key, destination: destination,
+                                date: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3)), snippet: snippet))
+        }
+        return hits
+    }
+
     func searchSessions(query: String) -> [SearchResult] {
         // [T-search-multi-keyword] Whitespace separates keywords; a session
         // matching ANY of them is a result. Nothing but whitespace: no search.

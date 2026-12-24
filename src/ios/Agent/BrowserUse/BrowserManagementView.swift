@@ -37,7 +37,7 @@ struct BrowserManagementView: View {
             cookiesSection
             domainListSection
         }
-        .psycheGroupedListCanvas()
+        .psycheSettingsFlatListCanvas()
         .searchable(text: $searchText, prompt: "Filter by domain")
         .navigationTitle("Browser Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -67,11 +67,7 @@ struct BrowserManagementView: View {
             customUserAgentRow
         } header: {
             Text("User Agent")
-                .settingsSectionHeading()
-        } footer: {
-            let vp = pool.userAgentProfile.viewportSize
-            Text("Viewport: \(vp.width)×\(vp.height)")
-                .settingsSectionFooter()
+                .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
         }
         // psyche-config writes these settings straight to UserDefaults; show
         // what is stored now, not what this pool read when it was created.
@@ -93,9 +89,9 @@ struct BrowserManagementView: View {
             pool.setUserAgentProfile(profile)
         } label: {
             HStack(spacing: PsycheSpacing.md) {
-                PsycheSettingsIconBadge(systemImage: profile.icon, tint: isSelected ? .blue : .neutral)
+                SettingsLeadingIcon(systemImage: profile.icon)
                 VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                    Text(profile.displayName)
+                    Text(LocalizedStringKey(profile.displayName))
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                     Text(displayUA(for: profile))
@@ -114,7 +110,7 @@ struct BrowserManagementView: View {
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .psycheGroupedRow()
+        .settingsNovaListCardRow()
         .contextMenu {
             Button {
                 UIPasteboard.general.string = displayUA(for: profile)
@@ -134,7 +130,7 @@ struct BrowserManagementView: View {
                 }
             } label: {
                 HStack(spacing: PsycheSpacing.md) {
-                    PsycheSettingsIconBadge(systemImage: "pencil.line", tint: isSelected ? .blue : .neutral)
+                    SettingsLeadingIcon(systemImage: "pencil.line")
                     Text("Custom")
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
@@ -158,7 +154,7 @@ struct BrowserManagementView: View {
                 }
         }
         .padding(.vertical, PsycheSpacing.xxs)
-        .psycheGroupedRow()
+        .settingsNovaListCardRow()
         .onAppear {
             customUA = pool.customUserAgentString
         }
@@ -184,17 +180,11 @@ struct BrowserManagementView: View {
             }
         } header: {
             Text("Web Viewport")
-                .settingsSectionHeading()
+                .settingsSectionHeading(iconInset: SettingsLeadingIcon.textInset)
         } footer: {
             let vp = pool.resolvedViewportSize()
-            Group {
-                if pool.customViewportWidth > 0 && pool.customViewportHeight > 0 {
-                    Text("Using custom viewport \(vp.width)×\(vp.height). Tap Default to revert to the UA default.")
-                } else {
-                    Text("Using UA default \(vp.width)×\(vp.height). Set a custom size to override.")
-                }
-            }
-            .settingsSectionFooter()
+            Text("Viewport: \(vp.width)×\(vp.height)")
+                .settingsSectionFooter(iconInset: SettingsLeadingIcon.textInset)
         }
         .onAppear {
             pool.syncGlobalDefaultsFromStore()
@@ -222,7 +212,7 @@ struct BrowserManagementView: View {
             }
         } label: {
             HStack(spacing: PsycheSpacing.md) {
-                PsycheSettingsIconBadge(systemImage: "arrow.counterclockwise", tint: !isCustomViewportActive ? .blue : .neutral)
+                SettingsLeadingIcon(systemImage: "arrow.counterclockwise")
                 Text("Default (auto by UA)")
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
@@ -236,7 +226,7 @@ struct BrowserManagementView: View {
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityAddTraits(!isCustomViewportActive ? .isSelected : [])
-        .psycheGroupedRow()
+        .settingsNovaListCardRow()
     }
 
     private var customViewportRow: some View {
@@ -247,7 +237,7 @@ struct BrowserManagementView: View {
             commitCustomViewport()
         } label: {
             HStack(spacing: PsycheSpacing.md) {
-                PsycheSettingsIconBadge(systemImage: "aspectratio", tint: isCustomViewportActive ? .blue : .neutral)
+                SettingsLeadingIcon(systemImage: "aspectratio")
                 Text("Custom")
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
@@ -261,7 +251,7 @@ struct BrowserManagementView: View {
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityAddTraits(isCustomViewportActive ? .isSelected : [])
-        .psycheGroupedRow()
+        .settingsNovaListCardRow()
     }
 
     /// Common viewport presets shown under the editor. Mix of mobile and
@@ -295,7 +285,7 @@ struct BrowserManagementView: View {
             quickSetPresets
         }
         .padding(.vertical, PsycheSpacing.xs)
-        .psycheGroupedRow()
+        .settingsNovaListCardRow()
     }
 
     private func viewportField(placeholder: LocalizedStringKey, text: Binding<String>) -> some View {
@@ -430,7 +420,7 @@ struct BrowserManagementView: View {
                     .monospacedDigit()
                     .foregroundStyle(PsycheColors.textSecondary)
             }
-            .psycheGroupedRow()
+            .settingsNovaListCardRow()
 
             Button(role: .destructive) {
                 showClearConfirm = true
@@ -441,7 +431,7 @@ struct BrowserManagementView: View {
             }
             .buttonStyle(PsychePressableButtonStyle())
             .disabled(cookieCount == 0)
-            .psycheGroupedRow()
+            .settingsNovaListCardRow()
         } header: {
             Text("Cookies & Data")
                 .settingsSectionHeading()
@@ -470,7 +460,7 @@ struct BrowserManagementView: View {
                         }
                         Spacer()
                     }
-                    .psycheGroupedRow()
+                    .settingsNovaListCardRow()
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) {
                             clearCookies(for: group.domain)
