@@ -117,7 +117,17 @@ extension AIChatView {
         // onChange binding, so doing it before send() left send() with empty text
         // → "send() GUARD FAILED" and nothing was sent. send() consumes and clears
         // inputText itself; we re-arm voice listening only AFTER it has run.
+        let outgoing = sendSource.capture(
+            text: vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines),
+            files: vm.attachments.filter { $0.loadState == .ready }.map(\.id)
+        )
+        let lastID = vm.messages.last?.id
         vm.send()
+        // The regular and follow-up paths both append synchronously. An
+        // intercepted, blocked or deferred send has no new user row.
+        if let row = vm.messages.last, row.role == .user, row.id != lastID {
+            outgoing?.register(messageID: row.id.uuidString)
+        }
         // [inline-voice] Stay in voice mode after sending — clear the recognized
         // text and re-arm listening for the next utterance (close with ✕).
         if voiceInputActive {

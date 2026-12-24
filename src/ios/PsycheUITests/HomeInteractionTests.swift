@@ -54,6 +54,24 @@ final class HomeInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testTextAndAttachmentMoveTogetherThenLeaveNoOverlay() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkSendFocus", "-sendMotion"]
+        app.launch()
+        let send = app.buttons["chat.submit"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        send.tap()
+        let state = app.staticTexts["fixture.sentMotion"]
+        let landed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "landed"), object: state)
+        XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 6), .completed)
+        XCTAssertTrue(app.staticTexts["PsycheMotion"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Text and attachment at rest"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
     func testFilterAndSearchChangeRosterAcrossDockHost() throws {
         let app = XCUIApplication()
         app.launch()

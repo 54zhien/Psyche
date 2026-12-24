@@ -71,6 +71,7 @@ struct BotRoomChatView: View {
     @State private var isSubmittingDraft = false
     @State private var draftPreviewTarget: AttachmentPreviewTarget?
     @State private var sendRelay = RoomSendRelay()
+    @State private var sendSource = ComposerSendSource()
     @State private var roomBottomOverlayHeight: CGFloat = 0
     @State private var isComposerFocused = false
 
@@ -374,6 +375,7 @@ struct BotRoomChatView: View {
             lastRecognizedLength = 0
         }
         .onDisappear {
+            sendSource.cancel()
             sendRelay.submitAfterVoice = nil
             composerAttachmentPanel.cancel()
             voiceVM.abandonFinishForSend(.chatLeft)
@@ -706,7 +708,8 @@ struct BotRoomChatView: View {
                     AttachmentChip(
                         attachment: attachment,
                         onRemove: { draftAttachments.remove(attachment) },
-                        onPreview: { draftPreviewTarget = AttachmentPreviewTarget(id: attachment.id) }
+                        onPreview: { draftPreviewTarget = AttachmentPreviewTarget(id: attachment.id) },
+                        sendSource: sendSource
                     )
                 }
             }
@@ -728,6 +731,7 @@ struct BotRoomChatView: View {
             RoomMentionField(draft: $draft, focused: $isComposerFocused, placeholder: roomComposerPlaceholder,
                              members: memberBots.map(RoomMention.init), portraits: portraits)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background { ComposerSendOrigin(source: sendSource) }
                 .overlay(alignment: .leading) {
                     if draft.content.length == 0 {
                         Text(verbatim: roomComposerPlaceholder)
@@ -930,6 +934,8 @@ struct BotRoomChatView: View {
         let readyAttachments = draftAttachments.readyAttachments
         guard !text.isEmpty || !readyAttachments.isEmpty else { return }
 
+        let outgoing = sendSource.capture(text: text, files: readyAttachments.map(\.id))
+        let messageID = UUID().uuidString
         let submittedDraft = draft
         let allDrafts = draftAttachments.takeAllForSend()
         let addressedIDs = draft.addressedIDs(members: memberBots.map(RoomMention.init))
@@ -950,12 +956,14 @@ struct BotRoomChatView: View {
             var saved: [BotRoomAttachment] = []
             do {
                 saved = try await RoomDraftAttachmentImporter.persist(allDrafts, roomId: roomId)
+                outgoing?.register(messageID: messageID)
                 guard await orchestrator.sendHumanMessage(roomId: roomId, text: text, attachments: saved,
-                                                           addressedBotIds: addressedIDs) else {
+                                                           addressedBotIds: addressedIDs, messageID: messageID) else {
                     throw RoomSubmissionError()
                 }
                 RoomDraftAttachmentImporter.removeDraftFiles(allDrafts)
             } catch {
+                outgoing?.finish()
                 BotRoomAttachmentStorage.removeFiles(saved)
                 draftAttachments.restoreUnsent(allDrafts)
                 let combined = NSMutableAttributedString(attributedString: submittedDraft.content)
@@ -1178,7 +1186,7 @@ private struct BotRoomMessageRow: View {
     private var humanBubble: some View {
         VStack(alignment: .trailing, spacing: PsycheSpacing.xs) {
             if !message.attachments.isEmpty {
-                RoomMessageAttachmentsView(attachments: message.attachments)
+                RoomMessageAttachmentsView(attachments: message.attachments, messageID: message.id)
             }
             if !message.text.isEmpty {
                 BubbleTextLayout {
@@ -1190,6 +1198,7 @@ private struct BotRoomMessageRow: View {
                 .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                 .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
                 .modifier(UserBubbleSurface(neighbors: neighbors))
+                .sendDestination(message.id, part: .text)
             }
             if !neighbors.below {
                 Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))

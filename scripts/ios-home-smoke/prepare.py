@@ -18,7 +18,7 @@ for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
              "ContentView/RoomReplyIndicator", "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
              "ContentView/RoomMention", "ContentView/RoomMentionField", "DesignSystem/ChatScrollIndicator",
              "ContentView/Sheets/BotThinkingControl", "DesignSystem/PsycheChatBubble",
-             "DesignSystem/ConversationEdgeFade", "ContentView/RoomScrollPosition", "ContentView/RoomTranscript",
+             "DesignSystem/ConversationSendMotion", "DesignSystem/ConversationEdgeFade", "ContentView/RoomScrollPosition", "ContentView/RoomTranscript",
              "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics",
              "DesignSystem/PsycheIcons", "DesignSystem/PsycheKeylineIcons"]:
     shutil.copy(views / (part + ".swift"), app)

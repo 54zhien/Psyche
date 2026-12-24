@@ -108,7 +108,8 @@ final class BotRoomOrchestrator: ObservableObject {
         text: String,
         attachments: [BotRoomAttachment] = [],
         senderName: String = "User",
-        addressedBotIds: [String]? = nil
+        addressedBotIds: [String]? = nil,
+        messageID: String = UUID().uuidString
     ) async -> Bool {
         let isStop = BotRoomEngine.isStopCommand(text)
         if isStop { stopRound(roomId: roomId) }
@@ -141,6 +142,7 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let now = Date()
         let humanMessage = BotRoomMessage(
+            id: messageID,
             roomId: roomId,
             senderKind: .person,
             senderId: "user",

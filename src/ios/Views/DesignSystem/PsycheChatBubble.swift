@@ -86,6 +86,12 @@ enum UserMessageBubbleMetrics {
     static let withdrawSize: CGFloat = 24
     static let withdrawSpacing: CGFloat = 6
 
+    /// A single photo or video grows from the 64pt draft chip. Document and
+    /// multi-file messages keep the compact grid.
+    static func tileSide(count: Int, isMedia: Bool) -> CGFloat {
+        count == 1 && isMedia ? 144 : 64
+    }
+
     static func contentWidth(_ row: CGFloat) -> CGFloat {
         max(1, row - 2 * BotBubbleMetrics.rowMargin - leading)
     }

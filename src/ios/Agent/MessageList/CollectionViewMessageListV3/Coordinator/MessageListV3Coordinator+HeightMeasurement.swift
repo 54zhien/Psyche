@@ -99,21 +99,21 @@ extension CollectionViewMessageListV3.Coordinator {
             let fontSize = FontSettings.shared.scaledMessage(16.5)
             let usableTextWidth = UserMessageBubbleMetrics.textWidth(cvWidth, queued: message.isQueued)
             let attachH = UserAttachmentTileMetrics.blockHeight(
-                count: attachCount,
+                count: attachCount, side: UserAttachmentTileMetrics.side(for: message),
                 availableWidth: UserMessageBubbleMetrics.contentWidth(cvWidth)
             )
 
             guard !text.isEmpty else {
                 // Attachment-only message: return tiles height if any, else nil
                 // so the caller uses the coarse estimate (covers oddball cases).
-                return attachCount > 0 ? attachH : nil
+                return attachCount > 0 ? attachH - UserAttachmentTileMetrics.vStackSpacing : nil
             }
 
             // `usableTextWidth` is part of the key, so the queued vs sent forms
             // (which differ by the withdraw button and gap) can't share a cached
             // measurement — the entry is invalidated implicitly when the queue
             // drains. Stated here because that is load-bearing, not incidental.
-            let key = "\(usableTextWidth)|\(fontSize)|\(attachCount)|\(text.hashValue)"
+            let key = "\(usableTextWidth)|\(fontSize)|\(attachH)|\(text.hashValue)"
             if let cached = cache[key] {
                 return cached
             }

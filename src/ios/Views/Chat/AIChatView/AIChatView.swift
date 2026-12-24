@@ -160,6 +160,7 @@ struct AIChatView: View {
     /// [T-ios-crash-objectdestroy-composer-uaf] Relay for the composer's key
     /// callbacks. See `ComposerActionChannel`.
     @State var composerActions = ComposerActionChannel()
+    @State var sendSource = ComposerSendSource()
     /// [T-send-longpress-return-mode] Observed so that switching the Return
     /// mode from the send button's long-press menu re-renders the composer:
     /// PastableTextView re-reads the preference in updateUIView and reloads
@@ -1418,6 +1419,7 @@ struct AIChatView: View {
         AnyView(
             bodyChunkC
         .onDisappear {
+            sendSource.cancel()
             composerAttachmentPanel.cancel()
             isChatViewVisible = false
             CrashBreadcrumbs.record("page.hide",

@@ -51,6 +51,34 @@ enum ConversationSurfaceChecks {
         // Both chrome bands end a small, fixed distance beyond their actual controls.
         precondition(ConversationChromeGeometry.overlap == 12)
         precondition(ConversationChromeGeometry.composerBlurExtra(composerInset: 8) == 20)
-        print("Address entry and room timeline checks passed")
+        // The text leaves the field horizontally before rising. Media grows
+        // from its own thumbnail. A moving destination is sampled every frame.
+        let field = CGRect(x: 30, y: 470, width: 35, height: 20)
+        let bubble = CGRect(x: 310, y: 150, width: 35, height: 20)
+        let tile = CGRect(x: 16, y: 382, width: 64, height: 64)
+        let media = CGRect(x: 160, y: 50, width: 196, height: 196)
+        let start = ConversationSendMotion(elapsed: 0)
+        precondition(start.frame(from: field, to: bubble) == field && start.reveal == 0)
+        let early = ConversationSendMotion(elapsed: 0.06)
+        let floating = early.frame(from: field, to: bubble)
+        precondition(floating.minX > 135 && floating.minY > 390 && early.reveal == 0)
+        let midway = ConversationSendMotion(elapsed: 0.17)
+        let growing = midway.frame(from: tile, to: media)
+        precondition(growing.width > tile.width && growing.width < media.width)
+        precondition(growing.minX > tile.minX && growing.minY < tile.minY)
+        let late = ConversationSendMotion(elapsed: 0.27)
+        precondition(late.reveal > 0 && late.reveal < 1)
+        let end = ConversationSendMotion(elapsed: 0.55)
+        let moved = media.offsetBy(dx: 0, dy: 32)
+        precondition(end.frame(from: tile, to: moved) == moved && end.reveal == 1)
+        precondition(end.finished && !midway.finished)
+        var previous = field
+        for frame in 1...60 {
+            let motion = ConversationSendMotion(elapsed: Double(frame) / 120)
+            let next = motion.frame(from: field, to: bubble)
+            precondition(next.minX >= previous.minX && next.minY <= previous.minY)
+            previous = next
+        }
+        print("Address entry, room timeline and send motion checks passed")
     }
 }

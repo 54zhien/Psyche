@@ -347,6 +347,7 @@ extension AIChatView {
         InputAttachmentGridView(
             attachments: vm.attachments,
             loadingVideoCount: vm.loadingVideoCount,
+            sendSource: sendSource,
             onRemove: { attachment in vm.removeAttachment(attachment) },
             onMove: { fromID, toID in
                 withAnimation(PsycheMotion.resolved(PsycheMotion.layout, reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
