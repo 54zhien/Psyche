@@ -212,7 +212,15 @@ struct SendFocusFixture: View {
     @State private var sawTransition = false
     @State private var landed = false
     private let exerciseMotion = ProcessInfo.processInfo.arguments.contains("-sendMotion")
-    private let thumbnail = UIImage(systemName: "paperplane.fill")!
+    // A bitmap, not a dynamically reconfigured symbol, keeps image identity
+    // stable while the test tracks the moving preview across frames.
+    private static let previewImage = UIGraphicsImageRenderer(size: CGSize(width: 72, height: 72)).image { context in
+        UIColor.systemIndigo.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 72, height: 72))
+        UIImage(systemName: "paperplane.fill")?.withTintColor(.white, renderingMode: .alwaysOriginal)
+            .draw(in: CGRect(x: 16, y: 16, width: 40, height: 40))
+    }
+    private var thumbnail: UIImage { Self.previewImage }
     private let isReadOnly = false
     @State private var showFirstRunAccess = false
     @FocusState private var inputFocused: Bool

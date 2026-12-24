@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// The first part of a send moves across the composer. The vertical rise
 /// follows slightly later. Both channels settle without an overshoot.
@@ -23,9 +26,9 @@ struct ConversationSendMotion {
         if finished { return target }
         let w = source.width + (target.width - source.width) * vertical
         let h = source.height + (target.height - source.height) * vertical
-        return CGRect(x: source.midX + (target.midX - source.midX) * horizontal - w / 2,
-                      y: source.midY + (target.midY - source.midY) * vertical - h / 2,
-                      width: w, height: h)
+        let centerX = source.midX + (target.midX - source.midX) * horizontal
+        let centerY = source.midY + (target.midY - source.midY) * vertical
+        return CGRect(x: centerX - w / 2, y: centerY - h / 2, width: w, height: h)
     }
 }
 
