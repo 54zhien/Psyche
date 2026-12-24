@@ -25,6 +25,8 @@ for name in ["BotModels", "BotRoomModels", "BotRoomEngine", "BotPeerRoster", "Bl
 types = (ios / "Providers/LLMTypes.swift").read_text()
 levels = types[types.index("enum ThinkingLevel:"):types.index("extension LLMModel {", types.index("enum ThinkingLevel:"))]
 chat = Path(__file__).with_name("ChatControls.swift.in").read_text()
+send = (views / "Chat/AIChatView/AIChatView+Send.swift").read_text()
+chat = chat.replace("// SEND ACTION", send[send.index("func performSend("):send.rindex("}")])
 list_root = ios / "Agent/MessageList/CollectionViewMessageListV3"
 shutil.copy(list_root / "Support/QueuedCandidateSpacing.swift", app)
 footer = (list_root / "Cells/BridgedAssistantFooterV3.swift").read_text()

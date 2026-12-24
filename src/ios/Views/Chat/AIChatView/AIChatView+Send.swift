@@ -9,16 +9,8 @@
 //  Map of the AIChatView files: AIChatView/AIChatView.swift.
 //
 
-import AVFoundation
-import AVKit
 import Combine
-import GameController
-import PhotosUI
-import QuickLook
 import SwiftUI
-import UIKit
-import UniformTypeIdentifiers
-import WebKit
 
 private let psycheLogger = AppLogger(category: "PsycheURL")
 
@@ -109,18 +101,8 @@ extension AIChatView {
         // Intercept slash commands — execute instead of sending to LLM
         if !vm.isProcessing, vm.tryExecuteInputAsSlashCommand() { return }
 
-        psycheLogger.info("🔑DRAFT performSend vm=\(vm.vmInstanceId) vm.sessionId=\(vm.sessionId ?? "nil") draftId=\(draftId ?? "nil") inputText='\(String(vm.inputText.prefix(50)))' isProcessing=\(vm.isProcessing)")
-        // Keep SwiftUI focus when a hardware keyboard is connected — dropping
-        // it would force the user to tap the field again before typing the
-        // next message. With only the software keyboard, clear focus and
-        // dismiss it so the @FocusState binding stays in sync.
-        let hasHardwareKeyboard = GCKeyboard.coalesced != nil
-        if !hasHardwareKeyboard {
-            inputFocused = false
-            UIApplication.shared.sendAction(
-                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
-        // User actively sending — force scroll-to-bottom so the response scrolls into view
+        // Sending consumes the draft and reveals the latest message without
+        // changing keyboard focus, including when the next send is queued.
         vm.forceScrollToBottom.send()
         // Stop recording and clear recognized text so it doesn't linger after send
         if speechManager.state == .recording {

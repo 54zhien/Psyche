@@ -3,6 +3,25 @@ import XCTest
 final class HomeInteractionTests: XCTestCase {
     #if HOME_FIXTURE
     @MainActor
+    func testConsecutiveSendsKeepKeyboardFocus() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkSendFocus"]
+        app.launch()
+        let field = app.descendants(matching: .any).matching(identifier: "chat.draft").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        // No second tap on the editor. A send must leave it ready for typing.
+        for text in ["Hello", "Again"] {
+            field.typeText(text)
+            app.buttons["chat.submit"].tap()
+            XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 4))
+            XCTAssertTrue(keyboard.exists)
+        }
+    }
+
+    @MainActor
     func testFilterAndSearchChangeRosterAcrossDockHost() throws {
         let app = XCUIApplication()
         app.launch()

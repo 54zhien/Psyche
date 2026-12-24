@@ -41,6 +41,21 @@ let chat = chatViewSource()
 let bar = ["ChatInputBar.swift", "ChatInputBar+PastableUITextView.swift", "ChatInputBar+PastableTextView.swift", "ChatInputBar+Coordinator.swift", "ChatInputBar+Support.swift"].compactMap { try? String(contentsOf: root.appendingPathComponent("Views/Chat/" + $0), encoding: .utf8) }.joined(separator: "\n")
 check("source found", !chat.isEmpty)
 
+// Sending must keep the existing responder, even with a software keyboard.
+// Reopening the keyboard after the fact would also break intentional dismissal.
+let send = try String(contentsOf: root.appendingPathComponent("Views/Chat/AIChatView/AIChatView+Send.swift"), encoding: .utf8)
+let room = try String(contentsOf: root.appendingPathComponent("Views/ContentView/BotRoomChatView.swift"), encoding: .utf8)
+let roomSubmit = room.components(separatedBy: "private func sendDraft()").last?
+    .components(separatedBy: "private func submitText(").first ?? ""
+check("private send preserves focus while clearing the draft and following the reply",
+      send.contains("vm.send()") && send.contains("vm.forceScrollToBottom.send()")
+      && !send.contains("inputFocused =") && !send.contains("resignFirstResponder")
+      && !send.contains("dismissChatKeyboard()"))
+check("group send clears the draft without changing focus",
+      roomSubmit.contains("draftText = \"\"") && roomSubmit.contains("orchestrator.sendHumanMessage(")
+      && !roomSubmit.contains("isComposerFocused =") && !roomSubmit.contains("resignFirstResponder"))
+
+
 // Round 3 (screen recording vs iMessage): iMessage keeps the keyboard still
 // while the back swipe drags and dismisses it only once the pop commits.
 print("\n▶️  timing model")

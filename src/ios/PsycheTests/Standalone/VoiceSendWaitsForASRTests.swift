@@ -113,7 +113,9 @@ check("source: settle + two idle ticks",
 check("source: timeout is 60 s", panel.contains("static let finishForSendTimeout: TimeInterval = 60"))
 
 check("source: performSend defers first", chat.contains("func performSend(afterVoice: Bool = false) {\n        if !afterVoice, deferSendUntilVoiceFinished() { return }"))
-check("source: performEnqueue defers first", chat.contains("func performEnqueue(afterVoice: Bool = false) {\n        if !afterVoice, deferSendUntilVoiceFinished() { return }"))
+check("busy and idle sends use the same voice gate",
+      chat.contains("if (vm.isReady || vm.isProcessing) && !vm.hasLoadingAttachments")
+      && chat.contains("performSend(afterVoice: true)") && !chat.contains("performEnqueue("))
 check("source: completion captures only the action channel",
       chat.contains("voiceVM.finishCaptureForSend { [composerActions] ok in\n            if ok { composerActions.send(.submitAfterVoice) }"))
 check("source: final transcript is copied into the composer before sending",

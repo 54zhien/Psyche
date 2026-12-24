@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 // No app state or credentials in the simulator host.
 final class BotStore: ObservableObject {
@@ -95,6 +96,14 @@ final class ReplyPlayback: ObservableObject {
     var phase = Phase.playing
 }
 final class AIChatViewModel: ObservableObject {
+    @Published var inputText = ""
+    @Published var sent: [String] = []
+    let forceScrollToBottom = PassthroughSubject<Void, Never>()
+    func tryExecuteInputAsSlashCommand() -> Bool { false }
+    func send() {
+        sent.append(inputText)
+        inputText = ""
+    }
     let messages = [ChatMessage()]
     let playback = ReplyPlayback()
     let sessionId: String? = "sample"
@@ -166,4 +175,39 @@ struct ChatControlsFixture: View {
             .accessibilityIdentifier(first ? "outgoing.first" : "outgoing.last")
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
+}
+
+// Exercise the shipping performSend method without any provider or microphone.
+struct SendFocusFixture: View {
+    private final class IdleSpeech {
+        enum Phase { case idle, recording }
+        let state = Phase.idle
+        var recognizedText = ""
+        func stopRecording() {}
+        func clearAndRearm() {}
+    }
+    @StateObject private var vm = AIChatViewModel()
+    @FocusState private var inputFocused: Bool
+    @State private var lastRecognizedLength = 0
+    @State private var hasInjectedShareContent = false
+    private let speechManager = IdleSpeech()
+    private let voiceVM = IdleSpeech()
+    private let voiceInputActive = false
+    private func deferSendUntilVoiceFinished() -> Bool { false }
+
+    var body: some View {
+        VStack {
+            ForEach(vm.sent, id: \.self) { Text(verbatim: $0) }
+            HStack {
+                TextField("Message", text: $vm.inputText, axis: .vertical)
+                    .focused($inputFocused)
+                    .accessibilityIdentifier("chat.draft")
+                Button("Send") { performSend() }
+                    .accessibilityIdentifier("chat.submit")
+            }
+        }
+        .padding()
+    }
+
+    // SEND ACTION
 }

@@ -209,7 +209,9 @@ struct BotRoomChatView: View {
             }
             .coordinateSpace(name: timelineSpace)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
-            .scrollDismissesKeyboard(.immediately)
+            // Only a drag on the timeline should dismiss the keyboard.
+            // Posting a message scrolls to the latest row programmatically.
+            .scrollDismissesKeyboard(.interactively)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
             // The composer lives in the pull-up host overlay below the list. A
             // transparent inset only reserves its height for scroll indicators
