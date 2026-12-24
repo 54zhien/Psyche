@@ -92,13 +92,13 @@ struct RoomMemberPicker: View {
                         ForEach(members) { bot in
                             Button { toggle(bot) } label: {
                                 HStack(spacing: 4) {
-                                    portrait(bot, size: 28)
+                                    portrait(bot, size: 26)
                                     Text(verbatim: bot.name).lineLimit(1).frame(maxWidth: 100)
                                     PsycheIconView(systemName: "xmark", size: 14)
                                 }
                                 .font(.subheadline.weight(.medium))
                                 .padding(.leading, 4)
-                                .padding(.trailing, 10)
+                                .padding(.trailing, 8)
                                 .frame(height: 36)
                                 .background(PsycheColors.bgSecondary, in: Capsule())
                                 .frame(height: 44)
@@ -106,7 +106,8 @@ struct RoomMemberPicker: View {
                             .accessibilityIdentifier("room.remove." + bot.id)
                             .accessibilityLabel(Text("Remove from selection") + Text(verbatim: " " + bot.name))
                         }
-                        TextField("Search Bots", text: $query)
+                        TextField(members.isEmpty ? AppLocalized("Search Bots") : "", text: $query)
+                            .accessibilityLabel(Text("Search Bots"))
                             .focused($focused)
                             .autocorrectionDisabled()
                             .submitLabel(.search)
@@ -116,7 +117,8 @@ struct RoomMemberPicker: View {
                                     toggle(first)
                                 }
                             }
-                            .frame(minWidth: members.isEmpty ? max(70, geometry.size.width - 52) : 100)
+                            .frame(width: members.isEmpty ? max(70, geometry.size.width - 52)
+                                   : (query.isEmpty ? 15 : max(90, geometry.size.width * 0.55)))
                             .frame(height: 48)
                             .accessibilityIdentifier("room.search")
                             .id("room.search")
@@ -125,6 +127,9 @@ struct RoomMemberPicker: View {
                 }
                 .onChange(of: selected) { _ in
                     proxy.scrollTo("room.search", anchor: .trailing)
+                }
+                .onChange(of: query.isEmpty) { empty in
+                    if !empty { proxy.scrollTo("room.search", anchor: .trailing) }
                 }
                 .onChange(of: focused) { hasFocus in
                     if hasFocus { proxy.scrollTo("room.search", anchor: .trailing) }
