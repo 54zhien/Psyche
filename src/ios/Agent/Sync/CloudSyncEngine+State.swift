@@ -15,7 +15,7 @@ extension CloudSyncEngine {
         do {
             // Run the network call off MainActor to avoid resume-hop CPU spike.
             let ownZoneName = DeviceIdentity.zoneName
-            let db = container.privateCloudDatabase
+            let db = try SyncCloudKit.container().privateCloudDatabase
             let newZoneIDs: [CKRecordZone.ID] = try await Task.detached {
                 let zones = try await db.allRecordZones()
                 return zones.compactMap { zone -> CKRecordZone.ID? in

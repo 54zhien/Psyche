@@ -11,6 +11,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#import <CloudKit/CloudKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -18,5 +19,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// block completed normally, NO when it raised — `reason` (nullable out)
 /// then carries "<name>: <reason>" for logging.
 BOOL PsycheCatchObjCException(void (NS_NOESCAPE ^block)(void), NSString *_Nullable *_Nullable reason);
+
+/// CloudKit can raise an exception synchronously when the installed signature
+/// lacks access to this container. Keep that call entirely in Objective-C.
+CKContainer *_Nullable PsycheOpenCloudContainer(NSString *identifier, NSString *_Nullable *_Nullable reason);
 
 NS_ASSUME_NONNULL_END

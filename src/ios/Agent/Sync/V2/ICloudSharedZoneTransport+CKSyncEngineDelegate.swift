@@ -532,7 +532,7 @@ extension ICloudSharedZoneTransport: CKSyncEngineDelegate {
         pendingV1Deletions.removeFirst(batch.count)
         v1DeleteInFlight = true
         Self.republishV1DeletePending(pendingV1Deletions.count)
-        let db = CKContainer.default().privateCloudDatabase
+        let db = container.privateCloudDatabase
         let op = CKModifyRecordsOperation(recordsToSave: nil, recordIDsToDelete: batch)
         op.savePolicy = .changedKeys
         // Per-record completion lets us classify .unknownItem (already

@@ -1,6 +1,119 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Can't open the iCloud container. Check the app's CloudKit signing entitlements." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der iCloud-Container kann nicht geöffnet werden. Prüfe die CloudKit-Berechtigungen der App-Signatur."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't open the iCloud container. Check the app's CloudKit signing entitlements."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede abrir el contenedor de iCloud. Revisa los permisos de CloudKit de la firma de la app."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hindi mabuksan ang iCloud container. Tingnan ang mga pahintulot sa CloudKit sa lagda ng app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir le conteneur iCloud. Vérifiez les droits CloudKit de la signature de l’app."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nije moguće otvoriti iCloud spremnik. Provjerite ovlasti za CloudKit u potpisu aplikacije."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontainer iCloud tidak dapat dibuka. Periksa izin CloudKit pada tanda tangan aplikasi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloudコンテナを開けません。アプリの署名にCloudKitの権限があるか確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 컨테이너를 열 수 없습니다. 앱 서명의 CloudKit 권한을 확인하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bekas iCloud tidak dapat dibuka. Semak kelayakan CloudKit dalam tandatangan app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie można otworzyć kontenera iCloud. Sprawdź uprawnienia CloudKit w podpisie aplikacji."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível abrir o contêiner do iCloud. Verifique as permissões do CloudKit na assinatura do app."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Containerul iCloud nu poate fi deschis. Verifică permisiunile CloudKit din semnătura aplicației."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось открыть контейнер iCloud. Проверьте права CloudKit в подписи приложения."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดคอนเทนเนอร์ iCloud ไม่ได้ โปรดตรวจสอบสิทธิ์ CloudKit ในลายเซ็นของแอป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud kapsayıcısı açılamıyor. Uygulama imzasındaki CloudKit yetkilerini kontrol edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 iCloud 容器，请检查应用签名的 CloudKit 权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟 iCloud 容器，請檢查 App 簽章的 CloudKit 權限。"
+          }
+        }
+      }
+    },
     "Replying" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1048,13 +1161,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同步群聊历史和成员资料，包括已有群聊。文件遵循上传限制。执行中的任务和权限仅保留在本机。"
+            "value" : "同步已有群聊和成员资料。文件受上传限制，任务和权限仅保留在本机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同步群組聊天記錄和成員資料，包含現有群組。檔案遵循上傳限制。執行中的任務和權限只保留在本機。"
+            "value" : "同步現有群組記錄和成員資料。檔案受上傳限制，任務和權限僅保留在本機。"
           }
         }
       }
@@ -22886,13 +22999,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AI、Shell 和文件浏览器可修改此挂载中的文件。"
+            "value" : "AI、Shell 和文件浏览器可修改文件。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AI、Shell 和檔案瀏覽器可修改此掛載中的檔案。"
+            "value" : "AI、Shell 和檔案瀏覽器可修改檔案。"
           }
         }
       }
@@ -131986,114 +132099,114 @@
         }
       }
     },
-    "Long-press a session in the list to lock it." : {
+    "Long-press a session to lock it." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Drücke lange auf eine Sitzung in der Liste, um sie zu sperren."
+            "value" : "Zum Sperren eine Sitzung gedrückt halten."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Long-press a session in the list to lock it."
+            "value" : "Long-press a session to lock it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mantén pulsada una sesión de la lista para bloquearla."
+            "value" : "Mantén pulsada una sesión para bloquearla."
           }
         },
         "fil" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pindutin nang matagal ang session sa listahan para i-lock ito."
+            "value" : "Pindutin nang matagal ang session para i-lock ito."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appuyez longuement sur une session dans la liste pour la verrouiller."
+            "value" : "Appuyez longuement sur une session pour la verrouiller."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dugo pritisnite sesiju na popisu da je zaključate."
+            "value" : "Dugo pritisnite sesiju za zaključavanje."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tekan lama sesi dalam daftar untuk menguncinya."
+            "value" : "Tekan lama sesi untuk menguncinya."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リストでセッションを長押ししてロックします。"
+            "value" : "セッションを長押ししてロックします。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "목록에서 세션을 길게 눌러 잠급니다."
+            "value" : "세션을 길게 눌러 잠급니다."
           }
         },
         "ms" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tekan lama sesi dalam senarai untuk menguncinya."
+            "value" : "Tekan lama sesi untuk menguncinya."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Przytrzymaj sesję na liście, aby ją zablokować."
+            "value" : "Przytrzymaj sesję, aby ją zablokować."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toque e segure uma sessão na lista para bloqueá-la."
+            "value" : "Toque e segure uma sessão para bloqueá-la."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ține apăsat pe o sesiune din listă pentru a o bloca."
+            "value" : "Ține apăsat pe o sesiune pentru a o bloca."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нажмите и удерживайте сессию в списке, чтобы заблокировать её."
+            "value" : "Удерживайте сессию, чтобы заблокировать её."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "กดเซสชันในรายการค้างไว้เพื่อล็อก"
+            "value" : "กดเซสชันค้างไว้เพื่อล็อก"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kilitlemek için listedeki bir oturuma basılı tutun."
+            "value" : "Kilitlemek için oturuma basılı tutun."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在会话列表中长按某个会话即可将其锁定。"
+            "value" : "长按会话即可锁定。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在清單中長按工作階段即可鎖定。"
+            "value" : "長按工作階段即可鎖定。"
           }
         }
       }
@@ -140456,13 +140569,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已达到挂载数量上限。请先移除一个已有挂载再添加新的。"
+            "value" : "已达上限，请先移除一个文件夹。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已達到掛載數量上限。請先移除一個已有掛載再加入新的。"
+            "value" : "已達上限，請先移除一個資料夾。"
           }
         }
       }
@@ -150928,13 +151041,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有已挂载的文件夹"
+            "value" : "尚未挂载文件夹。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有已掛載的資料夾"
+            "value" : "尚未掛載資料夾。"
           }
         }
       }
@@ -151193,13 +151306,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚未发现其他设备。其他设备启用 iCloud 同步后会显示在此处。"
+            "value" : "尚未发现其他设备。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚未找到其他裝置。裝置啟用 iCloud 同步後就會顯示在這裡。"
+            "value" : "尚未發現其他裝置。"
           }
         }
       }

@@ -43,8 +43,8 @@ private struct ModelPickerRowChrome: ViewModifier {
     func body(content: Content) -> some View {
         if settings {
             content
-                .listRowInsets(EdgeInsets(top: PsycheSpacing.sm, leading: 2 * PsycheSpacing.lg,
-                                         bottom: PsycheSpacing.sm, trailing: 2 * PsycheSpacing.lg))
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.md, leading: 2 * PsycheSpacing.lg,
+                                         bottom: PsycheSpacing.md, trailing: 2 * PsycheSpacing.lg))
                 .listRowBackground(SettingsCardRowBackground(position: position)
                     .padding(.horizontal, PsycheSpacing.lg))
                 .listRowSeparatorTint(PsycheSettingsHairline.dividerColor)
@@ -139,7 +139,11 @@ private struct ModelPickerSectionHeaderChrome: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if settings {
-            content.settingsSectionHeading()
+            content
+                .settingsNovaHeading()
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
+                                          bottom: PsycheSpacing.md, trailing: PsycheSpacing.lg))
+                .listRowSeparator(.hidden)
         } else {
             content
                 .font(PsycheTypography.bodyLarge)

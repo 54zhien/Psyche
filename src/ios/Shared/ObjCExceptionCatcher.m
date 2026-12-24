@@ -11,3 +11,11 @@ BOOL PsycheCatchObjCException(void (NS_NOESCAPE ^block)(void), NSString *_Nullab
         return NO;
     }
 }
+
+CKContainer *PsycheOpenCloudContainer(NSString *identifier, NSString **reason) {
+    __block CKContainer *container = nil;
+    BOOL opened = PsycheCatchObjCException(^{
+        container = [CKContainer containerWithIdentifier:identifier];
+    }, reason);
+    return opened ? container : nil;
+}

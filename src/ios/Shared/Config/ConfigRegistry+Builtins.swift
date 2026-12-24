@@ -746,6 +746,7 @@ extension ConfigRegistry {
             writer: { v in
                 guard case .bool(let on) = v else { throw ConfigError.typeMismatch(expected: "bool") }
                 if #available(iOS 17.0, *) {
+                    if on { _ = try SyncCloudKit.container() }
                     if syncV2Live() {
                         // Goes through setEnabled so the engine start/stop side
                         // effects fire exactly as they do from the Settings toggle.

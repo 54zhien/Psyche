@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct HomeStarStrip: View {
     let items: [HomeChatItem]
@@ -230,17 +231,8 @@ struct HomeRoomAvatarView: View {
                     .offset(offset(i, count: count))
             }
             if count > 3 {
-                Text(verbatim: "+\(count - 3)")
-                    .font(.system(size: size * 0.27, weight: .bold))
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
+                HomeRoomOverflowLabel(count: count - 3, fontSize: size * 0.27)
                     .frame(width: side, height: side)
-                    .background(PsycheColors.bgSecondary, in: Circle())
-                    .overlay {
-                        Circle().strokeBorder(PsycheColors.bgCanvas,
-                                              lineWidth: HomeDockMetrics.avatarRingWidth(for: side))
-                    }
                     .offset(offset(3, count: count))
                     .offset(y: size >= HomeDockMetrics.starAvatarSize ? -size * 0.10 : 0)
             }
@@ -256,6 +248,38 @@ struct HomeRoomAvatarView: View {
         case 2: return CGSize(width: i == 0 ? -d : d, height: i == 0 ? -d : d)
         case 3 where i == 2: return CGSize(width: 0, height: d)
         default: return CGSize(width: i.isMultiple(of: 2) ? -d : d, height: i < 2 ? -d : d)
+        }
+    }
+}
+
+/// Stroke behind the glyphs so the canvas shows through around the count
+/// without covering the neighboring portraits or thinning the digits.
+private struct HomeRoomOverflowLabel: View {
+    let count: Int
+    let fontSize: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let outline = PsycheUIColors.bgCanvas.resolvedColor(with: traits)
+        let fill = PsycheUIColors.textSecondary.resolvedColor(with: traits)
+        Canvas { context, bounds in
+            let text = "+\(count)" as NSString
+            let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
+            let size = text.size(withAttributes: [.font: font])
+            // NSAttributedString expresses stroke width as a percentage of the font size.
+            let stroke: CGFloat = 26
+            let scale = min(1, bounds.width / (size.width + fontSize * stroke / 100))
+            let origin = CGPoint(x: -size.width / 2, y: -size.height / 2)
+            context.withCGContext { cg in
+                cg.translateBy(x: bounds.width / 2, y: bounds.height / 2)
+                cg.scaleBy(x: scale, y: scale)
+                cg.setLineJoin(.round)
+                UIGraphicsPushContext(cg)
+                defer { UIGraphicsPopContext() }
+                text.draw(at: origin, withAttributes: [.font: font, .strokeColor: outline, .strokeWidth: stroke])
+                text.draw(at: origin, withAttributes: [.font: font, .foregroundColor: fill])
+            }
         }
     }
 }

@@ -36,12 +36,7 @@ struct FaceIDProtectionSettingsView: View {
                     get: { appLockEnabled },
                     set: { handleAppLockToggle($0) }
                 )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Lock App")
-                        Text("Require \(BiometricAuth.biometryDisplayName) to psyche.")
-                            .font(PsycheTypography.bodySmall)
-                            .foregroundStyle(PsycheColors.textSecondary)
-                    }
+                    Text("Lock App")
                 }
                 .tint(.green)
                 .settingsNovaControlRow()
@@ -70,27 +65,20 @@ struct FaceIDProtectionSettingsView: View {
             }
 
             // MARK: - Per-Session Lock
-            PsycheSettingsNovaSection {
-                Toggle(isOn: $enabled) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Lock Sessions")
-                        Text("Long-press a session in the list to lock it.")
-                            .font(PsycheTypography.bodySmall)
-                            .foregroundStyle(PsycheColors.textSecondary)
-                    }
-                }
-                .tint(.green)
-                .onChange(of: enabled) { newValue in
-                    guard newValue else { return }
-                    Task { @MainActor in
-                        let reason = AppLocalized("Enable \(BiometricAuth.biometryDisplayName) protection for chat sessions")
-                        let ok = await BiometricAuth.authenticate(reason: reason)
-                        if !ok {
-                            enabled = false
+            PsycheSettingsNovaSection(footer: "Long-press a session to lock it.") {
+                Toggle("Lock Sessions", isOn: $enabled)
+                    .tint(.green)
+                    .onChange(of: enabled) { newValue in
+                        guard newValue else { return }
+                        Task { @MainActor in
+                            let reason = AppLocalized("Enable \(BiometricAuth.biometryDisplayName) protection for chat sessions")
+                            let ok = await BiometricAuth.authenticate(reason: reason)
+                            if !ok {
+                                enabled = false
+                            }
                         }
                     }
-                }
-                .settingsNovaControlRow()
+                    .settingsNovaControlRow()
             }
 
             if enabled {

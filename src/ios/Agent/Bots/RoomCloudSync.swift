@@ -86,7 +86,7 @@ private actor RoomCloudTransport {
 
     func sync() async throws -> Int {
         try checkEnabled()
-        let container = CKContainer(identifier: "iCloud.com.imzhien.psyche")
+        let container = try await SyncCloudKit.container()
         let user = try await container.userRecordID().recordName
         let key = "cloudSync.rooms.account"
         if let original = UserDefaults.standard.string(forKey: key), original != user {

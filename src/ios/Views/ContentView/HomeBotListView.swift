@@ -604,12 +604,13 @@ private struct HomeBottomSearchDock: View {
                 .accessibilityIdentifier("home.filter." + kind.rawValue)
             }
         } label: {
-            // Keep the glass material stable while the menu dismisses. Changing
-            // its tint in place used to swap UIKit's snapshot mid-transition.
+            // Leave the outer 3 pt of glass exposed. Animate only the inner
+            // fill so UIKit keeps the same glass snapshot as the menu closes.
             ZStack {
                 Circle()
+                    .inset(by: 3)
                     .fill(PsycheColors.interactivePrimaryBg)
-                    .opacity(controls.filter == nil ? 0 : 1)
+                    .opacity(controls.filter == nil ? 0 : 0.94)
                 PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
                     .foregroundStyle(controls.filter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
             }

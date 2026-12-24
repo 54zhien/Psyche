@@ -33,24 +33,11 @@ struct MountedFoldersSettingsView: View {
 
     var body: some View {
         PsycheSettingsScrollPage {
-            PsycheSettingsNovaSection {
-                InfoBanner()
-                    .settingsNovaControlRow()
-            }
-
             if model.entries.isEmpty {
-                PsycheSettingsNovaSection {
-                    VStack(spacing: PsycheSpacing.smPlus) {
-                        Text("No mounted folders")
-                            .font(.headline)
-                        Text("Tap + to pick a folder from Files (e.g. an Obsidian vault in iCloud Drive).")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                PsycheSettingsNovaSection(footer: "No mounted folders") {
+                    PsycheSettingsNovaActionRow("Choose Folder", icon: .folderPlus) {
+                        showingPicker = true
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, PsycheSpacing.lg)
-                    .settingsNovaControlRow()
                 }
             } else {
                 mountList
@@ -260,21 +247,6 @@ struct MountedFoldersSettingsView: View {
     }
 }
 
-// MARK: - Banner
-
-private struct InfoBanner: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Mount external folders")
-                .font(.subheadline.weight(.semibold))
-            Text("Picked folders are bind-mounted at /var/psyche/mounts/<name>. You can browse them in Browse Files and read/write them directly from the iSH shell, just like /var/psyche/shared. Up to 10 folders can be mounted at a time.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 // MARK: - Row
 
 private struct MountedFolderRow: View {
@@ -381,19 +353,12 @@ private struct AddMountSheet: View {
                         .settingsNovaFooter()
                 }
 
-                PsycheSettingsNovaSection("Permissions") {
-                    Toggle(isOn: $allowWrite) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Allow writes")
-                            Text(allowWrite
-                                ? AppLocalized("AI, shell, and Files browser can modify files in this mount.")
-                                : AppLocalized("This mount will be exposed as read-only. Useful for reference vaults you don't want the AI to touch."))
-                                .font(PsycheTypography.bodySmall)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                        }
-                    }
-                    .tint(.green)
-                    .settingsNovaControlRow()
+                PsycheSettingsNovaSection("Permissions", footer: allowWrite
+                    ? "AI, shell, and Files browser can modify files in this mount."
+                    : "Read-only") {
+                    Toggle("Allow writes", isOn: $allowWrite)
+                        .tint(.green)
+                        .settingsNovaControlRow()
                 }
 
                 SettingsNovaEditorActions(

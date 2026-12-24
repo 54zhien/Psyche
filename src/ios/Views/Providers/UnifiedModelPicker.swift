@@ -101,6 +101,7 @@ struct ModelPickerConfig {
     var currentEntryId: (@MainActor () -> String?)?
 
     var onSelect: (@MainActor (ModelEntry) -> Void)?
+    var onClear: (@MainActor () -> Void)?
     var onAddMulti: (@MainActor (Set<String>) -> Void)?
 
     enum Mode { case single, multi }
@@ -669,10 +670,9 @@ struct UnifiedModelPicker: View {
         Button {
             quickTestEntry = entry
         } label: {
-            PsycheIconView(systemName: "bolt.badge.checkmark")
-                .font(.system(size: 15, weight: .medium))
+            PsycheIconView(systemName: "bolt.badge.checkmark", size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconSecondary)
-                .frame(width: 32, height: 32)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -694,6 +694,13 @@ struct UnifiedModelPicker: View {
                 }
                 .font(.body.weight(.semibold))
                 .disabled(selectedEntryIds.isEmpty)
+            }
+        } else if let clear = config.onClear {
+            // Pushed settings pickers already have Back and dismiss on selection.
+            if config.currentEntryId?() != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Clear") { clear() }
+                }
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
@@ -775,20 +782,21 @@ struct UnifiedModelPicker: View {
                         _ = collapsedInstanceIds.remove(item.instance.id)
                     }
                 } label: {
-                    HStack(spacing: PsycheSpacing.xsPlus) {
-                        PsycheIconView(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                            .accessibilityHidden(true)
+                    HStack(spacing: PsycheSpacing.sm) {
                         Text(AppLocalized("Show \(item.entries.count) models"))
-                            .font(PsycheTypography.bodySmall.monospacedDigit())
+                            .font(PsycheTypography.sectionHeader.monospacedDigit())
+                        PsycheIconView(systemName: "chevron.down", size: 12)
+                            .accessibilityHidden(true)
                     }
+                    .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.sm)
+                    .contentShape(Rectangle())
                     .foregroundStyle(PsycheColors.textAccent)
                 }
                 .modelPickerRow(settings: usesSettingsChrome,
                                 position: settingsPosition(visibleEntries.count, of: rowCount))
             }
         } header: {
-            HStack(spacing: 8) {
+            HStack(spacing: PsycheSpacing.md) {
                 if !VoiceProviderResolver.isSystemEntry(item.instance.id) {
                     ProviderBrandMark(brand: ProviderBrand.resolve(item.instance), size: 28)
                 }
@@ -866,39 +874,33 @@ struct UnifiedModelPicker: View {
         // Tap-gesture pattern (not a Button wrapper) so the trailing Quick Test
         // Button nests correctly — a Button inside a Button's label doesn't route
         // taps in SwiftUI.
-        return HStack(spacing: PsycheSpacing.smPlus) {
+        return HStack(spacing: PsycheSpacing.md) {
                 PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
                     .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
                     .accessibilityHidden(true)
 
-                PsycheIconView(systemName: traits.iconSymbol, size: 11)
-                    .foregroundStyle(
-                        VoiceProviderResolver.isSystemEntry(entry.providerInstanceId)
-                            ? PsycheCategoryTint.blue.color
-                            : PsycheProviderVisuals.tint(forProviderName: entry.model.provider).color
-                    )
-                    .frame(width: 14)
-                    .accessibilityHidden(true)
+                if traits.iconSymbol != "circle.fill" {
+                    PsycheIconView(systemName: traits.iconSymbol, size: 14)
+                        .foregroundStyle(
+                            VoiceProviderResolver.isSystemEntry(entry.providerInstanceId)
+                                ? PsycheCategoryTint.blue.color
+                                : PsycheProviderVisuals.tint(forProviderName: entry.model.provider).color
+                        )
+                        .accessibilityHidden(true)
+                }
 
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: PsycheSpacing.xs) {
-                        Text(entry.model.displayName)
-                            .font(PsycheTypography.bodyMedium)
-                            .foregroundStyle(disabled ? PsycheColors.textTertiary : PsycheColors.textPrimary)
-                    }
+                VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
+                    Text(entry.model.displayName)
+                        .font(PsycheTypography.titleSmall)
+                        .foregroundStyle(disabled ? PsycheColors.textTertiary : PsycheColors.textPrimary)
                     let badges = traits.subtitle == nil ? modalityBadges(entry.model) : []
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 4) {
+                        HStack(spacing: PsycheSpacing.xsPlus) {
                             entryRowSubtitle(entry, traits: traits)
                                 .fixedSize(horizontal: true, vertical: false)
-                            if !badges.isEmpty {
-                                Text("·")
-                                    .font(PsycheTypography.labelSmall)
-                                    .foregroundStyle(PsycheColors.textTertiary)
-                            }
                             entryRowTags(badges, disabled: disabled)
                         }
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
                             entryRowSubtitle(entry, traits: traits)
                             if !badges.isEmpty || disabled {
                                 HStack(spacing: 4) {
@@ -944,8 +946,8 @@ struct UnifiedModelPicker: View {
             // Subtitle from traits (e.g. "iOS built-in, works offline")
             // for built-ins; the raw model id for cloud models.
             Text(traits.subtitle ?? entry.model.id)
-                .font(PsycheTypography.labelSmall)
-                .foregroundStyle(PsycheColors.textTertiary)
+                .font(PsycheTypography.bodySmall)
+                .foregroundStyle(PsycheColors.textSecondary)
         }
     }
 

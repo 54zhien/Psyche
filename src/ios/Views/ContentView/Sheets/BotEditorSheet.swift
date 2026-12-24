@@ -323,7 +323,7 @@ struct BotEditorSheet: View {
                 let levels = thinkingSteps
                 if !levels.isEmpty {
                     PsycheSettingsNovaDivider()
-                    BotThinkingControl(levels: levels, color: flatColor, selection: $thinkingLevel)
+                    BotThinkingControl(levels: levels, selection: $thinkingLevel)
                         .padding(.bottom, 14)
                 }
             }

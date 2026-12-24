@@ -30,8 +30,6 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
 
     // MARK: - Configuration
 
-    static let containerIdentifier = "iCloud.com.imzhien.psyche"
-
     /// Fixed zone names. Never include device id.
     nonisolated static let sharedZoneName  = "psyche-shared"
     nonisolated static let devicesZoneName = "psyche-devices"
@@ -89,7 +87,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
 
     // MARK: - State
 
-    private let container: CKContainer
+    let container: CKContainer
     var syncEngine: CKSyncEngine?
     var stateSerialization: CKSyncEngine.State.Serialization?
     let stateURL: URL
@@ -350,8 +348,8 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
 
     // MARK: - Init
 
-    override init() {
-        self.container = CKContainer(identifier: Self.containerIdentifier)
+    init(container: CKContainer) {
+        self.container = container
         let dir = FileManager.default
             .urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PsycheChat/cloud-sync-v2", isDirectory: true)

@@ -899,7 +899,7 @@ final class MigrationEngine {
     /// permanent failure. [T-ios-icloud-v1v2-migration-fails]
     @available(iOS 17.0, *)
     private static func countCloudSessionsV2() async -> Int? {
-        let container = CKContainer(identifier: ICloudSharedZoneTransport.containerIdentifier)
+        guard let container = try? SyncCloudKit.container() else { return nil }
         let zoneID = CKRecordZone.ID(zoneName: ICloudSharedZoneTransport.sharedZoneName)
         let query = CKQuery(recordType: "SessionV2", predicate: NSPredicate(value: true))
         do {
@@ -1170,7 +1170,7 @@ enum V1FetcherShim {
     static func countOwnZone() async throws -> Int {
         let myDeviceId = DeviceIdentity.deviceId
         let zoneID = CKRecordZone.ID(zoneName: "device-\(myDeviceId)")
-        let container = CKContainer(identifier: ICloudSharedZoneTransport.containerIdentifier)
+        let container = try SyncCloudKit.container()
         let db = container.privateCloudDatabase
 
         // v1 record types in the device-<id> zone, paired with a
@@ -1286,7 +1286,7 @@ enum V1FetcherShim {
             owner.markPurged(zoneName: zoneName)
             // Read back. `allRecordZones` is the same call the inventory uses,
             // so "gone here" means "gone in the list the user is looking at".
-            let container = CKContainer(identifier: ICloudSharedZoneTransport.containerIdentifier)
+            let container = try SyncCloudKit.container()
             let remaining = try await container.privateCloudDatabase.allRecordZones()
             if remaining.contains(where: { $0.zoneID.zoneName == zoneName }) {
                 logger.error("[SyncMigration] zone \(zoneName) reappeared after delete — engine re-created it")
@@ -1369,7 +1369,7 @@ enum V1FetcherShim {
 
     static func deleteOwnZone(zoneName: String) async throws {
         if #available(iOS 17.0, *) {
-            let container = CKContainer(identifier: ICloudSharedZoneTransport.containerIdentifier)
+            let container = try SyncCloudKit.container()
             let zoneID = CKRecordZone.ID(zoneName: zoneName)
             do {
                 _ = try await container.privateCloudDatabase.deleteRecordZone(withID: zoneID)
@@ -1396,7 +1396,7 @@ enum V1FetcherShim {
     /// the "iCloud Zones" inventory + per-zone delete control.
     @available(iOS 17.0, *)
     static func listAllZones() async throws -> [ZoneInfo] {
-        let container = CKContainer(identifier: ICloudSharedZoneTransport.containerIdentifier)
+        let container = try SyncCloudKit.container()
         let zones = try await container.privateCloudDatabase.allRecordZones()
         let myDeviceId = DeviceIdentity.deviceId
         let myZoneName = "device-\(myDeviceId)"

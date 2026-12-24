@@ -270,11 +270,29 @@ private struct ChatTitlePortrait: View {
         return work.phase
     }
 
+    /// Balance the visible outlines in the 44 pt pill. Bloub's canvas also
+    /// includes transparent space for motion, which varies by silhouette.
+    private var portraitMetrics: (size: CGFloat, offsetY: CGFloat) {
+        switch bot.flatShape {
+        case .square, .squircle: return (29, 0)
+        case .circle, .diamond, .hexagon: return (31, 0)
+        case .pentagon: return (31, 0.5)
+        case .pebble: return (32, 0)
+        case .capsule, .droplet: return (33, 0)
+        case .triangle: return (33, 1)
+        case .cloud: return (33, -1)
+        case .ghost: return (33, -0.5)
+        case .jellyfish, .octopus: return (33, 0.5)
+        }
+    }
+
     var body: some View {
-        let motion = mode
-        BloubAvatar(name: bot.name, size: 42, botID: bot.id,
-                    activity: motion, live: true,
+        let metrics = portraitMetrics
+        BloubAvatar(name: bot.name, size: metrics.size, botID: bot.id,
+                    activity: mode, live: true,
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+            .offset(y: metrics.offsetY)
+            .frame(width: 32, height: 32)
     }
 }
 

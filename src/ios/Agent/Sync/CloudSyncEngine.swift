@@ -5,6 +5,33 @@ import os.log
 
 private let logger = AppLogger(category: "CloudSync")
 
+/// All sync paths share the same signed container. A rejected initialization
+/// can unwind CloudKit's dispatch_once. Do not enter it again in this process.
+@MainActor
+enum SyncCloudKit {
+    struct Unavailable: LocalizedError {
+        static let message = "Can't open the iCloud container. Check the app's CloudKit signing entitlements."
+        var errorDescription: String? { AppLocalized(String.LocalizationValue(Self.message)) }
+    }
+
+    private static var opened: CKContainer?
+    private(set) static var failure: Unavailable?
+
+    static func container() throws -> CKContainer {
+        if let opened { return opened }
+        if let failure { throw failure }
+        var reason: NSString?
+        guard let container = PsycheOpenCloudContainer("iCloud.com.imzhien.psyche", &reason) else {
+            let error = Unavailable()
+            failure = error
+            logger.error("[CloudSync] CloudKit container initialization failed: \(reason ?? "unknown")")
+            throw error
+        }
+        opened = container
+        return container
+    }
+}
+
 // MARK: - CloudSyncEngine
 
 @available(iOS 17.0, *)
@@ -12,7 +39,6 @@ private let logger = AppLogger(category: "CloudSync")
 final class CloudSyncEngine: ObservableObject {
     static let shared = CloudSyncEngine()
 
-    lazy var container = CKContainer(identifier: "iCloud.com.imzhien.psyche")
     let devicesZoneName = "devices"
 
     var syncEngine: CKSyncEngine?

@@ -1,4 +1,5 @@
 import Foundation
+import CloudKit
 
 private let logger = AppLogger(category: "SyncCore")
 
@@ -10,7 +11,7 @@ private let logger = AppLogger(category: "SyncCore")
 /// Gated by `UserDefaults.cloudSync.v2.enabled` (default false). When
 /// disabled, this function is a no-op and v1 CloudSyncEngine continues
 /// to drive sync. Once the flag flips on, v1 is paused and v2 takes over
-/// (at app start; an in-place hot-swap mid-session is not supported).
+/// at app start or when the user enables sync in Settings.
 enum SyncV2Bootstrap {
 
     /// [T-ios-icloud-ckrecordid-nilname-crash] Per-step guard for the
@@ -64,8 +65,11 @@ enum SyncV2Bootstrap {
         return UserDefaults.standard.bool(forKey: key)
     }
 
-    static func setEnabled(_ enabled: Bool) {
-        let prev = UserDefaults.standard.object(forKey: "cloudSync.v2.enabled") as? Bool ?? true
+    @MainActor
+    static func setEnabled(_ requested: Bool) {
+        // Do not persist an opt-in that would crash again on the next launch.
+        let enabled = requested && (try? SyncCloudKit.container()) != nil
+        let prev = isEnabled
         UserDefaults.standard.set(enabled, forKey: "cloudSync.v2.enabled")
         logger.info("[SyncCore] v2 enabled flag set to \(enabled) (was \(prev))")
         // When the user disables iCloud Sync, stop the active SyncCore +
@@ -73,10 +77,9 @@ enum SyncV2Bootstrap {
         // fetch/push fires until they opt back in. Without this, the
         // engine keeps running with stale credentials for the rest of
         // the launch — the indicator hides via @AppStorage observation,
-        // but background CKQuery traffic continues. Re-enabling still
-        // requires a relaunch because boot wiring is non-idempotent.
-        if prev == true && enabled == false {
-            Task { @MainActor in RoomCloudSync.shared.stop() }
+        // but background CKQuery traffic continues.
+        if prev && !enabled {
+            RoomCloudSync.shared.stop()
             if #available(iOS 17.0, *) {
                 Task { await SyncCore.shared.stop() }
             }
@@ -88,7 +91,7 @@ enum SyncV2Bootstrap {
         // Bootstrap is now idempotent (SyncCore.register dedups by name,
         // type/hydrator registries overwrite-as-self, SyncCore.start
         // guards on isRunning), so it is safe to invoke from here.
-        if prev == false && enabled == true {
+        if !prev && enabled {
             if #available(iOS 17.0, *) {
                 Task { @MainActor in
                     await SyncV2Bootstrap.startIfEnabled()
@@ -180,6 +183,12 @@ enum SyncV2Bootstrap {
             return
         }
 
+        // An earlier build may have saved "on" before opening the container.
+        guard let container = try? SyncCloudKit.container() else {
+            setEnabled(false)
+            return
+        }
+
         logger.info("[SyncCore] v2 startup STEP=begin")
 
         RoomCloudSync.shared.schedule()
@@ -205,7 +214,7 @@ enum SyncV2Bootstrap {
         logger.info("[SyncCore] v2 startup STEP=hydratorsRegistered")
 
         // 3. Wire transports (cheap — no network yet).
-        let transport = ICloudSharedZoneTransport()
+        let transport = ICloudSharedZoneTransport(container: container)
         SyncCore.shared.register(transport)
         // LAN skeleton stays unregistered (LANTransport.isImplemented = false).
         logger.info("[SyncCore] v2 startup STEP=transportRegistered")
@@ -244,6 +253,10 @@ enum SyncV2Bootstrap {
             //      anything `runGuarded` re-throws (currently nothing).
             do {
                 try? await Task.sleep(nanoseconds: UInt64(bootDelay * 1_000_000_000))
+                guard isEnabled else {
+                    SyncCore.shared.bootDelayUntil = nil
+                    return
+                }
                 logger.info("[SyncCore] v2 startup STEP=coreStart begin (post-delay)")
                 await runGuarded("coreStart") {
                     await SyncCore.shared.start()

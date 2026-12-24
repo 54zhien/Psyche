@@ -94,6 +94,12 @@ extension CloudSyncEngine {
             return
         }
 
+        guard let container = try? SyncCloudKit.container() else {
+            isEnabled = false
+            syncStatus = .error(SyncCloudKit.Unavailable().localizedDescription)
+            return
+        }
+
         logger.info("[CloudSync] Starting sync engine for device \(DeviceIdentity.zoneName)")
 
         // Set zone name on ChatStore so markDirty() works
@@ -467,6 +473,7 @@ extension CloudSyncEngine {
     ///
     /// Guarded by two UI confirmations — see CloudSyncSettingsView.
     func deleteAllCloudData() async throws {
+        let container = try SyncCloudKit.container()
         logger.warning("[CloudSync] Delete iCloud Data: STARTING destructive wipe")
         syncStatus = .syncing
         // [T-icloud-zone-delete-resurrect] This flow ends by re-uploading into

@@ -143,8 +143,8 @@ extension DebugJSONRPC {
             query.sortDescriptors = [NSSortDescriptor(key: key, ascending: sortAscending)]
         }
         let zoneID = CKRecordZone.ID(zoneName: zoneName)
-        let container = CKContainer(identifier: "iCloud.com.imzhien.psyche")
         do {
+            let container = try await SyncCloudKit.container()
             let result = try await container.privateCloudDatabase.records(
                 matching: query,
                 inZoneWith: zoneID,
@@ -197,8 +197,8 @@ extension DebugJSONRPC {
     /// (psyche-shared / psyche-devices / psyche-secrets) when migration
     /// counters look suspect.
     func handleSyncAllZones() async -> Any {
-        let container = CKContainer(identifier: "iCloud.com.imzhien.psyche")
         do {
+            let container = try await SyncCloudKit.container()
             let zones = try await container.privateCloudDatabase.allRecordZones()
             return [
                 "ok": true,
@@ -245,8 +245,9 @@ extension DebugJSONRPC {
     ///   recordTypes (optional): override the default per-zone type
     ///     list. Useful for ad-hoc probes.
     func handleSyncZoneStats(params: [String: Any]) async -> Any {
-        let containerId = "iCloud.com.imzhien.psyche"
-        let container = CKContainer(identifier: containerId)
+        guard let container = try? await SyncCloudKit.container() else {
+            return ["ok": false, "error": SyncCloudKit.Unavailable().localizedDescription] as [String: Any]
+        }
         let db = container.privateCloudDatabase
 
         // Resolve zone list.

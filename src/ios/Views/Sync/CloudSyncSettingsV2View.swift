@@ -12,6 +12,7 @@ struct CloudSyncSettingsV2View: View {
     @AppStorage("cloudSync.v2.rooms") private var syncRooms = false
     @ObservedObject private var roomSync = RoomCloudSync.shared
     @State private var v2Enabled: Bool = false
+    @State private var syncUnavailable = false
     @State private var deviceName: String = ""
     @State private var deviceNameDraft: String = ""
     @State private var showDeviceNameEditor: Bool = false
@@ -36,7 +37,12 @@ struct CloudSyncSettingsV2View: View {
             if v2Enabled {
                 deviceSection
                 uploadSection
-                roomSyncSection
+                VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
+                    roomSyncSection
+                    if syncRooms, categoriesEnabled[.chatSessions] != false, !roomSync.status.isEmpty {
+                        Text(verbatim: roomSync.status).settingsNovaFooter()
+                    }
+                }
                 remoteDevicesSection
             }
         }
@@ -91,17 +97,20 @@ struct CloudSyncSettingsV2View: View {
         let enabled = Binding(
             get: { v2Enabled },
             set: { newValue in
-                if #available(iOS 17.0, *) { SyncV2Bootstrap.setEnabled(newValue) }
-                v2Enabled = newValue
+                guard #available(iOS 17.0, *) else { return }
+                SyncV2Bootstrap.setEnabled(newValue)
+                refreshSyncStatus()
             }
         )
-        return PsycheSettingsNovaSection(footer: "Toggle takes effect on next app launch.") {
+        return PsycheSettingsNovaSection(footer: syncUnavailable
+            ? LocalizedStringKey(SyncCloudKit.Unavailable.message) : nil) {
             PsycheSettingsNovaToggleRow("Enable iCloud Sync", systemImage: nil, isOn: enabled)
                 .tint(.green)
                 .accessibilityRepresentation {
                     Toggle("Enable iCloud Sync", isOn: enabled)
                 }
-            if !statusText.isEmpty {
+                .disabled(syncUnavailable && !v2Enabled)
+            if !syncUnavailable && !statusText.isEmpty {
                 PsycheSettingsNovaDivider()
                 PsycheSettingsNovaNavRow("Status", systemImage: nil) {
                     Text(verbatim: AppLocalized(String.LocalizationValue(statusText)))
@@ -124,9 +133,6 @@ struct CloudSyncSettingsV2View: View {
             if syncRooms, categoriesEnabled[.chatSessions] != false {
                 PsycheSettingsNovaDivider()
                 Button("Sync now") { roomSync.schedule(immediate: true) }
-                if !roomSync.status.isEmpty {
-                    Text(verbatim: roomSync.status).font(.footnote).foregroundStyle(.secondary)
-                }
             }
         }
     }
@@ -191,14 +197,13 @@ struct CloudSyncSettingsV2View: View {
             }
     }
 
+    @ViewBuilder
     private var remoteDevicesSection: some View {
-        PsycheSettingsNovaSection("Other Devices") {
-            if remoteDevices.isEmpty {
-                Text("No other devices found yet. Devices appear here once they enable iCloud Sync.")
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.textSecondary)
-                    .settingsNovaControlRow()
-            } else {
+        if remoteDevices.isEmpty {
+            Text("No other devices found yet. Devices appear here once they enable iCloud Sync.")
+                .settingsNovaFooter()
+        } else {
+            PsycheSettingsNovaSection("Other Devices") {
                 ForEach(remoteDevices, id: \.id) { device in
                     if device.id != remoteDevices.first?.id {
                         PsycheSettingsNovaDivider()
@@ -269,10 +274,17 @@ struct CloudSyncSettingsV2View: View {
     }
 
     @MainActor
-    private func refresh() async {
+    private func refreshSyncStatus() {
+        syncUnavailable = SyncCloudKit.failure != nil
         if #available(iOS 17.0, *) {
             v2Enabled = SyncV2Bootstrap.isEnabled
+            statusText = v2Enabled ? (SyncCore.shared.isRunning ? "Running" : "Starting") : "Off"
         }
+    }
+
+    @MainActor
+    private func refresh() async {
+        refreshSyncStatus()
         deviceName = UploadPolicy.customDeviceName ?? DeviceIdentity.deviceName
         for cat in UploadPolicy.Category.allCases {
             categoriesEnabled[cat] = UploadPolicy.isEnabled(cat)
@@ -282,11 +294,6 @@ struct CloudSyncSettingsV2View: View {
         let me = DeviceIdentity.deviceId
         let all = await ChatStore.shared.listSyncDevices()
         remoteDevices = all.filter { $0.id != me }.sorted { $0.lastSeen > $1.lastSeen }
-        if #available(iOS 17.0, *), v2Enabled {
-            statusText = SyncCore.shared.isRunning ? "Running" : "Starting"
-        } else {
-            statusText = "Off"
-        }
     }
 
     /// Whenever the user changes their upload preferences or device

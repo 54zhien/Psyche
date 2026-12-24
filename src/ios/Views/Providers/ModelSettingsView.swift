@@ -43,14 +43,9 @@ struct ModelSettingsView: View {
                 onSelect: { entry in
                     guard store.availableEntry(entry.id) != nil else { return }
                     entryId.wrappedValue = entry.id
-                }
+                },
+                onClear: { entryId.wrappedValue = nil }
             ))
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Clear") { entryId.wrappedValue = nil }
-                        .disabled(entryId.wrappedValue == nil)
-                }
-            }
         } label: {
             LabeledContent(title, value: selectionLabel(for: entryId.wrappedValue))
         }
