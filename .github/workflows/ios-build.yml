@@ -160,6 +160,15 @@ jobs:
             -o "$RUNNER_TEMP/psyche-bot-mcp-guard-checks"
           "$RUNNER_TEMP/psyche-bot-mcp-guard-checks"
 
+      - name: Verify room writes, recovery, history and migration
+        run: |
+          set -euo pipefail
+          python3 -I scripts/ios-unit-tests/room_reliability.py
+          python3 -I scripts/ios-unit-tests/room_reliability.py --schema "$RUNNER_TEMP/rooms.sql"
+          xcrun swiftc -parse-as-library src/ios/Agent/Bots/{BotModels,BotPeerRoster,BotRoomEngine,BotRoomModels,ChatStore+Rooms,ChatStore+RoomDeliveries,ChatStore+RoomHistory}.swift \
+            scripts/ios-unit-tests/room_store.swift -lsqlite3 -o "$RUNNER_TEMP/check-rooms"
+          "$RUNNER_TEMP/check-rooms" "$RUNNER_TEMP/rooms.sql"
+
       - name: Verify BackupBotRecord wire format
         run: |
           set -euo pipefail

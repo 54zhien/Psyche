@@ -151,6 +151,10 @@ struct AIChatView: View {
     var draftId: String? = nil
     /// If non-nil, this is a read-only view of a remote device's session.
     var remoteDeviceId: String? = nil
+    var historyMessageId: String? = nil
+    @State private var didRequestHistoryNavigation = false
+    @State var showFirstRunAccess = false
+    @ObservedObject private var firstRunBots = BotStore.shared
     @EnvironmentObject var shareCoordinator: ShareCoordinator
     @StateObject var cached: CachedViewModel
     /// [T-ios-crash-objectdestroy-composer-uaf] Relay for the composer's key
@@ -180,10 +184,11 @@ struct AIChatView: View {
         )
     }
 
-    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil) {
+    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil, historyMessageId: String? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
+        self.historyMessageId = historyMessageId
         // [T-ios-aichatview-eager-cachedvm] Build the CachedViewModel INSIDE the
         // StateObject autoclosure so SwiftUI only constructs it the first time
         // this view's StateObject is created — NOT on every struct re-init.
@@ -562,6 +567,14 @@ struct AIChatView: View {
     /// `body`: with the inline `.toolbar` the ~80-modifier chain plus its
     /// closures exceeded the Swift type checker's time budget.
     private func handleViewAppear() {
+        if let historyMessageId, !didRequestHistoryNavigation {
+            didRequestHistoryNavigation = true
+            vm.pendingHistoryMessageId = historyMessageId
+            vm.historyTargetMissing = false
+            if vm.isProcessing {
+                DispatchQueue.main.async { vm.historyNavigationSignal.send() }
+            }
+        }
         wireComposerActions()
         // [Psyche#433] Back on screen with a page popped off it: this
         // new chat is in use again, so no other new chat may take it.
@@ -596,7 +609,8 @@ struct AIChatView: View {
         if let sessionId { AIChatViewModel.activeSessionId = sessionId }
         vm.ensureKernelBooted()
         if let sessionId {
-            if cached.isNew || (vm.messages.isEmpty && !vm.isLoadingSession) {
+            if cached.isNew || (vm.messages.isEmpty && !vm.isLoadingSession)
+                || (vm.pendingHistoryMessageId != nil && !vm.isProcessing && !vm.isLoadingSession) {
                 // Load session if: (a) VM is freshly created, or (b) cache hit but messages
                 // are empty — this can happen on iOS 16 where NavigationStack may recreate
                 // @StateObject unexpectedly, causing isNew=false but an empty VM.
@@ -649,7 +663,7 @@ struct AIChatView: View {
                 let mountElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
                 // Cached VM already has messages — trigger scroll-to-bottom
                 // since isLoadingSession won't transition and its onChange won't fire.
-                if !vm.messages.isEmpty {
+                if !vm.messages.isEmpty && historyMessageId == nil {
                     vm.forceScrollToBottom.send()
                 }
                 let totalElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
@@ -1329,6 +1343,20 @@ struct AIChatView: View {
         }
         .onAppear {
             handleViewAppear()
+            _ = requestFirstRunAccessIfNeeded()
+        }
+        .onChange(of: vm.activeBotId) { _ in _ = requestFirstRunAccessIfNeeded() }
+        .onChange(of: firstRunBots.needsMainBotAccessChoice) { _ in _ = requestFirstRunAccessIfNeeded() }
+        .sheet(isPresented: $showFirstRunAccess) {
+            BotFirstRunAccessSheet(sessionId: vm.sessionId)
+        }
+        .alert(AppLocalized("Message unavailable"), isPresented: Binding(
+            get: { vm.historyTargetMissing },
+            set: { vm.historyTargetMissing = $0 }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(AppLocalized("This message may have been deleted. The conversation is still available."))
         }
         .observingQuickActions(modifier: quickActionObserver)
         .onChange(of: vm.sessionId) { _ in

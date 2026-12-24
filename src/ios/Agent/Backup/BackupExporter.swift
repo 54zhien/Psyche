@@ -130,26 +130,12 @@ actor BackupExporter {
                             onBackupId: (@Sendable (String) -> Void)? = nil,
                             progress: (@Sendable (String) -> Void)?,
                             progressDetailed: (@Sendable (String, Bool) -> Void)? = nil) async throws -> Summary {
-        // [T-backup-credentials-without-encryption] Credentials ship whether or
-        // not the package is encrypted.
-        //
-        // This used to refuse the combination outright (§3.3 / §5.4: "a package
-        // that carries credentials MUST be encrypted"). The rule cost more than
-        // it bought: a backup taken without a passphrase — which is the default
-        // — restored 19 providers with no keys and 38 environment variables
-        // with no values, so the thing a user most needs a backup FOR was the
-        // one thing it did not carry. The product decision is that a backup
-        // should restore a working device by default; a user who wants a
-        // shareable copy without keys can still say so explicitly, via
-        // `includeCredentials: false`.
-        //
-        // What replaces the rule is disclosure, not enforcement: the export UI
-        // states plainly that an unencrypted package contains readable keys
-        // (BackupSettingsView's encryption footer), and `exportProviders` logs
-        // the same at warning level. Base64 is an encoding, not protection —
-        // that has to be said where the user chooses, not enforced by silently
-        // dropping their data.
         let hasPassphrase = !(options.passphrase ?? "").isEmpty
+        if BackupCredentialScope.requiresPassphrase(categories: options.categories,
+                                                     includeCredentials: options.includeCredentials),
+           !hasPassphrase {
+            throw BackupError.writeFailed("A passphrase is required to include credentials", underlying: nil)
+        }
 
         let started = Date()
 
@@ -174,13 +160,16 @@ actor BackupExporter {
             options.snapshotAt = resumed.snapshotAt
             logger.info("[Backup] resuming interrupted export id=\(backupId) snapshotAt=\(resumed.snapshotAt)")
         } else {
+            if let old = BackupExportJournal.interrupted() {
+                BackupExportJournal.finish(backupId: old.backupId)
+            }
             backupId = UUID().uuidString
             BackupExportJournal.begin(.init(
                 backupId: backupId, startedAt: started, snapshotAt: options.snapshotAt,
                 categories: options.categories.map(\.rawValue).sorted(),
                 includeCredentials: options.includeCredentials,
                 maxFileBytes: options.maxFileBytes,
-                encrypted: hasPassphrase))
+                encrypted: hasPassphrase, credentialPolicyVersion: 2))
         }
         onBackupId?(backupId)
 
@@ -210,6 +199,10 @@ actor BackupExporter {
         defer { if completed { BackupExportJournal.finish(backupId: backupId) } }
 
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        // Resumable staging can contain private chats and user-authored
+        // request parameters. Protect it while the device is locked.
+        try fm.setAttributes([.protectionKey: FileProtectionType.complete],
+                             ofItemAtPath: staging.path)
         let dataDir = staging.appendingPathComponent("data", isDirectory: true)
         try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
 
@@ -330,7 +323,7 @@ actor BackupExporter {
             try await exportBots(dataDir: dataDir, trees: trees)
         }
         try await run(.providers, AppLocalized("Exporting providers…")) {
-            try await exportProviders(dataDir: dataDir, staging: staging,
+            try await exportProviders(dataDir: dataDir,
                                       includeCredentials: options.includeCredentials)
         }
         try await run(.mcpServers, AppLocalized("Exporting MCP servers…")) {
@@ -339,25 +332,6 @@ actor BackupExporter {
         try await run(.environmentVariables,
                       AppLocalized("Exporting environment variables…")) {
             try await exportEnvironmentVariables(dataDir: dataDir)
-        }
-        // [T-backup-credentials-without-encryption] `secrets.json` for a
-        // selection that carries credentials but NOT `.providers`.
-        //
-        // The file used to be written only inside `exportProviders`, so a user
-        // who backed up environment variables without also selecting providers
-        // got `env_vars.json` — names, no values — and no warning that the
-        // values had been dropped. That held even WITH a passphrase, because
-        // the old guard also keyed off `.providers`, so the one combination
-        // that should obviously have worked silently did not.
-        //
-        // Runs after the three category stages so it sees the same store state
-        // they exported, and skips itself when `.providers` already wrote the
-        // file (`writeSecrets` is idempotent on the path, but doing the
-        // Keychain reads twice is pure waste).
-        if options.includeCredentials,
-           !options.categories.contains(.providers),
-           options.categories.contains(where: Self.credentialBearingCategories.contains) {
-            try await writeSecrets(staging: staging)
         }
         // [2026-08-15] Not reached in normal use: `.voiceCorrections` is absent
         // from `BackupCategory.backupable`, so it never appears in
@@ -403,6 +377,11 @@ actor BackupExporter {
             let salt = BackupCrypto.makeSalt()
             let kdf = BackupCrypto.currentKDF(salt: salt)
             let derived = try BackupCrypto.deriveKeys(passphrase: passphrase, kdf: kdf)
+            let scope = BackupCredentialScope(categories: options.categories,
+                                              includeCredentials: options.includeCredentials)
+            if scope.providers || scope.environment || scope.mcp {
+                try await writeEncryptedSecrets(staging: staging, scope: scope, keys: derived)
+            }
             try encryptStagedMembers(in: staging, keys: derived)
             encryption = BackupManifest.Encryption(
                 scheme: BackupCrypto.scheme, kdf: kdf, verifier: derived.verifier)
@@ -507,7 +486,8 @@ actor BackupExporter {
         guard FileManager.default.fileExists(atPath: staging.path) else { return nil }
 
         let wantsEncryption = !(options.passphrase ?? "").isEmpty
-        guard marker.categories == options.categories.map(\.rawValue).sorted(),
+        guard marker.credentialPolicyVersion == 2,
+              marker.categories == options.categories.map(\.rawValue).sorted(),
               marker.maxFileBytes == options.maxFileBytes,
               marker.includeCredentials == options.includeCredentials,
               marker.encrypted == wantsEncryption
@@ -555,6 +535,9 @@ actor BackupExporter {
         let store = ChatStore.shared
         let sessionIds = await store.allSessionIds()
         let tombstoned = Set(await store.tombstonedSessionIds())
+        let rooms = await store.listRooms()
+        let roomsById = Dictionary(uniqueKeysWithValues: rooms
+            .filter { $0.createdAt <= snapshotAt }.map { ($0.id, $0) })
 
         // Chats is the only category that runs long enough to need live
         // progress — the rest finish inside a second. Counted against the
@@ -593,6 +576,13 @@ actor BackupExporter {
             // would otherwise appear to stall just before finishing.
             reporter.step()
             guard let session = await store.getSession(sid) else { continue }
+            // Room worker sessions are useful only while their room and
+            // membership exist. Never export an orphan as an ordinary chat.
+            if session.source == "room" {
+                guard let bot = session.botId,
+                      let roomId = BotRoom.roomId(sessionId: sid, botId: bot),
+                      roomsById[roomId]?.memberBotIds.contains(bot) == true else { continue }
+            }
             // Snapshot cut-off: a session created/updated after the user
             // pressed Create Backup is not part of this backup's view of the
             // data. Excluding the whole session (rather than trimming its
@@ -644,6 +634,49 @@ actor BackupExporter {
             try folders.write(BackupRecordEnvelope(t: "FolderV2", d: folder))
         }
 
+        let roomWriter = BackupJSONLWriter(directory: dataDir, baseName: "rooms")
+        let roomMessages = BackupJSONLWriter(directory: dataDir, baseName: "room_messages")
+        defer { try? roomWriter.close(); try? roomMessages.close() }
+        var attachmentPaths = Set<String>()
+        for listed in rooms where listed.createdAt <= snapshotAt {
+            try Task.checkCancellation()
+            guard BackupRoomArchive.validRoomId(listed.id),
+                  let archive = await store.roomArchive(roomId: listed.id) else {
+                throw BackupError.writeFailed("Could not archive a shared room", underlying: nil)
+            }
+            try roomWriter.write(BackupRecordEnvelope(t: "RoomV1", d: archive.room))
+            for message in archive.messages where message.createdAt <= snapshotAt {
+                try roomMessages.write(BackupRecordEnvelope(t: "RoomMessageV1", d: message))
+                messageCount += 1
+                for attachment in message.attachments {
+                    guard let path = BackupRoomArchive.attachmentPath(roomId: listed.id, attachment: attachment) else {
+                        throw BackupError.writeFailed("Invalid room attachment path", underlying: nil)
+                    }
+                    guard attachmentPaths.insert(path).inserted else { continue }
+                    let source = BotRoomAttachmentStorage.fileURL(for: attachment)
+                    let roomDir = BotRoomAttachmentStorage.directory(forRoomId: listed.id)
+                        .resolvingSymlinksInPath().standardizedFileURL.path
+                    let resolved = source.resolvingSymlinksInPath().standardizedFileURL.path
+                    guard resolved.hasPrefix(roomDir + "/"),
+                          (try? source.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+                        trees.fileIndex.write(.init(path: path, size: attachment.fileSize, sha256: nil,
+                                                    category: BackupCategory.chats.rawValue,
+                                                    skipped: "unreadable", isDirectory: nil))
+                        continue
+                    }
+                    switch try trees.blobStore.addFile(at: source, logicalPath: path) {
+                    case .stored(let sha, let size), .duplicate(let sha, let size):
+                        trees.fileIndex.write(.file(path: path, size: size, sha256: sha, category: .chats))
+                        fileCount += 1
+                        fileBytes += size
+                    case .skippedTooLarge(let size):
+                        trees.fileIndex.write(.sizeSkipped(path: path, size: size, category: .chats))
+                    }
+                }
+            }
+        }
+        try roomWriter.close(); try roomMessages.close()
+
         try sessions.close(); try messages.close()
         try markers.close(); try folders.close()
 
@@ -655,7 +688,8 @@ actor BackupExporter {
 
         return BackupManifest.CategoryStat(
             entries: messageCount + fileCount,
-            bytes: sessions.totalBytes + messages.totalBytes + markers.totalBytes + fileBytes,
+            bytes: sessions.totalBytes + messages.totalBytes + markers.totalBytes
+                + roomWriter.totalBytes + roomMessages.totalBytes + fileBytes,
             encrypted: false, messages: messageCount, files: fileCount)
     }
 
@@ -815,12 +849,12 @@ actor BackupExporter {
     /// groups / agent-loop bindings with no secrets — those live in the
     /// Keychain keyed by instance UUID and are collected separately into
     /// `secrets.json` (§5.4).
-    private func exportProviders(dataDir: URL, staging: URL,
+    private func exportProviders(dataDir: URL,
                                  includeCredentials: Bool) async throws
         -> BackupManifest.CategoryStat {
         let config = await MainActor.run { ProviderConfigStore.shared.config }
         let url = dataDir.appendingPathComponent("provider_config.json")
-        try BackupJSONFile.write(config, to: url)
+        try BackupJSONFile.write(BackupCredentialScope.redactedProviderConfig(config), to: url)
         var bytes = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
 
         // [T-backup-thinking-rules] User-authored thinking rules live in their
@@ -834,7 +868,9 @@ actor BackupExporter {
         // `allCustomThinkingRuleIds()` is `WHERE is_builtin = 0`, which is the
         // filter this needs: built-ins ship with the app and must not be
         // resurrected from an old package onto a newer build.
-        let ruleCount = try await exportThinkingRules(dataDir: dataDir)
+        // Rule payloads are opaque, free-form request bodies. A sanitized
+        // copy cannot safely include them.
+        let ruleCount = includeCredentials ? try await exportThinkingRules(dataDir: dataDir) : 0
         if ruleCount > 0 {
             let rulesURL = dataDir.appendingPathComponent("thinking_rules.jsonl")
             bytes += (try? fm.attributesOfItem(atPath: rulesURL.path)[.size] as? Int64) ?? 0
@@ -852,66 +888,75 @@ actor BackupExporter {
             bytes += (try? fm.attributesOfItem(atPath: agentsURL.path)[.size] as? Int64) ?? 0
         }
 
-        guard includeCredentials else {
-            // The "export copy without credentials" path (§3.3/§5.4). A reader
-            // is told plainly that this package cannot restore working keys.
-            // [T-backup-category-counts] Rules are reported alongside, not
-            // added in: `entries` stays the provider count the user recognises.
-            return BackupManifest.CategoryStat(
-                entries: config.instances.count, bytes: bytes, encrypted: false,
-                thinkingRules: ruleCount > 0 ? ruleCount : nil,
-                includesCredentials: false)
-        }
-
-        bytes += try await writeSecrets(staging: staging,
-                                        instances: config.instances)
-
         return BackupManifest.CategoryStat(
             entries: config.instances.count, bytes: bytes, encrypted: false,
             thinkingRules: ruleCount > 0 ? ruleCount : nil,
-            includesCredentials: true)
+            includesCredentials: includeCredentials)
     }
 
-    /// [T-backup-credentials-without-encryption] Categories whose data is
-    /// incomplete without `secrets.json`.
-    ///
-    /// `.providers` is deliberately absent: it writes the file itself, and
-    /// listing it here would only invite a second Keychain pass.
-    private static let credentialBearingCategories: Set<BackupCategory> = [
-        .environmentVariables, .mcpServers,
-    ]
-
-    /// Collect credentials from the Keychain and write `secrets.json`.
-    /// Returns the bytes written, so a category stat can count them.
-    ///
-    /// Named `secrets.json`, not `secrets.enc`: the §5.4 filename implies
-    /// encryption, and this stage does not encrypt. Calling it .enc would
-    /// misrepresent the file to anyone inspecting the package, which is exactly
-    /// the "thought it was protected" failure the design warns about. The
-    /// encryption stage renames it and the importer accepts both.
-    ///
-    /// `instances` defaults to the live config so the standalone caller (a
-    /// selection without `.providers`) still restores MCP OAuth tokens — those
-    /// are keyed by server, not by provider instance, and the env-var half of
-    /// the collector does not consult the list at all.
-    @discardableResult
-    private func writeSecrets(staging: URL,
-                              instances: [ProviderInstance]? = nil) async throws -> Int64 {
-        let secrets = await MainActor.run {
-            let list = instances
-                ?? ProviderConfigStore.shared.config.instances
-            return BackupSecretsCollector.collect(instances: list)
+    /// Read only the selected credential stores. The public configuration has
+    /// already been redacted. Verify it still matches before sealing the
+    /// original free-form fields so a resumed run cannot mix snapshots.
+    private func writeEncryptedSecrets(staging: URL, scope: BackupCredentialScope,
+                                       keys: BackupCrypto.Keys) async throws {
+        let dataDir = staging.appendingPathComponent("data")
+        let providerData: Data?
+        let instances: [ProviderInstance]
+        if scope.providers {
+            let config = await MainActor.run { ProviderConfigStore.shared.config }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let staged = try Data(contentsOf: dataDir.appendingPathComponent("provider_config.json"))
+            let publicConfig = try decoder.decode(ProviderConfig.self, from: staged)
+            guard try BackupCredentialScope.providerData(BackupCredentialScope.redactedProviderConfig(config))
+                    == BackupCredentialScope.providerData(publicConfig) else {
+                throw BackupError.writeFailed("Provider configuration changed during backup. Start a new backup.", underlying: nil)
+            }
+            providerData = try BackupCredentialScope.providerData(config)
+            instances = config.instances
+        } else {
+            providerData = nil
+            instances = []
         }
-        let secretsURL = staging.appendingPathComponent("secrets.json")
-        try BackupJSONFile.write(secrets, to: secretsURL)
-
-        // Warning level on purpose: an unencrypted package now really does
-        // contain readable keys, and this line is what a support thread needs
-        // in order to tell "the backup lost my keys" apart from "the backup
-        // carried them in the clear".
-        logger.warning("[Backup] credentials written: providers=\(secrets.providers.count) envVars=\(secrets.envVars.count) mcpOAuth=\(secrets.mcpOAuth.count)")
-
-        return (try? fm.attributesOfItem(atPath: secretsURL.path)[.size] as? Int64) ?? 0
+        var mcpData: Data?
+        if scope.mcp {
+            let stagedURL = dataDir.appendingPathComponent("mcp_servers.json")
+            if fm.fileExists(atPath: stagedURL.path) {
+                let original = try Data(contentsOf: MCPStore.syncFileURL)
+                guard let raw = try JSONSerialization.jsonObject(with: original) as? [String: Any],
+                      let staged = try JSONSerialization.jsonObject(with: Data(contentsOf: stagedURL)) as? [String: Any],
+                      try BackupCredentialScope.canonicalJSON(BackupCredentialScope.redactedMCP(raw))
+                        == BackupCredentialScope.canonicalJSON(staged) else {
+                    throw BackupError.writeFailed("MCP configuration changed during backup. Start a new backup.", underlying: nil)
+                }
+                mcpData = original
+            }
+        }
+        var envNames = Set<String>()
+        if scope.environment && fm.fileExists(atPath: dataDir.appendingPathComponent("env_vars.json").path) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let entries = try decoder.decode([EnvVarBackupEntry].self,
+                from: Data(contentsOf: dataDir.appendingPathComponent("env_vars.json")))
+            envNames = Set(entries.map(\.key))
+        }
+        let mcpIds: Set<String>
+        if let mcpData,
+           let raw = try JSONSerialization.jsonObject(with: mcpData) as? [String: Any],
+           let servers = raw["mcpServers"] as? [String: Any] {
+            mcpIds = Set(servers.keys)
+        } else {
+            mcpIds = []
+        }
+        let allowedEnvNames = envNames
+        let secrets = await MainActor.run {
+            BackupSecretsCollector.collect(instances: instances, scope: scope,
+                                           providerConfig: providerData, mcpConfig: mcpData,
+                                           envNames: allowedEnvNames, mcpIds: mcpIds)
+        }
+        let plaintext = try JSONEncoder().encode(secrets)
+        let encrypted = try BackupCrypto.encryptData(plaintext, key: keys.secretsKey, path: "secrets.json.enc")
+        try encrypted.write(to: staging.appendingPathComponent("secrets.json.enc"), options: .atomic)
     }
 
     /// [T-backup-thinking-rules] Write every user-authored thinking rule to
@@ -1002,8 +1047,12 @@ actor BackupExporter {
         let src = MCPStore.syncFileURL
         guard fm.fileExists(atPath: src.path) else { return nil }
         let dst = dataDir.appendingPathComponent("mcp_servers.json")
-        try? fm.removeItem(at: dst)
-        try fm.copyItem(at: src, to: dst)
+        let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: src))
+        guard let root = raw as? [String: Any] else {
+            throw BackupError.writeFailed("Invalid MCP configuration", underlying: nil)
+        }
+        let clean = try BackupCredentialScope.redactedMCP(root)
+        try BackupCredentialScope.canonicalJSON(clean).write(to: dst, options: .atomic)
         let bytes = (try? fm.attributesOfItem(atPath: dst.path)[.size] as? Int64) ?? 0
         // [T-backup-category-counts] Count the SERVERS, not the file. This used
         // to report `entries: 1` for any number of servers, so a user with
@@ -1135,7 +1184,8 @@ actor BackupExporter {
                 // case where the passphrase may be lost, and an encrypted
                 // rescue index is useless to the person who needs it most.
                 // Encrypting it would have silently defeated the whole feature.
-                guard url.lastPathComponent != "manifest.json",
+                guard url.path != staging.appendingPathComponent("secrets.json.enc").path,
+                      url.lastPathComponent != "manifest.json",
                       url.lastPathComponent != BackupRescueIndex.filename,
                       url.lastPathComponent != BackupRescueIndex.manifestCopyFilename
                 else { continue }
@@ -1478,4 +1528,33 @@ actor BackupExporter {
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
     }()
+}
+
+/// Room attachment paths are scoped to their owning room, even when a
+/// package contains a malicious or damaged relative path.
+enum BackupRoomArchive {
+    static func validRoomId(_ id: String) -> Bool {
+        !id.isEmpty && id.unicodeScalars.count <= 96 &&
+            id.unicodeScalars.allSatisfy {
+                CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_"
+            }
+    }
+
+    static func attachmentPath(roomId: String, attachment: BotRoomAttachment) -> String? {
+        guard validRoomId(roomId) else { return nil }
+        let parts = attachment.relativePath.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, String(parts[0]) == roomId else { return nil }
+        let name = String(parts[1])
+        guard !name.isEmpty, name != ".", name != "..", !name.contains(".."),
+              name.unicodeScalars.allSatisfy({
+                  CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" || $0 == "."
+              }) else { return nil }
+        return "rooms/\(roomId)/\(name)"
+    }
+
+    static func isDigest(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy {
+            (48...57).contains($0) || (97...102).contains($0)
+        }
+    }
 }

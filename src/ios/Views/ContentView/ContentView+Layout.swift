@@ -2,6 +2,8 @@ import SwiftUI
 
 enum HomeNavRoute: Hashable {
     case room(String)
+    case historySession(session: String, message: String)
+    case historyRoom(room: String, message: String)
     case newRoom
     case inbox
     case settings
@@ -83,6 +85,12 @@ extension ContentView {
             }
         case .room(let roomId):
             BotRoomChatView(roomId: roomId)
+        case .historySession(let session, let message):
+            AIChatView(sessionId: session, historyMessageId: message)
+                .id(session + ":" + message)
+        case .historyRoom(let room, let message):
+            BotRoomChatView(roomId: room, historyMessageId: message)
+                .id(room + ":" + message)
         case .inbox:
             HomeInboxView(
                 sessions: sessions,

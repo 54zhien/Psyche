@@ -189,9 +189,55 @@ struct BrowserSheetView: View {
         PsycheLiquidGlassContainer(spacing: 5) {
             VStack(spacing: 4) {
                 topSearchRow
+                if addressFocused {
+                    addressChoices
+                }
                 tabBar
             }
         }
+    }
+
+    // A typed address stays on the device until the person chooses a
+    // destination. This also makes single-label intranet hosts usable.
+    private var addressChoices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let url = BrowserAddress.navigationURL(addressText) {
+                addressChoice(title: AppLocalized("Open address"), destination: url) {
+                    loadAddress(url)
+                }
+            }
+            if let url = BrowserAddress.searchURL(addressText) {
+                addressChoice(title: AppLocalized("Search with Bing"), destination: url) {
+                    loadAddress(url)
+                }
+            }
+        }
+        .padding(.horizontal, PsycheSpacing.smPlus)
+        .padding(.vertical, PsycheSpacing.xs)
+        .background(PsycheColors.bgCanvas, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func addressChoice(title: String, destination: URL, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title).font(PsycheTypography.labelLarge)
+                Text(verbatim: destination.absoluteString)
+                    .font(PsycheTypography.code)
+                    .foregroundStyle(PsycheColors.textSecondary)
+                    .lineLimit(3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PsychePressableButtonStyle())
+    }
+
+    private func loadAddress(_ destination: URL) {
+        guard !isAgentBusy else { return }
+        if pool.tabs.isEmpty { pool.ensureTabForUI() }
+        addressFocused = false
+        pool.touchActivity()
+        manager?.loadURL(destination.absoluteString)
     }
 
     private var topSearchRow: some View {
@@ -250,13 +296,9 @@ struct BrowserSheetView: View {
                 .submitLabel(.go)
                 .focused($addressFocused)
                 .disabled(isAgentBusy)
-                .onSubmit {
-                    guard let destination = BrowserAddress.resolve(addressText) else { return }
-                    if pool.tabs.isEmpty { pool.ensureTabForUI() }
-                    addressFocused = false
-                    pool.touchActivity()
-                    manager?.loadURL(destination.absoluteString)
-                }
+                // Return leaves the choices visible so the destination can
+                // be reviewed before any request is sent.
+                .onSubmit { addressFocused = true }
 
             if manager?.isLoading ?? false {
                 Button { manager?.webView.stopLoading() } label: {

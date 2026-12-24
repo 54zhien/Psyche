@@ -179,6 +179,26 @@ enum BackupCrypto {
 
     // MARK: - Member encryption (§5.3)
 
+    /// Seals small credential records without writing their plaintext to the
+    /// resumable staging directory. Uses the same framing as encryptFile.
+    static func encryptData(_ data: Data, key: SymmetricKey, path: String) throws -> Data {
+        var output = magic
+        var index = 0
+        var offset = 0
+        while offset < data.count {
+            let end = min(offset + segmentSize, data.count)
+            let box = try AES.GCM.seal(data.subdata(in: offset..<end), using: key,
+                                       authenticating: aad(path: path, segment: index))
+            guard let combined = box.combined else { throw CryptoError.corruptMember(path) }
+            var length = UInt32(combined.count).bigEndian
+            output.append(Data(bytes: &length, count: 4))
+            output.append(combined)
+            offset = end
+            index += 1
+        }
+        return output
+    }
+
     /// Encrypt one package member, streaming through 4MiB segments.
     ///
     /// Layout: `MBK1` then, per segment, `UInt32 big-endian length` followed by

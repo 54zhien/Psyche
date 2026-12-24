@@ -51,6 +51,7 @@ final class BotStore: ObservableObject {
     /// True once the first list load (and possible default-Main creation) has
     /// completed. Callers use this to distinguish "no bots" from "not loaded".
     @Published private(set) var hasBootstrapped: Bool = false
+    @Published private(set) var needsMainBotAccessChoice = UserDefaults.standard.bool(forKey: BotFirstRunAccess.pendingKey)
 
     /// Surfaced on Home when a SQLite Bot read/write fails so persistence
     /// regressions are never silently masked by in-memory state.
@@ -81,6 +82,14 @@ final class BotStore: ObservableObject {
         var persisted = true
         if existing.isEmpty {
             let legacySoul = SoulStore.load()
+            let sessionCount = await ChatStore.shared.sessionCount()
+            let requestAccess = BotFirstRunAccess.shouldRequest(
+                existingBots: existing.count, existingSessions: sessionCount, hasLegacySoul: legacySoul != nil
+            )
+            if requestAccess {
+                UserDefaults.standard.set(true, forKey: BotFirstRunAccess.pendingKey)
+                needsMainBotAccessChoice = true
+            }
             let legacyName = legacySoul?.metadata.name
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let defaultName = legacyName.isEmpty ? "Psyche" : legacyName
@@ -91,7 +100,8 @@ final class BotStore: ObservableObject {
                 roleSummary: "Main assistant & coordinator",
                 isMain: true,
                 isPrivate: false,
-                toolPolicy: .default
+                toolPolicy: .default,
+                approvalMode: requestAccess ? .ask : .defaultMode
             )
             seededMainBot = mainBot
 
@@ -165,6 +175,30 @@ final class BotStore: ObservableObject {
         hasBootstrapped = true
         botLog.info("[BotStore] bootstrapIfNeeded completed: bots.count=\(bots.count)")
         NotificationCenter.default.post(name: .botsDidChange, object: self)
+    }
+
+    /// Clear the pending choice only after the selected profile is durable.
+    func confirmMainBotAccess(_ access: BotFirstRunAccess, modelId: String, sessionId: String?,
+                              tools: BotToolPolicy) async -> Bool {
+        guard needsMainBotAccessChoice, var bot = mainBot else { return false }
+        guard ProviderConfigStore.shared.availableEntry(modelId) != nil else { return false }
+        bot.approvalMode = access.approvalMode
+        bot.modelIdOverride = modelId
+        bot.toolPolicy = tools
+        await updateBot(bot)
+        guard lastPersistenceError == nil, let saved = self.bot(id: bot.id),
+              saved.approvalMode == access.approvalMode, saved.modelIdOverride == modelId,
+              saved.toolPolicy == tools else { return false }
+        if let sessionId, let entry = ProviderConfigStore.shared.availableEntry(modelId) {
+            let previous = ProviderConfigStore.shared.binding(for: sessionId)
+            ProviderConfigStore.shared.setBinding(SessionModelBinding(
+                sessionId: sessionId, primarySource: entry.sessionSource,
+                subModelSource: previous?.subModelSource, inheritsPrimary: true
+            ), for: sessionId)
+        }
+        UserDefaults.standard.removeObject(forKey: BotFirstRunAccess.pendingKey)
+        needsMainBotAccessChoice = false
+        return true
     }
 
     /// Re-read the roster after any mutation, including one made by another

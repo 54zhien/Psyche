@@ -483,6 +483,38 @@ extension ChatStore {
                 attachments_json        TEXT NOT NULL DEFAULT '[]'
             )
         """)
+        // A delayed update must not be able to re-create a deleted conversation.
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_deletions (
+                room_id TEXT PRIMARY KEY, deleted_at REAL NOT NULL
+            )
+        """)
+        exec("""
+            CREATE TRIGGER IF NOT EXISTS bot_room_mark_deleted AFTER DELETE ON bot_rooms
+            BEGIN
+                INSERT OR REPLACE INTO bot_room_deletions VALUES (OLD.id, strftime('%s','now'));
+                DELETE FROM bot_room_deliveries WHERE room_id = OLD.id;
+            END
+        """)
+        exec("""
+            CREATE TRIGGER IF NOT EXISTS bot_room_reject_stale BEFORE INSERT ON bot_rooms
+            WHEN EXISTS (SELECT 1 FROM bot_room_deletions WHERE room_id = NEW.id)
+            BEGIN SELECT RAISE(ABORT, 'deleted room'); END
+        """)
+        exec("""
+            CREATE TRIGGER IF NOT EXISTS bot_room_require_parent BEFORE INSERT ON bot_room_messages
+            WHEN NOT EXISTS (SELECT 1 FROM bot_rooms WHERE id = NEW.room_id)
+            BEGIN SELECT RAISE(ABORT, 'missing room'); END
+        """)
+        // Execution belongs to this device only. Never replay it during restore or cloud merge.
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_deliveries (
+                message_id TEXT NOT NULL, bot_id TEXT NOT NULL, room_id TEXT NOT NULL,
+                state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL,
+                PRIMARY KEY (message_id, bot_id)
+            )
+        """)
+        exec("CREATE INDEX IF NOT EXISTS idx_bot_room_deliveries ON bot_room_deliveries(room_id, bot_id)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_rooms_updated ON bot_rooms(pinned_at DESC, updated_at DESC)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_room_members_bot ON bot_room_members(bot_id, room_id)")
         exec("CREATE INDEX IF NOT EXISTS idx_bot_room_messages_room ON bot_room_messages(room_id, created_at ASC)")

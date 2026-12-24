@@ -27,6 +27,33 @@ import Combine
 
 extension CollectionViewMessageListV3.Coordinator {
 
+        /// Home history opens a persisted row, which may belong to a merged
+        /// assistant bubble. Wait for the loaded snapshot before resolving it.
+        func navigateToHistoryMessage() {
+            guard let vm, let target = vm.pendingHistoryMessageId, !vm.isLoadingSession,
+                  let ds = dataSource, let cv = viewController?.collectionView else { return }
+            guard let message = vm.messages.first(where: { $0.historySourceIds.contains(target) }) else {
+                guard vm.hasCompletedInitialLoad else { return }
+                vm.pendingHistoryMessageId = nil
+                vm.historyTargetMissing = true
+                return
+            }
+            let items = ds.snapshot().itemIdentifiers
+            guard let index = items.firstIndex(where: { Self.messageId(of: $0) == message.id }) else { return }
+            vm.pendingHistoryMessageId = nil
+            vm.highlightedHistoryMessageId = message.id
+            scrollMode = .userBrowsing
+            clampAfterSessionLoad = false
+            cancelBottomJump()
+            var snapshot = ds.snapshot()
+            let highlighted = items.filter { Self.messageId(of: $0) == message.id }
+            snapshot.reconfigureItems(highlighted)
+            ds.apply(snapshot, animatingDifferences: false)
+            cv.layoutIfNeeded()
+            cv.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredVertically, animated: false)
+            syncScrollFlags()
+        }
+
         /// Points the conversation's search at this list.
         func bindChatSearch(_ vm: AIChatViewModel) {
             vm.chatSearch.onNavigate = { [weak self] match in

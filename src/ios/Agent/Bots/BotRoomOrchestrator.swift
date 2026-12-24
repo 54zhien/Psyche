@@ -47,13 +47,8 @@ final class BotRoomOrchestrator: ObservableObject {
     }
 
     private struct HumanRoundBatch {
-        let room: BotRoom
-        let members: [BotRosterMember]
         let steps: [BotRoomRoundStep]
         let triggerMessage: BotRoomMessage
-        let held: [String]
-        let released: [String]
-        let completion: CheckedContinuation<RoomRoundSummary, Never>
     }
 
     private enum RoomWork {
@@ -98,24 +93,7 @@ final class BotRoomOrchestrator: ObservableObject {
     private init() {}
 
     private func resolveRoom(_ roomId: String) async -> BotRoom? {
-        if let cached = BotRoomStore.shared.room(id: roomId) { return cached }
         return await ChatStore.shared.getRoom(roomId)
-    }
-
-    struct RoomRoundSummary: Equatable, Sendable {
-        let roomId: String
-        let respondedBotIds: [String]
-        let passedBotIds: [String]
-        let heldBotIds: [String]
-        let releasedBotIds: [String]
-        let stopped: Bool
-    }
-
-    @MainActor
-    private final class RoundAccumulator {
-        var respondedBotIds: [String] = []
-        var passedBotIds: [String] = []
-        var stopped: Bool = false
     }
 
     // MARK: - Human Message Round Execution
@@ -126,7 +104,7 @@ final class BotRoomOrchestrator: ObservableObject {
         attachments: [BotRoomAttachment] = [],
         senderName: String = "User",
         addressedBotIds: [String]? = nil
-    ) async -> RoomRoundSummary? {
+    ) async -> Bool {
         let isStop = BotRoomEngine.isStopCommand(text)
         if isStop { stopRound(roomId: roomId) }
         let stopVersion = stopVersions[roomId]
@@ -136,9 +114,7 @@ final class BotRoomOrchestrator: ObservableObject {
         if let previous { await previous.wait() }
         defer { finishSubmission(gate, roomId: roomId) }
 
-        guard var room = await resolveRoom(roomId) else {
-            return nil
-        }
+        guard var room = await resolveRoom(roomId) else { return false }
 
         let allBots = await resolvedBotList()
         let memberRoster = hydratedRoomRoster(for: room, bots: allBots)
@@ -161,51 +137,9 @@ final class BotRoomOrchestrator: ObservableObject {
             createdAt: now,
             attachments: attachments
         )
-        await BotRoomStore.shared.appendMessage(humanMessage)
-
-        // A person's line reopens a thread closed by a bot and cancels any
-        // pending close requested during the previous turn.
-        pendingThreadCloses.cancel(threadId: roomId)
-        if var latest = await resolveRoom(roomId) {
-            var reopened = false
-            if room.threadClosed || latest.threadClosed {
-                latest.threadClosed = false
-                latest.threadClosedAt = nil
-                latest.threadClosedByBotId = nil
-                latest.threadClosedByName = nil
-                reopened = true
-            }
-            let since = BotRoomFeedSincePolicy.resolvedSince(existing: latest.feedSince, now: now.timeIntervalSince1970)
-            if latest.feedSince != since {
-                latest.feedSince = since
-                reopened = true
-            }
-            if reopened {
-                latest.updatedAt = Date()
-                await ChatStore.shared.upsertRoom(latest)
-                await BotRoomStore.shared.reload()
-                room = latest
-            } else {
-                room = latest
-            }
-        }
-
+        guard stopVersions[roomId] == stopVersion else { return false }
         if isStop {
-            return RoomRoundSummary(
-                roomId: roomId,
-                respondedBotIds: [],
-                passedBotIds: [],
-                heldBotIds: [],
-                releasedBotIds: [],
-                stopped: true
-            )
-        }
-
-        guard stopVersions[roomId] == stopVersion else {
-            return RoomRoundSummary(
-                roomId: roomId, respondedBotIds: [], passedBotIds: [],
-                heldBotIds: [], releasedBotIds: [], stopped: true
-            )
+            return await BotRoomStore.shared.appendMessage(humanMessage)
         }
 
         let directive = BotRoomEngine.classifyHoldDirective(text, mentioned: mentionedBotIds)
@@ -217,9 +151,6 @@ final class BotRoomOrchestrator: ObservableObject {
         )
         if holdChange.holds != room.holds {
             room.holds = holdChange.holds
-            room.updatedAt = Date()
-            await ChatStore.shared.upsertRoom(room)
-            await BotRoomStore.shared.reload()
         }
 
         let priorMessages = await ChatStore.shared.listRoomMessages(roomId: roomId, limit: 40)
@@ -240,12 +171,7 @@ final class BotRoomOrchestrator: ObservableObject {
            !heldIds.contains(steerId) {
             if (addressedBotIds ?? mentionedBotIds).isEmpty || mentionedBotIds.contains(steerId) {
                 if mentionedBotIds.isEmpty { responders = [steerMember] }
-                var cleared = room
-                cleared.steerAddressee = nil
-                cleared.updatedAt = Date()
-                await ChatStore.shared.upsertRoom(cleared)
-                await BotRoomStore.shared.reload()
-                room = cleared
+                room.steerAddressee = nil
             }
         }
         // An attachment-only post still needs an audience even when the room's
@@ -266,32 +192,44 @@ final class BotRoomOrchestrator: ObservableObject {
             responders: responders.map(\.id),
             turnsPerMember: room.turnsPerMember
         )
-        guard !steps.isEmpty else {
-            return RoomRoundSummary(
-                roomId: roomId,
-                respondedBotIds: [],
-                passedBotIds: [],
-                heldBotIds: holdChange.held,
-                releasedBotIds: holdChange.released,
-                stopped: false
-            )
+        guard stopVersions[roomId] == stopVersion,
+              await ChatStore.shared.commitRoomPost(humanMessage, in: room, targets: responders.map(\.id)) else {
+            return false
         }
-
-        guard stopVersions[roomId] == stopVersion else {
-            return RoomRoundSummary(
-                roomId: roomId, respondedBotIds: [], passedBotIds: [],
-                heldBotIds: holdChange.held, releasedBotIds: holdChange.released, stopped: true
-            )
-        }
-        return await withCheckedContinuation { completion in
-            let batch = HumanRoundBatch(
-                room: room, members: memberRoster, steps: steps, triggerMessage: humanMessage,
-                held: holdChange.held, released: holdChange.released, completion: completion
-            )
+        pendingThreadCloses.cancel(threadId: roomId)
+        if !steps.isEmpty, stopVersions[roomId] == stopVersion {
+            let batch = HumanRoundBatch(steps: steps, triggerMessage: humanMessage)
             pendingRoomWork[roomId, default: []].append(.human(batch))
             ensureRoomWorker(roomId: roomId)
-            finishSubmission(gate, roomId: roomId)
+        } else if !steps.isEmpty {
+            await ChatStore.shared.cancelRoomDeliveries(roomId: roomId, before: now)
         }
+        await BotRoomStore.shared.reload()
+        return true
+    }
+
+    /// A retry keeps the original trigger. It never resends the person's message
+    /// or re-runs other members who have already completed their work.
+    func retry(_ item: RoomDelivery) async {
+        let version = stopVersions[item.roomId]
+        guard let room = await resolveRoom(item.roomId) else { return }
+        let roster = hydratedRoomRoster(for: room, bots: await resolvedBotList())
+        guard let member = roster.first(where: { $0.id == item.botId }),
+              let trigger = await ChatStore.shared.retryRoomDelivery(item) else { return }
+        guard version == stopVersions[item.roomId] else {
+            await ChatStore.shared.finishRoomDelivery(messageId: item.messageId, botId: item.botId)
+            await BotRoomStore.shared.reload()
+            return
+        }
+        if trigger.senderKind == .person {
+            let batch = HumanRoundBatch(steps: BotRoomEngine.roundSteps(responders: [member.id], turnsPerMember: 1),
+                triggerMessage: trigger)
+            pendingRoomWork[item.roomId, default: []].append(.human(batch))
+            ensureRoomWorker(roomId: item.roomId)
+        } else {
+            enqueueMentionBatch(roomId: item.roomId, targets: [member], triggerMessage: trigger)
+        }
+        await BotRoomStore.shared.reload()
     }
 
     // MARK: - Bot-Initiated Room Post (`post_to_room`)
@@ -302,6 +240,7 @@ final class BotRoomOrchestrator: ObservableObject {
         text: String,
         triggerResponders: Bool = true
     ) async -> (ok: Bool, message: String, messageId: String?) {
+        let version = stopVersions[roomId]
         if fromBot.isPrivate {
             return (false, "Private Bots cannot post to group rooms.", nil)
         }
@@ -346,10 +285,9 @@ final class BotRoomOrchestrator: ObservableObject {
 
         room.postBudget = decision.budget
         room.updatedAt = Date()
-        await ChatStore.shared.upsertRoom(room)
-        await BotRoomStore.shared.reload()
-
         if case .refused(_, let refusalMsg, _) = decision {
+            await ChatStore.shared.updateLiveRoom(room)
+            await BotRoomStore.shared.reload()
             return (false, refusalMsg, nil)
         }
 
@@ -371,23 +309,18 @@ final class BotRoomOrchestrator: ObservableObject {
             passIndex: 1,
             createdAt: Date(timeIntervalSince1970: now)
         )
-        await BotRoomStore.shared.appendMessage(message)
-        await recordActivity(roomId: roomId, botId: fromBot.id, activity: .working, note: "Posted to room")
-
-        if triggerResponders {
-            let heldIds = Set(room.holds.keys)
-            let targets = mentionedMembers.filter {
-                $0.id != fromBot.id && !heldIds.contains($0.id) && !$0.isPrivate && !$0.isHidden
-            }
-            if !targets.isEmpty {
-                enqueueMentionBatch(
-                    roomId: roomId,
-                    targets: targets,
-                    triggerMessage: message
-                )
-            }
+        let targets = mentionedMembers.filter {
+            triggerResponders && $0.id != fromBot.id && room.holds[$0.id] == nil && !$0.isPrivate && !$0.isHidden
         }
-
+        guard version == stopVersions[roomId], !Task.isCancelled,
+              await ChatStore.shared.commitRoomPost(message, in: room, targets: targets.map(\.id), allowingMain: true)
+        else { return (false, "Could not save the room message.", nil) }
+        if !targets.isEmpty, version == stopVersions[roomId] {
+            enqueueMentionBatch(roomId: roomId, targets: targets, triggerMessage: message)
+        } else if !targets.isEmpty {
+            await ChatStore.shared.cancelRoomDeliveries(roomId: roomId, before: message.createdAt)
+        }
+        await BotRoomStore.shared.reload()
         return (true, "Posted to room \"\(room.name)\".", message.id)
     }
 
@@ -399,14 +332,11 @@ final class BotRoomOrchestrator: ObservableObject {
         roundGenerations.removeValue(forKey: roomId)
         runningRounds[roomId]?.cancel()
         runningRounds.removeValue(forKey: roomId)
-        let pending = pendingRoomWork.removeValue(forKey: roomId) ?? []
-        for work in pending {
-            if case .human(let batch) = work {
-                batch.completion.resume(returning: RoomRoundSummary(
-                    roomId: roomId, respondedBotIds: [], passedBotIds: [],
-                    heldBotIds: batch.held, releasedBotIds: batch.released, stopped: true
-                ))
-            }
+        pendingRoomWork.removeValue(forKey: roomId)
+        let stoppedAt = Date()
+        Task {
+            await ChatStore.shared.cancelRoomDeliveries(roomId: roomId, before: stoppedAt)
+            await BotRoomStore.shared.reload()
         }
         if let runtime = activeRuntimeByRoom.removeValue(forKey: roomId) {
             cancelOwnedRuntime(sessionId: runtime.sessionId, prompt: runtime.prompt)
@@ -425,7 +355,7 @@ final class BotRoomOrchestrator: ObservableObject {
         let posted: Bool
         let passed: Bool
         let cancelled: Bool
-        var terminal = false
+        var failure: String? = nil
     }
 
     private final class TimeoutFlag: @unchecked Sendable {
@@ -477,21 +407,14 @@ final class BotRoomOrchestrator: ObservableObject {
         let text = pick.takeBlock(for: botId)
         current.pointed = pick.isEmpty ? nil : pick
         current.updatedAt = Date()
-        await ChatStore.shared.upsertRoom(current)
+        await ChatStore.shared.updateLiveRoom(current)
         await BotRoomStore.shared.reload()
         return text
     }
 
-    /// A room failure is a visible message with a stable, user-facing explanation.
-    /// It never starts another bot turn.
-    private func appendRoomFeedback(
-        roomId: String, botId: String, botName: String, passIndex: Int, text: String
-    ) async {
-        guard !Task.isCancelled else { return }
-        await BotRoomStore.shared.appendMessage(BotRoomMessage(
-            roomId: roomId, senderKind: .bot, senderId: botId, senderName: botName,
-            text: text, passIndex: passIndex
-        ))
+    /// Failures are local delivery records, never authored text in future model prompts.
+    private func failure(_ message: String) -> StepExecutionOutcome {
+        StepExecutionOutcome(posted: false, passed: false, cancelled: Task.isCancelled, failure: message)
     }
 
     private func executeRoomTurn(
@@ -513,11 +436,7 @@ final class BotRoomOrchestrator: ObservableObject {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
         if BotRoomFolderPolicy.missingFolderMessage(for: room.workingDirectory ?? room.folder) != nil {
-            await appendRoomFeedback(
-                roomId: room.id, botId: bot.id, botName: bot.name, passIndex: passIndex,
-                text: AppLocalized("I couldn't respond because the room folder is unavailable.")
-            )
-            return StepExecutionOutcome(posted: !Task.isCancelled, passed: false, cancelled: Task.isCancelled, terminal: true)
+            return failure(AppLocalized("I couldn't respond because the room folder is unavailable."))
         }
 
         let turnToken = UUID()
@@ -576,6 +495,9 @@ final class BotRoomOrchestrator: ObservableObject {
         )
 
         let modelId = BotStore.shared.resolvedDefaultModelId(for: bot)
+        guard !Task.isCancelled, await ChatStore.shared.canRunRoomTurn(roomId: room.id, botId: bot.id) else {
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
+        }
         let roomSession = await ChatStore.shared.ensureBotRoomSession(
             botId: bot.id,
             roomId: room.id,
@@ -591,6 +513,9 @@ final class BotRoomOrchestrator: ObservableObject {
             transcriptMessages.flatMap(\.attachments),
             sessionId: roomSession.id
         )
+        guard triggerMsg.attachments.allSatisfy({ stagedAttachmentPaths[$0.id] != nil }) else {
+            return failure(AppLocalized("A required attachment is unavailable."))
+        }
         let resolveAttachmentPath: (BotRoomAttachment) -> String = { attachment in
             stagedAttachmentPaths[attachment.id]
                 ?? BotRoomAttachmentStorage.fileURL(for: attachment).path
@@ -650,6 +575,10 @@ final class BotRoomOrchestrator: ObservableObject {
         let timeoutMs = BotRoomTurnTimeout.roomTurnTimeoutMs(minutes: effectiveTimeoutMinutes)
         let timeoutFlag = TimeoutFlag()
         guard !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
+        }
+        guard await ChatStore.shared.canRunRoomTurn(roomId: room.id, botId: bot.id),
+              !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
         }
         activeRuntimeByRoom[room.id] = (roomSession.id, prompt)
@@ -765,10 +694,7 @@ final class BotRoomOrchestrator: ObservableObject {
             let message = timeoutFlag.fired
                 ? AppLocalized("I couldn't finish answering before the time limit. Please try again.")
                 : AppLocalized("I couldn't answer this message. Please try again.")
-            await appendRoomFeedback(
-                roomId: room.id, botId: bot.id, botName: bot.name, passIndex: passIndex, text: message
-            )
-            return StepExecutionOutcome(posted: !Task.isCancelled, passed: false, cancelled: Task.isCancelled, terminal: true)
+            return failure(message)
         }
         if disposition == .pass {
             return StepExecutionOutcome(posted: !delivered.isEmpty, passed: delivered.isEmpty, cancelled: false)
@@ -782,7 +708,9 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let now = Date().timeIntervalSince1970
         if enforcePostBudget {
-            var latestRoom = await resolveRoom(room.id) ?? room
+            guard var latestRoom = await resolveRoom(room.id), latestRoom.memberBotIds.contains(bot.id) else {
+                return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
+            }
             let lastHumanAt = await ChatStore.shared.lastHumanMessageTimestamp(roomId: room.id)
             let decision = BotRoomEngine.decideRoomPost(
                 budget: latestRoom.postBudget,
@@ -796,10 +724,12 @@ final class BotRoomOrchestrator: ObservableObject {
             )
             latestRoom.postBudget = decision.budget
             latestRoom.updatedAt = Date()
-            await ChatStore.shared.upsertRoom(latestRoom)
+            guard await ChatStore.shared.updateLiveRoom(latestRoom) else {
+                return failure(AppLocalized("Couldn't save the reply."))
+            }
             await BotRoomStore.shared.reload()
             guard decision.isAllowed else {
-                return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
+                return failure(AppLocalized("The room posting limit was reached."))
             }
         }
 
@@ -822,7 +752,9 @@ final class BotRoomOrchestrator: ObservableObject {
             passIndex: passIndex,
             createdAt: Date(timeIntervalSince1970: now)
         )
-        await BotRoomStore.shared.appendMessage(botMessage)
+        guard await BotRoomStore.shared.appendMessage(botMessage) else {
+            return failure(AppLocalized("Couldn't save the reply."))
+        }
 
         if !deferThreadClose {
             await applyPendingThreadClose(roomId: room.id, trigger: fallbackTrigger)
@@ -871,8 +803,7 @@ final class BotRoomOrchestrator: ObservableObject {
                 }
                 switch work {
                 case .human(let batch):
-                    let summary = await self.runHumanBatch(batch)
-                    batch.completion.resume(returning: summary)
+                    await self.runHumanBatch(batch)
                 case .mention(let batch):
                     await self.runMentionBatch(roomId: roomId, batch: batch)
                 }
@@ -881,86 +812,81 @@ final class BotRoomOrchestrator: ObservableObject {
         runningRounds[roomId] = task
     }
 
-    private func runHumanBatch(_ batch: HumanRoundBatch) async -> RoomRoundSummary {
-        let accumulator = RoundAccumulator()
-        var finishedWithoutAnswer = Set<String>()
-        // Let every member explicitly named by the human take their turn
-        // before honoring a close requested by an earlier member.
-        let deferClose = batch.triggerMessage.mentionedBotIds.count > 1
+    private func settle(_ trigger: BotRoomMessage, botId: String, failure: String? = nil) async {
+        await ChatStore.shared.finishRoomDelivery(messageId: trigger.id, botId: botId, failure: failure)
+        await BotRoomStore.shared.reload()
+    }
+
+    private func runHumanBatch(_ batch: HumanRoundBatch) async {
+        var claimed = Set<String>()
+        var finished = Set<String>()
+        var posts = [String: Int]()
+        let trigger = batch.triggerMessage
+        let deferClose = trigger.mentionedBotIds.count > 1
         for step in batch.steps {
-            if finishedWithoutAnswer.contains(step.botId) { continue }
-            guard !Task.isCancelled else {
-                accumulator.stopped = true
-                break
-            }
+            guard !Task.isCancelled else { return }
+            let id = step.botId
+            if finished.contains(id) { continue }
             let bots = await resolvedBotList()
-            let room = await resolveRoom(batch.room.id) ?? batch.room
-            guard !Task.isCancelled else {
-                accumulator.stopped = true
-                break
-            }
-            if room.holds[step.botId] != nil || !room.memberBotIds.contains(step.botId) { continue }
-            if let budget = room.turnBudget,
-               accumulator.respondedBotIds.filter({ $0 == step.botId }).count >= budget { continue }
-            guard let bot = bots.first(where: { $0.id == step.botId }), !bot.isPrivate else {
-                if let member = batch.members.first(where: { $0.id == step.botId }), step.passIndex == 1 {
-                    await appendRoomFeedback(
-                        roomId: room.id, botId: member.id, botName: member.name, passIndex: step.passIndex,
-                        text: AppLocalized("I couldn't respond because this Bot is unavailable.")
-                    )
-                    if !Task.isCancelled { accumulator.respondedBotIds.append(step.botId) }
-                }
+            guard let room = await resolveRoom(trigger.roomId), !Task.isCancelled else { return }
+            guard room.memberBotIds.contains(id), room.holds[id] == nil, !room.threadClosed,
+                  posts[id, default: 0] < (room.turnBudget ?? Int.max) else {
+                await settle(trigger, botId: id)
+                finished.insert(id)
                 continue
             }
+            if claimed.insert(id).inserted {
+                guard await ChatStore.shared.claimRoomDelivery(messageId: trigger.id, botId: id) else {
+                    finished.insert(id)
+                    continue
+                }
+            }
+            guard let bot = bots.first(where: { $0.id == id }), !bot.isPrivate else {
+                await settle(trigger, botId: id, failure: AppLocalized("I couldn't respond because this Bot is unavailable."))
+                finished.insert(id)
+                continue
+            }
+            guard !Task.isCancelled else { return }
             let outcome = await executeRoomTurn(
                 room: room, bot: bot, allBots: bots, passIndex: step.passIndex,
-                isFinalPass: step.isFinalPass, fallbackTrigger: batch.triggerMessage,
-                deferThreadClose: deferClose
+                isFinalPass: step.isFinalPass, fallbackTrigger: trigger, deferThreadClose: deferClose
             )
-            if outcome.terminal { finishedWithoutAnswer.insert(bot.id) }
-            if outcome.cancelled {
-                accumulator.stopped = true
-                break
-            }
-            if outcome.passed {
-                accumulator.passedBotIds.append(bot.id)
-            } else if outcome.posted {
-                accumulator.respondedBotIds.append(bot.id)
+            guard !Task.isCancelled else { return }
+            if outcome.posted { posts[id, default: 0] += 1 }
+            if outcome.failure != nil || outcome.cancelled || step.passIndex == step.totalPasses {
+                finished.insert(id)
+                await settle(trigger, botId: id, failure: outcome.failure)
             }
         }
         if deferClose, !Task.isCancelled {
-            await applyPendingThreadClose(roomId: batch.room.id, trigger: batch.triggerMessage)
+            await applyPendingThreadClose(roomId: trigger.roomId, trigger: trigger)
         }
-        return RoomRoundSummary(
-            roomId: batch.room.id, respondedBotIds: accumulator.respondedBotIds,
-            passedBotIds: accumulator.passedBotIds, heldBotIds: batch.held,
-            releasedBotIds: batch.released, stopped: accumulator.stopped || Task.isCancelled
-        )
     }
 
     private func runMentionBatch(roomId: String, batch: MentionResponderBatch) async {
         for target in batch.targets {
-            let targetId = target.id
-            guard !Task.isCancelled, let room = await resolveRoom(roomId) else { break }
-            if room.holds[targetId] != nil { continue }
-            let now = Date().timeIntervalSince1970
-            if let trippedAt = room.postBudget.trippedAt,
-               now - trippedAt < BotRoomEngine.breakerCooldownSec { break }
+            let id = target.id
+            let trigger = batch.triggerMessage
             let allBots = await resolvedBotList()
-            guard !Task.isCancelled else { break }
-            guard let targetBot = allBots.first(where: { $0.id == targetId }),
-                  !targetBot.isPrivate else {
-                await appendRoomFeedback(
-                    roomId: roomId, botId: targetId, botName: target.name, passIndex: 1,
-                    text: AppLocalized("I couldn't respond because this Bot is unavailable.")
-                )
+            guard !Task.isCancelled, let room = await resolveRoom(roomId) else { return }
+            guard room.memberBotIds.contains(id), room.holds[id] == nil, !room.threadClosed,
+                  let bot = allBots.first(where: { $0.id == id }), !bot.isPrivate else {
+                await settle(trigger, botId: id)
                 continue
             }
+            if let trippedAt = room.postBudget.trippedAt,
+               Date().timeIntervalSince1970 - trippedAt < BotRoomEngine.breakerCooldownSec {
+                await settle(trigger, botId: id, failure: AppLocalized("The room posting limit was reached."))
+                continue
+            }
+            guard await ChatStore.shared.claimRoomDelivery(messageId: trigger.id, botId: id),
+                  !Task.isCancelled else { continue }
             let outcome = await executeRoomTurn(
-                room: room, bot: targetBot, allBots: allBots, passIndex: 1, isFinalPass: false,
-                fallbackTrigger: batch.triggerMessage, enforcePostBudget: true
+                room: room, bot: bot, allBots: allBots, passIndex: 1, isFinalPass: false,
+                fallbackTrigger: trigger, enforcePostBudget: true
             )
-            if outcome.cancelled { break }
+            guard !Task.isCancelled else { return }
+            await settle(trigger, botId: id, failure: outcome.failure)
         }
     }
 

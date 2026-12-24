@@ -64,6 +64,9 @@ enum BackupExportJournal {
         /// stale staging is discarded rather than silently downgraded to a
         /// plaintext package.
         var encrypted: Bool
+        /// Older staging trees may contain unscoped plaintext credentials.
+        /// Such trees must never be adopted by the current exporter.
+        var credentialPolicyVersion: Int? = nil
     }
 
     static func begin(_ marker: Marker) {

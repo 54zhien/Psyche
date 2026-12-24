@@ -22,7 +22,7 @@ final class BotRoomStore: ObservableObject {
         await MainActor.run { rooms = [room] }
         return .success(room)
     }
-    func deleteRoom(id: String) async {}
+    func deleteRoom(id: String) async -> Bool { true }
     func createGroupRoom(name: String, topic: String, memberBotIds: [String]) async -> Result<BotRoom, Error> {
         guard memberBotIds == ["a", "b"] else { return .failure(CocoaError(.fileWriteUnknown)) }
         return .success(BotRoom(name: name))

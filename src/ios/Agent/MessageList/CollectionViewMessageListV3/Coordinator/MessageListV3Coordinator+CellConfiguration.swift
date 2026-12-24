@@ -42,6 +42,13 @@ extension CollectionViewMessageListV3.Coordinator {
         private static let cellLogger = AppLogger(category: "CellPerf")
         func configureCell(_ cell: SelfSizingCell, item: MessageListItem, indexPath: IndexPath) {
             guard let vm else { return }
+            if let highlighted = vm.highlightedHistoryMessageId, Self.messageId(of: item) == highlighted {
+                let background = UIView()
+                background.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.13)
+                cell.backgroundView = background
+            } else {
+                cell.backgroundView = nil
+            }
             let configStart = CACurrentMediaTime()
             #if DEBUG
             // [T-scroll-jitter-fold-diag] Slow cell configurations, to name the

@@ -88,6 +88,9 @@ extension AIChatViewModel {
     }
 
     func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil) async throws {
+        if activeBotId == BotProfile.defaultMainId && BotStore.shared.needsMainBotAccessChoice {
+            throw BotAccessChoiceRequired()
+        }
         do {
             try await runAgentLoopCore(resumingAt: existingMsgIdx, committedBlocks: committedBlocks)
         } catch {

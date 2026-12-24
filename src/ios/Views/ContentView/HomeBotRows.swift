@@ -328,8 +328,7 @@ private struct HistoryQuery: Hashable {
 struct HomeHistoryResults: View {
     let query: String
     let hasNameMatches: Bool
-    let onOpenSession: (String) -> Void
-    let onOpenRoom: (String) -> Void
+    let onOpenHit: (ChatStore.HomeHit) -> Void
     @ObservedObject private var locks = SessionLockStore.shared
     @ObservedObject private var bots = BotStore.shared
     @ObservedObject private var rooms = BotRoomStore.shared
@@ -383,10 +382,7 @@ struct HomeHistoryResults: View {
 
     private func historyRow(_ hit: ChatStore.HomeHit) -> some View {
         Button {
-            switch hit.destination {
-            case .bot(_, let session): onOpenSession(session)
-            case .room(let id): onOpenRoom(id)
-            }
+            onOpenHit(hit)
         } label: {
             HStack(spacing: 12) {
                 PsycheIconView(systemName: "bubble.left", size: 21)

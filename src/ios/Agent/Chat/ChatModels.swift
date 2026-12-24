@@ -88,6 +88,8 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// landed on a continuation row would fail to resolve and the divider
     /// would slide to the top of the list.
     var lastSourceSortOrder: Int?
+    /// Persisted rows contributing to this displayed message.
+    var historySourceIds: Set<String> = []
     /// Links back to the QueuedPrompt so we can withdraw it.
     var queuedPromptId: UUID?
     /// [T-edit-anchor-link] `AgentMessage.anchorId` of the agentHistory entry

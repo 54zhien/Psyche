@@ -57,6 +57,10 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         func bindViewModel(_ vm: AIChatViewModel) {
+            vm.historyNavigationSignal
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] in self?.navigateToHistoryMessage() }
+                .store(in: &subscriptions)
             // [T-in-chat-search] Search results scroll this list.
             bindChatSearch(vm)
             if replyOnly {

@@ -22,6 +22,7 @@ private final class RoomSendRelay {
 
 struct BotRoomChatView: View {
     let roomId: String
+    var historyMessageId: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -50,6 +51,11 @@ struct BotRoomChatView: View {
     @State private var awayFromBottom = false
     @State private var reloadGeneration = 0
     @State private var hasLoadedMessages = false
+    @State private var loadedRoomMessages: [BotRoomMessage] = []
+    @State private var hasOlderRoomMessages = false
+    @State private var hasNewerRoomMessages = false
+    @State private var isLoadingRoomPage = false
+    @State private var historyTargetMissing = false
     @State private var draft = RoomMentionDraft()
     @State private var portraits: [String: UIImage] = [:]
     private var draftText: String {
@@ -212,7 +218,10 @@ struct BotRoomChatView: View {
                 let style = TimelineStyle(members: memberBots.map(RoomMention.init), portraits: portraits,
                                           activeRow: activeRow, motion: speakerMotion)
                 RoomTranscript(rows: roomRows, style: style, top: 70, bottom: timelineBottom,
-                               jump: jumpRequest, indicator: transcriptIndicator, away: $awayFromBottom) { row in
+                               jump: jumpRequest, indicator: transcriptIndicator, away: $awayFromBottom,
+                               historyTarget: historyMessageId, onReachEdge: { older in
+                    Task { await loadRoomPage(older: older) }
+                }) { row in
                     roomRow(row, style: style)
                         .padding(.horizontal, BotBubbleMetrics.rowMargin)
                 }
@@ -373,6 +382,11 @@ struct BotRoomChatView: View {
         }
         .task(id: roomId) {
             await reloadMessages()
+        }
+        .alert(AppLocalized("Message unavailable"), isPresented: $historyTargetMissing) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(AppLocalized("This message may have been deleted. The latest messages are shown."))
         }
         .onReceive(NotificationCenter.default.publisher(for: .botHandoffsDidChange)
             .merge(with: NotificationCenter.default.publisher(for: .botRoomsDidChange))
@@ -551,6 +565,10 @@ struct BotRoomChatView: View {
     private var bottomOverlayStack: some View {
         VStack(spacing: PsycheSpacing.sm) {
             roomApprovalBanners
+            if let room, !room.deliveries.isEmpty {
+                RoomDeliveryBanner(room: room)
+                    .padding(.horizontal, PsycheSpacing.lg)
+            }
 
             if isRoundActive {
                 liveSpeakerBanner
@@ -943,6 +961,7 @@ struct BotRoomChatView: View {
         let readyAttachments = draftAttachments.readyAttachments
         guard !text.isEmpty || !readyAttachments.isEmpty else { return }
 
+        let submittedDraft = draft
         let allDrafts = draftAttachments.takeAllForSend()
         let addressedIDs = draft.addressedIDs(members: memberBots.map(RoomMention.init))
         draftText = ""
@@ -958,28 +977,31 @@ struct BotRoomChatView: View {
 
         let roomId = self.roomId
         Task { @MainActor in
-            let saved = await RoomDraftAttachmentImporter.persist(readyAttachments, roomId: roomId)
-            RoomDraftAttachmentImporter.removeDraftFiles(allDrafts)
-            isSubmittingDraft = false
-            if text.isEmpty && saved.isEmpty {
-                PsycheToast.show(
-                    AppLocalized("Couldn't send attachments."),
-                    duration: 2.4,
-                    systemImage: "exclamationmark.triangle.fill"
-                )
-                return
-            }
-            // `sendHumanMessage` persists the human message and then awaits the
-            // whole multi-bot round, so launch it in its own task instead of
-            // holding `isSubmittingDraft` for the entire round. Capture only
-            // the orchestrator, not this view, so the round never retains the
-            // composer's state objects.
-            let orchestrator = self.orchestrator
-            Task { @MainActor in
-                _ = await orchestrator.sendHumanMessage(roomId: roomId, text: text, attachments: saved,
-                                                        addressedBotIds: addressedIDs)
+            defer { isSubmittingDraft = false }
+            var saved: [BotRoomAttachment] = []
+            do {
+                saved = try await RoomDraftAttachmentImporter.persist(allDrafts, roomId: roomId)
+                guard await orchestrator.sendHumanMessage(roomId: roomId, text: text, attachments: saved,
+                                                           addressedBotIds: addressedIDs) else {
+                    throw RoomSubmissionError()
+                }
+                RoomDraftAttachmentImporter.removeDraftFiles(allDrafts)
+            } catch {
+                BotRoomAttachmentStorage.removeFiles(saved)
+                draftAttachments.restoreUnsent(allDrafts)
+                let combined = NSMutableAttributedString(attributedString: submittedDraft.content)
+                if draft.content.length > 0 {
+                    combined.append(NSAttributedString(string: "\n"))
+                    combined.append(draft.content)
+                }
+                draft.read(combined, selection: NSRange(location: combined.length, length: 0))
+                PsycheToast.show(error.localizedDescription, duration: 3, systemImage: "exclamationmark.triangle.fill")
             }
         }
+    }
+
+    private struct RoomSubmissionError: LocalizedError {
+        var errorDescription: String? { AppLocalized("Couldn't save the message. Your draft was kept.") }
     }
 
     private func submitText(_ text: String) {
@@ -1025,6 +1047,11 @@ struct BotRoomChatView: View {
                 insertMention: insertMention
             )
             .padding(.top, row.topSpacing)
+            .background {
+                if message.id == historyMessageId {
+                    RoundedRectangle(cornerRadius: 14).fill(Color.yellow.opacity(0.13))
+                }
+            }
         case .exchange(let exchange):
             BotPeerSummary(exchange: exchange, perspectiveBotID: exchange.requesterBotId)
         }
@@ -1039,11 +1066,65 @@ struct BotRoomChatView: View {
     private func reloadMessages() async {
         reloadGeneration &+= 1
         let generation = reloadGeneration
-        let messages = await BotRoomStore.shared.messages(for: roomId, limit: 200)
+        let messages: [BotRoomMessage]
+        if !hasLoadedMessages, let target = historyMessageId {
+            if let page = await ChatStore.shared.roomHistoryPage(roomId: roomId, containing: target) {
+                messages = page
+            } else {
+                historyTargetMissing = true
+                messages = await BotRoomStore.shared.messages(for: roomId, limit: 200)
+            }
+        } else if let first = loadedRoomMessages.first,
+                  let page = await ChatStore.shared.roomHistoryPage(roomId: roomId, containing: first.id,
+                                                                    limit: max(200, loadedRoomMessages.count)) {
+            messages = page
+        } else {
+            messages = await BotRoomStore.shared.messages(for: roomId, limit: max(200, loadedRoomMessages.count))
+        }
+        let older = if let first = messages.first {
+            !(await ChatStore.shared.roomHistoryPage(roomId: roomId, before: first.id, limit: 1) ?? []).isEmpty
+        } else { false }
+        let newer = if let last = messages.last {
+            !(await ChatStore.shared.roomHistoryPage(roomId: roomId, after: last.id, limit: 1) ?? []).isEmpty
+        } else { false }
         let exchanges = await ChatStore.shared.peerExchanges(roomId: roomId)
         guard generation == reloadGeneration, !Task.isCancelled else { return }
         hasLoadedMessages = true
-        let oldest = messages.count >= 200 ? messages.first?.createdAt ?? .distantPast : .distantPast
+        loadedRoomMessages = messages
+        hasOlderRoomMessages = older
+        hasNewerRoomMessages = newer
+        renderRoomMessages(messages, exchanges: exchanges)
+    }
+
+    @MainActor
+    private func loadRoomPage(older: Bool) async {
+        guard !isLoadingRoomPage, older ? hasOlderRoomMessages : hasNewerRoomMessages,
+              let cursor = (older ? loadedRoomMessages.first : loadedRoomMessages.last)?.id else { return }
+        isLoadingRoomPage = true
+        defer { isLoadingRoomPage = false }
+        let generation = reloadGeneration
+        let page = if older {
+            await ChatStore.shared.roomHistoryPage(roomId: roomId, before: cursor)
+        } else {
+            await ChatStore.shared.roomHistoryPage(roomId: roomId, after: cursor)
+        }
+        let exchanges = await ChatStore.shared.peerExchanges(roomId: roomId)
+        guard generation == reloadGeneration, !Task.isCancelled else { return }
+        guard let page, !page.isEmpty else {
+            if older { hasOlderRoomMessages = false } else { hasNewerRoomMessages = false }
+            return
+        }
+        let existing = Set(loadedRoomMessages.map(\.id))
+        let unique = page.filter { !existing.contains($0.id) }
+        loadedRoomMessages = older ? unique + loadedRoomMessages : loadedRoomMessages + unique
+        if older { hasOlderRoomMessages = page.count >= 200 }
+        else { hasNewerRoomMessages = page.count >= 200 }
+        renderRoomMessages(loadedRoomMessages, exchanges: exchanges)
+    }
+
+    @MainActor
+    private func renderRoomMessages(_ messages: [BotRoomMessage], exchanges: [BotPeerExchange]) {
+        let oldest = hasOlderRoomMessages ? messages.first?.createdAt ?? .distantPast : .distantPast
         var events = messages.map(Event.message)
         events += exchanges.filter { !$0.messages.isEmpty && $0.createdAt >= oldest }.map(Event.exchange)
         // Preserve storage order for equal timestamps.
@@ -1054,7 +1135,8 @@ struct BotRoomChatView: View {
         guard !roomRows.elementsEqual(events, by: { $0.event == $1 }) else { return }
 
         if let last = events.last, case .message(let message) = last,
-           message.senderKind == .person, message.id != roomRows.last?.id { jumpRequest &+= 1 }
+           message.senderKind == .person, message.id != roomRows.last?.id,
+           !awayFromBottom, !hasNewerRoomMessages { jumpRequest &+= 1 }
 
         let groups = BubbleGroups(items: Array(events.indices)) { index -> RoomSpeaker? in
             guard case .message(let message) = events[index],
@@ -1356,8 +1438,10 @@ struct BotRoomSettingsSheet: View {
             .alert("Delete Room?", isPresented: $showDeleteConfirm) {
                 Button("Delete", role: .destructive) {
                     Task {
-                        BotRoomOrchestrator.shared.stopRound(roomId: room.id)
-                        await botRoomStore.deleteRoom(id: room.id)
+                        guard await botRoomStore.deleteRoom(id: room.id) else {
+                            errorMessage = AppLocalized("Couldn't delete the room.")
+                            return
+                        }
                         dismiss()
                         onDeleted()
                     }

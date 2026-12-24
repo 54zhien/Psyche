@@ -97,6 +97,7 @@ extension AIChatView {
     /// `afterVoice`: the call that follows a finished voice wait (see
     /// `submitAfterVoice`) - it must not start another one.
     func performSend(afterVoice: Bool = false) {
+        guard !requestFirstRunAccessIfNeeded() else { return }
         if !afterVoice, deferSendUntilVoiceFinished() { return }
         // Intercept slash commands — execute instead of sending to LLM
         if !vm.isProcessing, vm.tryExecuteInputAsSlashCommand() { return }
@@ -122,5 +123,13 @@ extension AIChatView {
         if voiceInputActive {
             voiceVM.clearAndRearm()
         }
+    }
+
+    @discardableResult
+    func requestFirstRunAccessIfNeeded() -> Bool {
+        guard !isReadOnly, vm.activeBotId == BotProfile.defaultMainId,
+              BotStore.shared.needsMainBotAccessChoice else { return false }
+        showFirstRunAccess = true
+        return true
     }
 }

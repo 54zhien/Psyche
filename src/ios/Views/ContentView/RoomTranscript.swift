@@ -11,6 +11,8 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
     let jump: Int
     let indicator: ChatScrollIndicator.Source
     @Binding var away: Bool
+    var historyTarget: String? = nil
+    var onReachEdge: (Bool) -> Void = { _ in }
     @ViewBuilder let row: (Row) -> Content
 
     func makeUIView(context: Context) -> Table {
@@ -43,6 +45,7 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
         private var lastAway = false
         private var followingBeforeDrag = true
         private var changedByPan = false
+        private var displayedTarget: String?
 
         func apply(_ next: RoomTranscript) {
             let previous = model
@@ -54,6 +57,10 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
             guard old != next.rows || previous?.style != next.style else { return }
             let ids = next.rows.map(\.id)
             let oldIDs = old.map(\.id)
+            let anchor = indexPathsForVisibleRows?.min().flatMap { path -> (Row.ID, CGFloat)? in
+                guard old.indices.contains(path.row) else { return nil }
+                return (old[path.row].id, rectForRow(at: path).minY - contentOffset.y)
+            }
             let changes = ids.difference(from: oldIDs)
             let oldRows = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
             let changed = next.rows.indices.filter { i in
@@ -82,6 +89,21 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
                 }
                 if !visible.isEmpty { reconfigureRows(at: visible) }
             }
+            // Preserve the reader's position when an older page is prepended.
+            if !position.followsBottom, let anchor, let index = ids.firstIndex(of: anchor.0),
+               index > (oldIDs.firstIndex(of: anchor.0) ?? index), !isDragging, !isDecelerating {
+                layoutIfNeeded()
+                let y = rectForRow(at: IndexPath(row: index, section: 0)).minY - anchor.1
+                setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false)
+            }
+            if let target = next.historyTarget, displayedTarget != target,
+               let index = ids.firstIndex(where: { String(describing: $0) == target }) {
+                displayedTarget = target
+                position.showHistoryTarget()
+                layoutIfNeeded()
+                scrollToRow(at: IndexPath(row: index, section: 0), at: .middle, animated: false)
+                updateJumpButton()
+            }
             setNeedsLayout()
         }
 
@@ -108,6 +130,10 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
         func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt path: IndexPath) {
             guard let model, model.rows.indices.contains(path.row) else { return }
             heights[model.rows[path.row].id] = cell.bounds.height
+            if path.row == 0 || path.row == model.rows.count - 1 {
+                let older = path.row == 0
+                DispatchQueue.main.async { model.onReachEdge(older) }
+            }
         }
 
         override func layoutSubviews() {

@@ -353,6 +353,12 @@ extension ContentView {
         navigationPath.append(HomeNavRoute.room(roomId))
     }
 
+    func openHistorySession(_ session: String, message: String) {
+        searchFocused = false
+        commitNavigationPath(NavigationPath([HomeNavRoute.historySession(session: session, message: message)]),
+                             animated: navigationPath.isEmpty, target: session)
+    }
+
     func dismissNovaKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }

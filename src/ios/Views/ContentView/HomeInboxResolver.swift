@@ -134,6 +134,12 @@ enum HomeInboxResolver {
 
         // 3. Room per-Bot activity — waiting-on-you replies and no-signal failures.
         for room in rooms {
+            for item in room.deliveries where item.needsAttention {
+                items.append(HomeInboxItem(id: "delivery-\(item.id)", kind: .error,
+                    title: room.name, codeDetail: botById[item.botId]?.name,
+                    detail: item.explanation, timestamp: item.createdAt,
+                    target: .room(room.id), approvalId: nil))
+            }
             var latestByBot: [String: BotRoomActivityEntry] = [:]
             for entry in room.activities where !entry.botId.isEmpty {
                 if let existing = latestByBot[entry.botId], existing.at >= entry.at { continue }

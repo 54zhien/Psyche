@@ -103,6 +103,7 @@ struct ContentView: View {
     @State var showBotEditor = false
     @State var editingBot: BotProfile? = nil
     @State var newBotInitiallyPrivate: Bool = false
+    @State var deletingRoom: BotRoom?
     @State var deletingBot: BotProfile? = nil
     @State var roomSettingsRoom: BotRoom? = nil
     @State var roomLastMessagePreviews: [String: String] = [:]

@@ -28,6 +28,10 @@ struct BackupSecrets: Codable {
     var providers: [ProviderSecret] = []
     var envVars: [EnvVarSecret] = []
     var mcpOAuth: [MCPOAuthSecret] = []
+    /// Complete provider and MCP configurations retain free-form request
+    /// fields only inside the encrypted secrets member.
+    var providerConfig: String?
+    var mcpConfig: String?
 
     init() {}
 
@@ -44,6 +48,8 @@ struct BackupSecrets: Codable {
         providers = try c.decodeIfPresent([ProviderSecret].self, forKey: .providers) ?? []
         envVars = try c.decodeIfPresent([EnvVarSecret].self, forKey: .envVars) ?? []
         mcpOAuth = try c.decodeIfPresent([MCPOAuthSecret].self, forKey: .mcpOAuth) ?? []
+        providerConfig = try c.decodeIfPresent(String.self, forKey: .providerConfig)
+        mcpConfig = try c.decodeIfPresent(String.self, forKey: .mcpConfig)
     }
 
     /// One provider instance's credentials. Every value is base64; nil means
@@ -100,10 +106,14 @@ enum BackupSecretsCollector {
     /// - Parameter instances: the instances being exported, so the secrets
     ///   section never carries keys for a provider the package doesn't include.
     @MainActor
-    static func collect(instances: [ProviderInstance]) -> BackupSecrets {
+    static func collect(instances: [ProviderInstance], scope: BackupCredentialScope,
+                        providerConfig: Data?, mcpConfig: Data?,
+                        envNames: Set<String>, mcpIds: Set<String>) -> BackupSecrets {
         var out = BackupSecrets()
+        if scope.providers { out.providerConfig = providerConfig?.base64EncodedString() }
+        if scope.mcp { out.mcpConfig = mcpConfig?.base64EncodedString() }
 
-        for instance in instances {
+        for instance in scope.providers ? instances : [] {
             var secret = BackupSecrets.ProviderSecret(
                 instanceId: instance.id,
                 label: instance.label,
@@ -139,7 +149,7 @@ enum BackupSecretsCollector {
             if !secret.isEmpty { out.providers.append(secret) }
         }
 
-        for entry in EnvVarStore.shared.entries {
+        for entry in scope.environment ? EnvVarStore.shared.entries : [] where envNames.contains(entry.key) {
             guard let value = EnvVarStore.loadValueSync(forKey: entry.key), !value.isEmpty
             else { continue }
             out.envVars.append(.init(name: entry.key, value: b64(value)))
@@ -147,7 +157,7 @@ enum BackupSecretsCollector {
 
         // MCPServerConfig.id IS the servers.json key / server name — the same
         // string MCPOAuthController keys its Keychain accounts by.
-        for server in MCPStore.shared.servers {
+        for server in scope.mcp ? MCPStore.shared.servers : [] where mcpIds.contains(server.id) {
             guard let tokens = MCPOAuthController.tokens(server: server.id),
                   let data = try? JSONEncoder().encode(tokens) else { continue }
             var item = BackupSecrets.MCPOAuthSecret(
@@ -202,5 +212,71 @@ enum BackupSecretsCollector {
 
     private static func b64(_ s: String) -> String {
         Data(s.utf8).base64EncodedString()
+    }
+}
+
+/// Defines which credential stores a backup may read or restore.
+struct BackupCredentialScope {
+    let categories: Set<BackupCategory>
+    let includeCredentials: Bool
+
+    var providers: Bool { includeCredentials && categories.contains(.providers) }
+    var environment: Bool { includeCredentials && categories.contains(.environmentVariables) }
+    var mcp: Bool { includeCredentials && categories.contains(.mcpServers) }
+
+    static func requiresPassphrase(categories: Set<BackupCategory>, includeCredentials: Bool) -> Bool {
+        let scope = Self(categories: categories, includeCredentials: includeCredentials)
+        return scope.providers || scope.environment || scope.mcp
+    }
+
+    /// Free-form endpoints, headers and bodies can contain credentials under
+    /// arbitrary names. Keep them out of the ordinary configuration file.
+    static func redactedProviderConfig(_ source: ProviderConfig) -> ProviderConfig {
+        var config = source
+        config.instances = source.instances.map { instance in
+            var clean = instance
+            if clean.customBaseURL != nil { clean.isEnabled = false }
+            clean.customBaseURL = nil
+            clean.customUserAgent = nil
+            return clean
+        }
+        config.modelEntries = source.modelEntries.map { entry in
+            var clean = entry
+            clean.overrides.customHeaders = nil
+            clean.overrides.extraBodyParams = nil
+            return clean
+        }
+        return config
+    }
+
+    /// Allowlist bookkeeping fields. Unknown transport fields may contain
+    /// credentials too. A stripped server remains disabled until configured.
+    static func redactedMCP(_ source: [String: Any]) throws -> [String: Any] {
+        guard let servers = source["mcpServers"] as? [String: Any] else {
+            throw BackupError.writeFailed("Invalid MCP configuration", underlying: nil)
+        }
+        var clean: [String: [String: Any]] = [:]
+        for (id, value) in servers {
+            guard let entry = value as? [String: Any] else {
+                throw BackupError.writeFailed("Invalid MCP server", underlying: nil)
+            }
+            var metadata: [String: Any] = ["enabled": false]
+            for key in ["note", "createdAt", "updatedAt", "startupTimeoutSeconds"] {
+                if let value = entry[key] { metadata[key] = value }
+            }
+            clean[id] = metadata
+        }
+        return ["mcpServers": clean]
+    }
+
+    static func canonicalJSON(_ value: Any) throws -> Data {
+        try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+    }
+
+    static func providerData(_ config: ProviderConfig) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(config)
     }
 }

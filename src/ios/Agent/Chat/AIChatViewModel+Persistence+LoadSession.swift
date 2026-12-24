@@ -69,6 +69,7 @@ extension AIChatViewModel {
         defer {
             isLoadingSession = false
             hasCompletedInitialLoad = true
+            if pendingHistoryMessageId != nil { historyNavigationSignal.send() }
         }
 
         // Loop detector state is per-runtime; reload of a session clears it.
@@ -188,6 +189,7 @@ extension AIChatViewModel {
 
             if raw.role == .assistant {
                 if let assistant = currentAssistant {
+                    assistant.historySourceIds.insert(raw.id)
                     // Continuation of an agent loop — append new blocks to
                     // existing assistant message AND extend the source-sort
                     // range so compact-marker resolution can map raw[i] back
@@ -248,6 +250,7 @@ extension AIChatViewModel {
                 } else {
                     // First assistant message in this turn
                     let msg = raw.toChatMessage(mediaResolver: resolver)
+                    msg.historySourceIds.insert(raw.id)
                     msg.sourceSortOrder = raw.sortOrder
                     msg.lastSourceSortOrder = raw.sortOrder
                     currentAssistant = msg
@@ -291,6 +294,7 @@ extension AIChatViewModel {
                 logger.info("[BlocksLost] MERGE-CHAIN-BREAK at so=\(raw.sortOrder) userParts=\(raw.parts.count) isToolResultOnly=\(raw.isToolResultOnly) prevAssistantBlocks=\(chainBreakBlocks) prevLastTextLen=\(lastTextLen) sid=\(sessionId.prefix(8))")
             }
             currentAssistant = nil
+            msg.historySourceIds.insert(raw.id)
             msg.sourceSortOrder = raw.sortOrder
             msg.lastSourceSortOrder = raw.sortOrder
             // [T-edit-anchor-link] Bubble and entry come from the same row.

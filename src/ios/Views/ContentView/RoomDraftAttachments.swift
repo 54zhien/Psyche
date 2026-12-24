@@ -172,21 +172,27 @@ enum RoomDraftAttachmentImporter {
 
     // MARK: Persistence
 
-    /// Copies ready draft files into `BotRoomAttachmentStorage` for `roomId`,
-    /// preserving attachment order. Failed/missing drafts are skipped. Metadata
-    /// (pixel size for images, duration for videos) is read off the main actor.
+    struct CopyFailure: LocalizedError {
+        let name: String
+        var errorDescription: String? { AppLocalized("Couldn't save attachment: \(name)") }
+    }
+
+    /// Keep the originals until the message and the complete selection are committed.
     static func persist(
         _ attachments: [InputAttachment],
         roomId: String
-    ) async -> [BotRoomAttachment] {
-        guard !attachments.isEmpty else { return [] }
+    ) async throws -> [BotRoomAttachment] {
         let fm = FileManager.default
         var persisted: [BotRoomAttachment] = []
         persisted.reserveCapacity(attachments.count)
 
-        for attachment in attachments where attachment.loadState == .ready {
+        var finished = false
+        defer { if !finished { BotRoomAttachmentStorage.removeFiles(persisted) } }
+        for attachment in attachments {
             let sourceURL = attachment.cacheURL
-            guard fm.fileExists(atPath: sourceURL.path) else { continue }
+            guard attachment.loadState == .ready, fm.fileExists(atPath: sourceURL.path) else {
+                throw CopyFailure(name: displayName(for: attachment))
+            }
             let kind = roomKind(for: attachment.kind)
             let fileName = displayName(for: attachment)
             let mimeType = mimeType(forFileName: fileName)
@@ -218,10 +224,11 @@ enum RoomDraftAttachmentImporter {
                 height: height,
                 duration: duration
             ) else {
-                continue
+                throw CopyFailure(name: fileName)
             }
             persisted.append(saved)
         }
+        finished = true
         return persisted
     }
 
@@ -295,7 +302,7 @@ enum RoomDraftAttachmentImporter {
         )
     }
 
-    private static func failedPlaceholder(id: UUID, kind: InputAttachment.Kind, fileName: String) -> InputAttachment {
+    static func failedPlaceholder(id: UUID, kind: InputAttachment.Kind, fileName: String) -> InputAttachment {
         InputAttachment(
             id: id,
             fileName: fileName,
@@ -496,23 +503,20 @@ final class RoomDraftAttachmentStore: ObservableObject {
     /// the main actor; only the `attachments` append hops back here.
     func importFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        let entries = urls.map { (UUID(), $0) }
+        attachments.append(contentsOf: entries.map { InputAttachment.loadingPlaceholder(id: $0.0, kind: .document) })
         Task { @MainActor [weak self] in
-            for url in urls {
+            for (id, url) in entries {
                 let imported = await RoomDraftAttachmentImporter.importFile(from: url)
-                guard let self else {
-                    if let imported {
-                        RoomDraftAttachmentImporter.removeDraftFile(at: imported.cacheURL)
-                    }
-                    return
+                guard let self, let index = self.attachments.firstIndex(where: { $0.id == id }) else {
+                    if let imported { RoomDraftAttachmentImporter.removeDraftFile(at: imported.cacheURL) }
+                    continue
                 }
-                if let imported {
-                    self.attachments.append(imported)
-                } else {
-                    PsycheToast.show(
-                        AppLocalized("Couldn't add attachment."),
-                        duration: 2.2,
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
+                self.attachments[index] = imported ?? RoomDraftAttachmentImporter.failedPlaceholder(
+                    id: id, kind: .document, fileName: url.lastPathComponent)
+                if imported == nil {
+                    PsycheToast.show(AppLocalized("Couldn't save attachment: \(url.lastPathComponent)"),
+                                     duration: 2.4, systemImage: "exclamationmark.triangle.fill")
                 }
             }
         }
@@ -561,6 +565,10 @@ final class RoomDraftAttachmentStore: ObservableObject {
 
     /// Empties the draft list for sending without deleting its cache files —
     /// the caller persists them first, then calls `removeDraftFiles`.
+    func restoreUnsent(_ drafts: [InputAttachment]) {
+        attachments.insert(contentsOf: drafts, at: 0)
+    }
+
     func takeAllForSend() -> [InputAttachment] {
         let all = attachments
         attachments.removeAll()
