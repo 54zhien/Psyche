@@ -29,7 +29,8 @@ struct FixtureApp: App {
 /// Exercises the production room transcript and jump visibility in the smoke host.
 private struct ConversationScrollFixture: View {
     private struct Row: Identifiable, Equatable { let id: Int }
-    private let rows = (0..<100).map { Row(id: $0) }
+    // More than four viewports while keeping XCTest snapshots fast.
+    private let rows = (0..<56).map { Row(id: $0) }
     @State private var indicator = ChatScrollIndicator.Source()
     @State private var away = false
     @State private var jump = 0

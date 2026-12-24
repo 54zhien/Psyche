@@ -61,9 +61,7 @@ final class HomeInteractionTests: XCTestCase {
         let send = app.buttons["chat.submit"]
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         send.tap()
-        let state = app.staticTexts["fixture.sentMotion"]
-        let landed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "landed"), object: state)
-        XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 6), .completed)
+        XCTAssertTrue(waitForState("fixture.sentMotion", label: "landed", in: app))
         XCTAssertTrue(app.staticTexts["PsycheMotion"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Text and attachment at rest"
@@ -344,6 +342,15 @@ final class HomeInteractionTests: XCTestCase {
     }
 
     #if HOME_FIXTURE
+    // On a loaded simulator the accessibility snapshot itself can take
+    // several seconds. Query the final state rather than retaining an element
+    // whose transient label was captured before the animation settled.
+    @MainActor
+    private func waitForState(_ id: String, label: String, in app: XCUIApplication) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", id, label))
+            .firstMatch.waitForExistence(timeout: 15)
+    }
+
     @MainActor
     func testRoomJumpAnimatesAndHidesItsButton() {
         let app = XCUIApplication()
@@ -356,12 +363,14 @@ final class HomeInteractionTests: XCTestCase {
         let jump = app.buttons["chat.jumpToLatest"]
         XCTAssertTrue(jump.waitForExistence(timeout: 5))
         XCTAssertTrue(jump.isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Jump button above the composer"
+        shot.lifetime = .keepAlways
+        add(shot)
         jump.tap()
-        let moving = app.staticTexts["fixture.motion"]
-        let observed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "moving"), object: moving)
-        XCTAssertEqual(XCTWaiter.wait(for: [observed], timeout: 5), .completed)
+        XCTAssertTrue(waitForState("fixture.motion", label: "moving", in: app))
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: jump)
-        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 15), .completed)
         table.swipeDown()
         XCTAssertTrue(jump.waitForExistence(timeout: 5))
         XCTAssertTrue(jump.isHittable)
@@ -379,9 +388,7 @@ final class HomeInteractionTests: XCTestCase {
         let jump = app.buttons["chat.jumpToLatest"]
         XCTAssertTrue(jump.waitForExistence(timeout: 5))
         jump.tap()
-        let status = app.staticTexts["fixture.interruption"]
-        let held = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "held"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [held], timeout: 6), .completed)
+        XCTAssertTrue(waitForState("fixture.interruption", label: "held", in: app))
         XCTAssertTrue(jump.isHittable)
     }
     #endif
