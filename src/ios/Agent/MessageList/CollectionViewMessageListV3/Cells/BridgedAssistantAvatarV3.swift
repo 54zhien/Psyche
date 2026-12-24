@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The former heading action now lives on the last bubble's avatar.
 struct BridgedAssistantAvatarV3: View {
+    @ObservedObject private var bots = BotStore.shared
     let name: String
     let botID: String?
     let activity: BloubActivity
@@ -10,6 +11,7 @@ struct BridgedAssistantAvatarV3: View {
     let onOpenSoulSettings: (() -> Void)?
 
     var body: some View {
+        let profile = botID.flatMap { bots.bot(id: $0) }
         let mode: BloubActivity = playback.messageID == messageID && playback.phase == .playing ? .play : activity
         Button {
             onOpenSoulSettings?()
@@ -18,7 +20,8 @@ struct BridgedAssistantAvatarV3: View {
                 .frame(width: BotBubbleMetrics.avatarSize, height: BotBubbleMetrics.avatarSize)
                 .overlay {
                     BloubAvatar(name: name, size: BotBubbleMetrics.avatarSize, botID: botID,
-                                activity: mode, live: mode != .idle)
+                                activity: mode, live: mode != .idle, shape: profile?.flatShape,
+                                expression: profile?.flatExpression, hex: profile?.flatColor)
                 }
                 .contentShape(Rectangle())
         }

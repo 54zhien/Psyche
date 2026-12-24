@@ -178,7 +178,9 @@ struct BotRoomChatView: View {
     }
 
     private var roomTimeline: some View {
-        ScrollViewReader { proxy in
+        let visibleHeight = viewportHeight - roomBottomOverlayHeight - composerAttachmentPanel.keyboardReservation
+        let timelineSpace = roomId
+        return ScrollViewReader { proxy in
             ScrollView {
                 if let room {
                     if hasLoadedMessages && roomRows.isEmpty {
@@ -193,8 +195,7 @@ struct BotRoomChatView: View {
                         .padding(.horizontal, BotBubbleMetrics.rowMargin)
                         .padding(.vertical, PsycheSpacing.md)
                         .onGeometryChange(for: Bool.self) { geometry in
-                            let visibleHeight = viewportHeight - roomBottomOverlayHeight - composerAttachmentPanel.keyboardReservation
-                            return visibleHeight > 0 && geometry.frame(in: .named(roomId)).maxY > visibleHeight + 80
+                            visibleHeight > 0 && geometry.frame(in: .named(timelineSpace)).maxY > visibleHeight + 80
                         } action: { awayFromBottom = $0 }
                     }
                 } else {
@@ -205,7 +206,7 @@ struct BotRoomChatView: View {
                         .padding(.top, PsycheSpacing.xxxl)
                 }
             }
-            .coordinateSpace(name: roomId)
+            .coordinateSpace(name: timelineSpace)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
             .scrollDismissesKeyboard(.immediately)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
@@ -1284,8 +1285,6 @@ struct BotRoomSettingsSheet: View {
                 .padding(20)
             }
             .background(PsycheColors.bgCanvas)
-            .coordinateSpace(name: roomId)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Room Settings")
             .navigationBarTitleDisplayMode(.inline)

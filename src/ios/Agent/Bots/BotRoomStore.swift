@@ -38,6 +38,8 @@ final class BotRoomStore: ObservableObject {
         case emptyName
         case privateBotForbidden(names: [String])
         case noValidMembers
+        case needsTwoBots
+        case saveFailed
         case roomNotFound
 
         var errorDescription: String? {
@@ -49,6 +51,10 @@ final class BotRoomStore: ObservableObject {
                 return AppLocalized("Private Bots cannot join group rooms (\(joined)). Private Bots are strictly isolated from peer communication and rooms.")
             case .noValidMembers:
                 return AppLocalized("A group room requires at least one valid non-Private Bot member.")
+            case .needsTwoBots:
+                return AppLocalized("Add at least two Bots")
+            case .saveFailed:
+                return AppLocalized("Couldn’t save the group chat. Check its members and try again.")
             case .roomNotFound:
                 return AppLocalized("Group room was not found.")
             }
@@ -74,13 +80,23 @@ final class BotRoomStore: ObservableObject {
 
     // MARK: - Mutations
 
+    /// The picker creates a group. Automation can still start a room with one Bot.
+    func createGroupRoom(
+        name: String,
+        topic: String,
+        memberBotIds: [String]
+    ) async -> Result<BotRoom, RoomStoreError> {
+        await createRoom(name: name, topic: topic, memberBotIds: memberBotIds, minimumMembers: 2)
+    }
+
     func createRoom(
         name: String,
         topic: String = "",
         icon: String = "",
         memberBotIds: [String],
         defaultResponder: BotRoomDefaultResponder = .auto(fallbackBotId: nil),
-        turnsPerMember: Int = 1
+        turnsPerMember: Int = 1,
+        minimumMembers: Int = 1
     ) async -> Result<BotRoom, RoomStoreError> {
         guard let validName = BotRoomValidator.validateRoomName(name) else {
             return .failure(.emptyName)
@@ -92,8 +108,9 @@ final class BotRoomStore: ObservableObject {
             let names = validation.rejectedPrivate.map { privateBotName(for: $0) }
             return .failure(.privateBotForbidden(names: names))
         }
-        guard !validation.accepted.isEmpty else {
-            return .failure(.noValidMembers)
+        guard validation.unknown.isEmpty else { return .failure(.saveFailed) }
+        guard validation.accepted.count >= max(1, minimumMembers) else {
+            return .failure(minimumMembers == 2 ? .needsTwoBots : .noValidMembers)
         }
 
         let now = Date()
@@ -108,7 +125,7 @@ final class BotRoomStore: ObservableObject {
             updatedAt: now
         )
 
-        await ChatStore.shared.upsertRoom(room)
+        guard await ChatStore.shared.upsertRoom(room) else { return .failure(.saveFailed) }
         await reload()
         return .success(room)
     }
@@ -124,6 +141,7 @@ final class BotRoomStore: ObservableObject {
             let names = validation.rejectedPrivate.map { privateBotName(for: $0) }
             return .failure(.privateBotForbidden(names: names))
         }
+        guard validation.unknown.isEmpty else { return .failure(.saveFailed) }
         guard !validation.accepted.isEmpty else {
             return .failure(.noValidMembers)
         }
@@ -170,7 +188,7 @@ final class BotRoomStore: ObservableObject {
         }
         updated.updatedAt = Date()
 
-        await ChatStore.shared.upsertRoom(updated)
+        guard await ChatStore.shared.upsertRoom(updated) else { return .failure(.saveFailed) }
         await reload()
         return .success(updated)
     }

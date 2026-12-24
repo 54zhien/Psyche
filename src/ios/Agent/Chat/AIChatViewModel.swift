@@ -887,7 +887,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
 
     /// Repeated coordination calls in one turn share a root. A later user turn
     /// in the same chat must not inherit that root while its peers are working.
-    private(set) var botHandoffTurnId = UUID().uuidString
+    var botHandoffTurnId = UUID().uuidString
     @Published var isProcessing = false {
         didSet {
             _deinitSnapshot = "isProcessing=\(isProcessing) session=\(sessionId ?? "nil") draft=\(draftId ?? "nil")"
@@ -918,6 +918,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 // elsewhere — and correlate with the content being rendered.
                 StreamingHangLogger.shared.acquire(reason: "isProcessing=true session=\(sessionId ?? "nil")")
             } else if !isProcessing && oldValue {
+                // Stop or early return before the ordinary send epilogue.
+                finishIsolatedBotTurn(interrupted: true)
                 // [T-ios-defer-icloud-sync-after-stop] Agent loop finished. Do
                 // NOT flush the deferred iCloud push or replay a pull reload now
                 // — that immediate sync is what overwrote the just-finished
@@ -1152,6 +1154,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     // Configuration failures belong to the unanswered turn, not to a new
     // assistant row. Other error writers automatically retire this target.
     var modelRetryMessageID: UUID?
+    var currentTurnIsPeerAssignment: Bool {
+        ReplyTimeline.isPeerAssignment(messages[...])
+    }
     @Published var errorMessage: String? {
         didSet {
             modelRetryMessageID = nil
@@ -1509,6 +1514,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     @Published var promptQueue: [QueuedPrompt] = []
     var draftSessionCreation: Task<String, Never>?
     var interruptUnansweredStream: (() -> Void)?
+    var isolatedBotTurn: IsolatedBotTurn?
     var conversationInputs = ConversationInputs<Task<PreparedConversationInput?, Never>>()
 
     // MARK: - Speech

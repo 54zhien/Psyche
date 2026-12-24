@@ -24,6 +24,29 @@
         }
       }
     },
+    "Ask the requesting Bot to try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask the requesting Bot to try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请让发起委托的 Bot 重新发起。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請讓發起委託的 Bot 重新發起。"
+          }
+        }
+      }
+    },
     "Bot features" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -151,6 +174,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通訊空間"
+          }
+        }
+      }
+    },
+    "Couldn’t save the group chat. Check its members and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save the group chat. Check its members and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群聊保存失败，请检查成员后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群聊儲存失敗，請檢查成員後重試。"
           }
         }
       }
@@ -620,6 +666,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "表情"
+          }
+        }
+      }
+    },
+    "Unable to deliver the reply. Please try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to deliver the reply. Please try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复未能送达，请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆未能送達，請再試一次。"
           }
         }
       }

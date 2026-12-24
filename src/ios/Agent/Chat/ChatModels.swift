@@ -243,12 +243,28 @@ final class ChatMessage: Identifiable, ObservableObject {
 /// Search and the visible transcript must agree on which messages can be
 /// reached. The original records stay in the agent's history.
 struct ReplyTimeline {
-    private var handlingPeerRequest = false
+    private(set) var handlingPeerRequest = false
+
+    static func isPeerAssignment(_ messages: ArraySlice<ChatMessage>) -> Bool {
+        guard let prompt = messages.last(where: {
+            $0.role == .user && !$0.isQueued && !$0.isInternalCallback
+        }) else { return false }
+        return BotHandoffLedger.peerPromptKind(prompt.content) == .assignment
+    }
+
+    func includes(_ block: AssistantBlock) -> Bool {
+        // A peer's partial reply remains private even if the containing
+        // message needs a host for a question or an error.
+        handlingPeerRequest ? block.kind == .userAskTool : block.isReplyContent
+    }
 
     mutating func includes(_ message: ChatMessage) -> Bool {
         if message.isInternalBridge || message.isInternalCallback { return false }
         switch message.role {
         case .user:
+            // A private follow-up staged during a peer turn cannot expose the
+            // peer response if the assistant row is appended after the bubble.
+            if message.isQueued && handlingPeerRequest { return true }
             switch BotHandoffLedger.peerPromptKind(message.content) {
             case .assignment:
                 handlingPeerRequest = true

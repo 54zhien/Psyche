@@ -49,6 +49,20 @@ extension ChatStore {
             ? (flags & (Self.partFlagHasText | Self.partFlagHasToolUse)) != 0
             : (flags & Self.partFlagHasText) != 0
         guard qualifies else { return }
+        if role == .user && (peerPreviewSessions.contains(sessionId)
+            || partsJSON.contains("psyche-peer-assignment") || partsJSON.contains("[From @")) {
+            for case .text(let text) in parts where !text.isEmpty {
+                let visible = RawMessage.stripSystemReminders(text).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !visible.isEmpty, !RawMessage.isInternalUserNudgeText(visible) else { continue }
+                if BotHandoffLedger.peerPromptKind(visible) == .assignment {
+                    peerPreviewSessions.insert(sessionId)
+                } else {
+                    peerPreviewSessions.remove(sessionId)
+                }
+                break
+            }
+        }
+        guard !peerPreviewSessions.contains(sessionId) else { return }
 
         // `partsJSON` is the string the caller just bound into the INSERT —
         // reuse it rather than encoding `parts` a second time per message.
@@ -113,7 +127,7 @@ extension ChatStore {
                     ? Int(sqlite3_column_int64(stmt, 2)) : nil
                 let userOrder: Int? = sqlite3_column_type(stmt, 3) != SQLITE_NULL
                     ? Int(sqlite3_column_int64(stmt, 3)) : nil
-                let asstText = asstRaw.flatMap { extractTextFromPartsJSON($0) }
+                let asstText = isPeerAssignmentJSON(userRaw) ? nil : asstRaw.flatMap { extractTextFromPartsJSON($0) }
                 let userText = userRaw.flatMap { extractTextFromPartsJSON($0) }
                 switch (asstText, userText) {
                 case let (a?, u?):
@@ -145,6 +159,16 @@ extension ChatStore {
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
         let sid = Self.colText(stmt, 0)
         return sid.isEmpty ? nil : sid
+    }
+
+    func isPeerAssignmentJSON(_ json: String?) -> Bool {
+        guard let json, json.contains("psyche-peer-assignment") || json.contains("[From @"),
+              let parts = try? JSONDecoder().decode([ContentPart].self, from: Data(json.utf8)) else { return false }
+        for case .text(let text) in parts {
+            let visible = RawMessage.stripSystemReminders(text).trimmingCharacters(in: .whitespacesAndNewlines)
+            if BotHandoffLedger.peerPromptKind(visible) == .assignment { return true }
+        }
+        return false
     }
 
     /// Unconditional write of the preview pair (used by the recompute paths,

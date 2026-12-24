@@ -23,7 +23,7 @@ extension CollectionViewMessageListV3.Coordinator {
         // MARK: - Footer spacing policy
 
         func isReplyActionCandidate(_ message: ChatMessage, vm: AIChatViewModel) -> Bool {
-            onRetryLast != nil && vm.remoteDeviceId == nil
+            onRetryLast != nil && vm.remoteDeviceId == nil && !peerControlMessageIDs.contains(message.id)
                 && message.role == .assistant && message.error == nil && !message.isCompactedHistory
                 && message.blocks.contains {
                     if case .text = $0.kind { return $0.isReplyContent }

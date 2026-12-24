@@ -1476,6 +1476,7 @@ final class MessageListViewController: UIViewController {
 /// verbatim as the ObservedObject across its bridged cell views.
 final class CellStateBridgeV2: ObservableObject {
     var replyOnly = false
+    var peerControlsOnly = false
     @Published var isActiveMessage: Bool = false
     @Published var commandStartTime: Date?
     @Published var onStop: (() -> Void)?

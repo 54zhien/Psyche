@@ -114,21 +114,17 @@ extension AIChatView {
     /// are now, with the question or reply containing `messageId` selected (its text,
     /// not its tool calls or thinking; nil: nothing selected).
     func openSharePicker(selecting messageId: UUID?) {
-        let messages = vm.messages
-        let cells = ChatExportContent.cells(for: messages)
+        // Sharing uses the same visibility boundary as the live conversation.
+        var timeline = ReplyTimeline()
+        let messages = vm.messages.filter { timeline.includes($0) && !timeline.handlingPeerRequest }
+        let cells = ChatExportContent.cells(for: messages, replyOnly: true)
         guard !cells.isEmpty else { return }
-        // [T-share-fold-tools] The same rows with tool runs folded the way the
-        // chat folds them (and only as far, for a reply still being written).
-        let folded = ChatExportContent.cells(for: messages, foldTools: true,
-                                             runningMessageId: vm.toolFoldRunningMessageId,
-                                             separators: vm.toolFoldSeparators)
-        let startsFolded = ToolFoldPlanner.isEnabled
         let units = ChatShareUnits.group(messages.map(ChatShareUnitSource.init(message:)))
         let unit = messageId.flatMap { ChatShareUnits.unit(containing: $0, in: units)?.id }
         let title = titlePillSession?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         shareRequest = ChatShareRequest(
-            cells: cells, foldedCells: folded, startsFolded: startsFolded, messages: messages,
-            initialSelection: ChatShareCells.roundSelection(unit: unit, in: startsFolded ? folded : cells),
+            cells: cells, messages: messages,
+            initialSelection: ChatShareCells.roundSelection(unit: unit, in: cells),
             title: (title?.isEmpty == false ? title : nil) ?? AppLocalized("New Chat"),
             vm: vm)
     }

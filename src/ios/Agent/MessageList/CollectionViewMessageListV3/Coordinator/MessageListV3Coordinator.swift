@@ -212,6 +212,7 @@ extension CollectionViewMessageListV3 {
         var peerSessionID: String?
         var peerPerspective: String?
         var peerLoad: Task<Void, Never>?
+        var peerControlMessageIDs: Set<UUID> = []
         var peerRows: [ConversationPeerRow] = []
         var peerRowsByID: [UUID: ConversationPeerRow] = [:]
 

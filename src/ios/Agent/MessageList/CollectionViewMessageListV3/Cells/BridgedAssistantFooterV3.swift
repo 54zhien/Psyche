@@ -73,6 +73,11 @@ struct BridgedAssistantFooterV3: View {
             // Inline error
             if let error = message.error {
                 inlineError(error)
+                if bridge.peerControlsOnly {
+                    Text("Ask the requesting Bot to try again.")
+                        .font(.footnote)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                }
             }
 
             // Resume banner
@@ -129,66 +134,68 @@ struct BridgedAssistantFooterV3: View {
         // Both .sheet and .contextMenu wrap the view in interaction containers that
         // report inflated heights to systemLayoutSizeFitting, causing height oscillation.
         .overlay {
-            Color.clear.frame(width: 0, height: 0)
-                // [T-retry-log-sheet] The retry details, on the same zero-size view.
-                .sheet(isPresented: $showRetryLog) {
-                    RetryLogSheet(key: retryLogKey)
-                }
-                .contextMenu {
-                    Button(action: copyReply) {
-                        PsycheLabel(AppLocalized("Copy All"), icon: .copy)
+            if !bridge.peerControlsOnly {
+                Color.clear.frame(width: 0, height: 0)
+                    // [T-retry-log-sheet] The retry details, on the same zero-size view.
+                    .sheet(isPresented: $showRetryLog) {
+                        RetryLogSheet(key: retryLogKey)
                     }
-                    Button(action: copyReply) {
-                        PsycheLabel(AppLocalized("Copy as Markdown"), icon: .quote)
-                    }
-                    if let onReadAloud = bridge.onReadAloud {
-                        Button {
-                            onReadAloud()
-                        } label: {
-                            PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
+                    .contextMenu {
+                        Button(action: copyReply) {
+                            PsycheLabel(AppLocalized("Copy All"), icon: .copy)
                         }
-                        // Greyed out while streaming so it can't clash with the
-                        // live streaming TTS of the same reply.
-                        .disabled(bridge.isStreaming)
-                    }
-                    if let onShareMessages = bridge.onShareMessages {
-                        Button {
-                            onShareMessages()
-                        } label: {
-                            PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
+                        Button(action: copyReply) {
+                            PsycheLabel(AppLocalized("Copy as Markdown"), icon: .quote)
                         }
-                    }
-                    // [T-in-chat-search]
-                    if let open = searchHighlights?.openSearch {
-                        Button {
-                            open(nil)
-                        } label: {
-                            PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
+                        if let onReadAloud = bridge.onReadAloud {
+                            Button {
+                                onReadAloud()
+                            } label: {
+                                PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
+                            }
+                            // Greyed out while streaming so it can't clash with the
+                            // live streaming TTS of the same reply.
+                            .disabled(bridge.isStreaming)
                         }
-                    }
-                    if let onForceSync = bridge.onForceSync {
-                        Divider()
-                        Button {
-                            onForceSync()
-                        } label: {
-                            PsycheLabel(AppLocalized("Force Sync"), icon: .cloudSync)
+                        if let onShareMessages = bridge.onShareMessages {
+                            Button {
+                                onShareMessages()
+                            } label: {
+                                PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
+                            }
                         }
-                    }
-                    if let onCompact = bridge.onCompact {
-                        Divider()
-                        Button(role: .destructive) {
-                            onCompact()
-                        } label: {
-                            PsycheLabel(AppLocalized("Compact Above"), icon: .collapse)
+                        // [T-in-chat-search]
+                        if let open = searchHighlights?.openSearch {
+                            Button {
+                                open(nil)
+                            } label: {
+                                PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
+                            }
                         }
+                        if let onForceSync = bridge.onForceSync {
+                            Divider()
+                            Button {
+                                onForceSync()
+                            } label: {
+                                PsycheLabel(AppLocalized("Force Sync"), icon: .cloudSync)
+                            }
+                        }
+                        if let onCompact = bridge.onCompact {
+                            Divider()
+                            Button(role: .destructive) {
+                                onCompact()
+                            } label: {
+                                PsycheLabel(AppLocalized("Compact Above"), icon: .collapse)
+                            }
+                        }
+                    } preview: {
+                        // [T-ios-longpress-menu-preview-background] Opaque preview
+                        // for the footer's zero-size Color.clear contextMenu overlay.
+                        MessageContextMenuPreview(text: message.blocks
+                            .filter { if case .text = $0.kind { return true }; return false }
+                            .map(\.content).joined(separator: "\n\n"))
                     }
-                } preview: {
-                    // [T-ios-longpress-menu-preview-background] Opaque preview
-                    // for the footer's zero-size Color.clear contextMenu overlay.
-                    MessageContextMenuPreview(text: message.blocks
-                        .filter { if case .text = $0.kind { return true }; return false }
-                        .map(\.content).joined(separator: "\n\n"))
-                }
+            }
         }
     }
 

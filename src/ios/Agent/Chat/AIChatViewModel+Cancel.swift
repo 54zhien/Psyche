@@ -123,7 +123,7 @@ extension AIChatViewModel {
             // for the loop we just cancelled, and hand any prompts queued behind
             // it to a fresh drain task instead of leaving them stranded.
             endBackgroundProcessing()
-            if !promptQueue.isEmpty && !isCompacting {
+            if (!promptQueue.isEmpty || conversationInputs.hasNewInput) && !isCompacting {
                 logger.info("🔀 model switch (\(reason)) — \(promptQueue.count) queued prompt(s) remain, restarting drain")
                 resumeQueueAfterCancel()
             }

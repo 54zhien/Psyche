@@ -26,6 +26,10 @@ enum BotRoutineStoreError: Error, Equatable, Sendable, LocalizedError {
     }
 }
 
+extension Notification.Name {
+    static let botRoutinesDidChange = Notification.Name("PsycheBotRoutinesDidChange")
+}
+
 actor BotRoutineStore {
     nonisolated let fileURL: URL
     private let fileManager: FileManager
@@ -161,6 +165,7 @@ actor BotRoutineStore {
         }
         try persist(next)
         database = next
+        NotificationCenter.default.post(name: .botRoutinesDidChange, object: nil)
     }
 
     @discardableResult
@@ -171,6 +176,7 @@ actor BotRoutineStore {
         let removed = next.routines.remove(at: index)
         try persist(next)
         database = next
+        NotificationCenter.default.post(name: .botRoutinesDidChange, object: nil)
         return removed
     }
 

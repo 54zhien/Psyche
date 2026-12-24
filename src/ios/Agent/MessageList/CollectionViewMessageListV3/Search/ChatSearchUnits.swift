@@ -184,7 +184,7 @@ enum ChatSearchUnitBuilder {
                 }
                 add(mid, nil, .body, ChatSearchDisplayText.userBubble(message.content))
             case .assistant:
-                for block in message.blocks where block.isReplyContent {
+                for block in message.blocks where timeline.includes(block) {
                     if case .member = UserAskNotSentStore.shared.role(block.id) { continue }
                     let bid = block.id
                     switch block.kind {

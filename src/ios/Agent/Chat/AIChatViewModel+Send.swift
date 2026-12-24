@@ -655,6 +655,9 @@ extension AIChatViewModel {
                 return
             }
 
+            // Freeze the exact assignment response before the queue admits a
+            // private message or another programmatic request into this VM.
+            self.finishIsolatedBotTurn(interrupted: false, promptID: userMsg.id)
             await self.drainQueuedPrompts()
 
             // Refresh lastKnownDbSortOrder from the actual DB so iCloud sync
@@ -673,7 +676,7 @@ extension AIChatViewModel {
     /// keeping all previously completed tool blocks and conversation history).
     func retry() {
         settlePendingStop(before: "retry")  // [T-stop-cleanup-before-new-turn]
-        guard !isProcessing else { return }
+        guard !isProcessing, !currentTurnIsPeerAssignment else { return }
         if let target = modelRetryMessageID {
             guard let tail = messages.last, tail.id == target, !tail.isQueued else { return }
             if tail.role == .user {
@@ -880,7 +883,7 @@ extension AIChatViewModel {
     /// into agentHistory so the model knows to pick up where it left off.
     func resume() {
         settlePendingStop(before: "resume")  // [T-stop-cleanup-before-new-turn]
-        guard !isProcessing, canResume else { return }
+        guard !isProcessing, canResume, !currentTurnIsPeerAssignment else { return }
         // [T-ios-orphan-user-tail GH#262/#263] A tail of "user turn with no
         // reply at all" has no assistant row to resume INTO — the reply never
         // reached the store, so loadSession rebuilt the transcript ending on

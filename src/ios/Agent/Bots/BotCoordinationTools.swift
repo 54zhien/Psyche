@@ -143,8 +143,12 @@ extension AIChatViewModel {
         let reason = (args["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let answers = (args["answers"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let requesterBrief = messages.last(where: { $0.role == .user })?.content ?? ""
-        let originKind: BotHandoffOriginKind = (sessionSource == "scheduled") ? .routine : .person
+        // A queued draft belongs to a future turn. Never quote it to another
+        // Bot or treat a callback as a new instruction from the person.
+        let prompt = messages.last(where: { $0.role == .user && !$0.isQueued })
+        let requesterBrief = prompt.flatMap { $0.isUserTurnAnchor ? $0.content : nil } ?? ""
+        let originKind: BotHandoffOriginKind = sessionSource == "scheduled"
+            ? .routine : (requesterBrief.isEmpty ? .outside : .person)
 
         // Only a coordinator-owned runtime turn may inherit an assignment.
         // A new user turn in that same session always starts a separate tree.

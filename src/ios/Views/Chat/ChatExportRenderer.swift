@@ -117,7 +117,7 @@ enum ChatExportContent {
     /// and a reply still being written folds only as far as the chat does
     /// (its fold horizon, from `runningMessageId` / `separators`).
     @MainActor
-    static func cells(for messages: [ChatMessage], foldTools: Bool = false,
+    static func cells(for messages: [ChatMessage], replyOnly: Bool = false, foldTools: Bool = false,
                       runningMessageId: UUID? = nil,
                       separators: [UUID: Set<UUID>] = [:]) -> [ChatShareCell] {
         let units = ChatShareUnits.group(messages.map(ChatShareUnitSource.init(message:)))
@@ -130,7 +130,7 @@ enum ChatExportContent {
                 case .text: kind = .text
                 case .thinking: kind = .hidden
                 case .info: kind = .hidden
-                default: kind = .tool
+                default: kind = replyOnly ? .hidden : .tool
                 }
                 let empty = kind == .tool
                     ? toolTitle(b).isEmpty
@@ -140,7 +140,7 @@ enum ChatExportContent {
             if m.error?.isEmpty == false { errors.insert(m.id) }
         }
         var folds: [UUID: [ChatShareFold]] = [:]
-        if foldTools {
+        if foldTools && !replyOnly {
             for m in messages where m.role == .assistant {
                 let horizon = ToolFoldPlanner.foldHorizon(for: m, runningMessageId: runningMessageId,
                                                           separators: separators)

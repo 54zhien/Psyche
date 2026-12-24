@@ -345,7 +345,7 @@ extension ChatStore {
                 assistantText = nil
                 userText = nil
             } else {
-                assistantText = assistantRaw.flatMap { extractTextFromPartsJSON($0) }
+                assistantText = isPeerAssignmentJSON(userRaw) ? nil : assistantRaw.flatMap { extractTextFromPartsJSON($0) }
                 userText = userRaw.flatMap { extractTextFromPartsJSON($0) }
             }
             // sort_order of each picked row (columns 12/13). Prefer whichever

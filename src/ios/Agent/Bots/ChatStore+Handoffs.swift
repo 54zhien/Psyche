@@ -56,6 +56,22 @@ extension ChatStore {
         return true
     }
 
+    /// Keep provider errors and internal envelopes out of the public room.
+    func appendHandoffRoomFailure(parent: BotHandoffRecord) -> Bool {
+        guard parent.parentId == nil, let roomId = parent.roomId,
+              let origin = handoffEndpoint(botId: parent.assigneeBotId, threadId: parent.assigneeThreadId),
+              origin.roomId == roomId else { return false }
+        appendRoomMessage(BotRoomMessage(
+            id: "handoff-\(parent.id)-\(parent.executions)",
+            roomId: roomId,
+            senderKind: .system,
+            senderId: origin.bot.id,
+            senderName: origin.bot.name,
+            text: AppLocalized("Unable to deliver the reply. Please try again.")
+        ))
+        return true
+    }
+
     // MARK: - Writes
 
     /// Save a fan-out and its waiting parent in the same SQLite snapshot.
@@ -316,7 +332,7 @@ extension ChatStore {
         for (index, id) in ids.enumerated() {
             bindText(stmt, index: Int32(index + 1), value: id)
         }
-        return collectHandoffRows(stmt).compactMap(BotPeerExchange.init)
+        return BotPeerExchange.summaries(collectHandoffRows(stmt), forThreads: Set(ids))
     }
 
     // MARK: - Helpers

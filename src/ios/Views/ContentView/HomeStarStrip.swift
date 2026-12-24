@@ -94,6 +94,7 @@ struct HomeStarStrip: View {
             HomeRoomAvatarView(
                 room: room,
                 members: memberBots(room),
+                statusForBot: statusForBot,
                 size: HomeDockMetrics.starAvatarSize
             )
             .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
@@ -182,6 +183,7 @@ private struct HomeStarBadge: View {
 struct HomeRoomAvatarView: View {
     let room: BotRoom
     let members: [BotProfile]
+    let statusForBot: (BotProfile) -> HomeFilterKind
     let size: CGFloat
 
     private var shown: [BotProfile] { Array(members.prefix(members.count > 4 ? 3 : 4)) }
@@ -198,9 +200,11 @@ struct HomeRoomAvatarView: View {
                 }
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, bot in
+                let status = statusForBot(bot)
                 BloubAvatar(name: bot.name, size: side,
                             ringWidth: count > 1 ? HomeDockMetrics.avatarRingWidth(for: side) : 0,
-                            live: false, shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                            activity: status.portraitActivity, live: status == .working,
+                            shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
                     .offset(offset(i, count: count))
             }
             if count > 4 {
@@ -211,6 +215,7 @@ struct HomeRoomAvatarView: View {
                     .minimumScaleFactor(0.55)
                     .frame(width: side)
                     .offset(offset(3, count: count))
+                    .offset(y: size >= HomeDockMetrics.starAvatarSize ? -size * 0.10 : 0)
             }
         }
         .frame(width: size, height: size)

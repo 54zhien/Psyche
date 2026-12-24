@@ -119,9 +119,18 @@ extension AIChatViewModel {
                 return Self.botApprovalNoSurfaceDenial(toolName: toolName)
             }
 
-            let origin = await BotHandoffCoordinator.shared.approvalOrigin(
-                forSession: surfaceSession, botId: profile.id
-            )
+            // A session can also have an unrelated private turn in flight
+            // while the coordinator awaits an idle slot. Mirror only cards
+            // created by an actual active peer assignment.
+            let owner = helperConfig == nil ? self : ViewModelCache.shared.get(for: surfaceSession)
+            let origin: String?
+            if owner?.isolatedBotTurn?.isAssignment == true {
+                origin = await BotHandoffCoordinator.shared.approvalOrigin(
+                    forSession: surfaceSession, botId: profile.id
+                )
+            } else {
+                origin = nil
+            }
             if Task.isCancelled || userDidCancel {
                 return .cancelled(content: Self.botApprovalUserCancelReminder)
             }

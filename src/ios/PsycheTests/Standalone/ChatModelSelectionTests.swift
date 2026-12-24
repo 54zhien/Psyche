@@ -72,6 +72,7 @@ final class Chat {
     var messages: [Message] = [], agentHistory: [Message] = []
     var resumes = 0, regularRetries = 0, isProcessing = false
     var modelRetryMessageID: UUID?
+    var currentTurnIsPeerAssignment = false
     func settlePendingStop(before: String) {}
     func resumeUnansweredUserTurn() { resumes += 1 }
 \(cache)
@@ -147,6 +148,10 @@ let original = Message(role: .user)
 draft.agentHistory = [original]
 draft.messages = [Message(role: .user, historyAnchorId: original.anchorId)]
 draft.modelRetryMessageID = draft.messages.last?.id
+draft.currentTurnIsPeerAssignment = true
+draft.retry()
+precondition(draft.resumes == 0 && draft.regularRetries == 0)
+draft.currentTurnIsPeerAssignment = false
 draft.retry()
 precondition(draft.resumes == 1 && draft.regularRetries == 0 && draft.messages.count == 1)
 draft.messages.append(Message(role: .user))

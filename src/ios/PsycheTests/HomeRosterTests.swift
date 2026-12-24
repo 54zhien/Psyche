@@ -34,6 +34,18 @@ final class HomeRosterTests: XCTestCase {
         XCTAssertTrue(roster(pinned: false, filter: .failed).rows.isEmpty)
     }
 
+    func testScheduledStatusIsAvailableBeforeOpeningTheFilter() {
+        let bot = BotProfile(id: "active", name: "Editor", activeSessionId: "s")
+        let room = BotRoom(id: "room", name: "Reports")
+        let scheduled = HomeStatusSnapshot(routineBotIDs: [bot.id], routineRoomIDs: [room.id], bots: [bot])
+        XCTAssertEqual(scheduled.status(for: bot), .scheduled)
+        XCTAssertEqual(scheduled.status(for: room), .scheduled)
+        let error = HomeStatusSnapshot(failedSessionIds: ["s"], routineBotIDs: [bot.id], bots: [bot])
+        XCTAssertEqual(error.status(for: bot), .failed)
+        let pending = HomeStatusSnapshot(activeSessionIds: ["s"], userAskSessionIds: ["s"], bots: [bot])
+        XCTAssertEqual(pending.status(for: bot), .needsReply)
+    }
+
     func testSearchAndActivityFilterNeverDuplicatePinnedItems() {
         let search = roster(search: "校对")
         XCTAssertTrue(search.stars.isEmpty)

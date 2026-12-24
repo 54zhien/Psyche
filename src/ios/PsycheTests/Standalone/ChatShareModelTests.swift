@@ -427,22 +427,19 @@ check("ONE fold rule: the chat list and the share export both use ToolFoldPlanne
       list.contains("let folded = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)))")
       && renderer.contains("let runs = ToolFoldPlanner.foldedRuns(in: Array(m.blocks.prefix(horizon)))")
       && plannerFile.contains("static func foldedRuns(in blocks: [AssistantBlock]) -> [FoldedRun] {\n        plan(inputs(for: blocks), enabled: true)"))
-check("…with the same fold horizon for a reply still being written",
+check("explicit exports still use the same fold horizon",
       list.contains("ToolFoldPlanner.foldHorizon(for: message, runningMessageId: runningId,")
-      && renderer.contains("ToolFoldPlanner.foldHorizon(for: m, runningMessageId: runningMessageId,")
-      && chat.contains("runningMessageId: vm.toolFoldRunningMessageId,\n                                             separators: vm.toolFoldSeparators)"))
+      && renderer.contains("ToolFoldPlanner.foldHorizon(for: m, runningMessageId: runningMessageId,"))
 check("the folded row is drawn with the chat's own ToolGroupRowView, closed",
       renderer.contains("ToolGroupRowView(firstBlockId: first, toolCount: fold.toolCount,")
       && renderer.contains("duration: fold.duration, isExpanded: false)"))
-check("\"Hide Tools\" is gone; \"Fold Tools\" / \"Expand Tools\" toggles folding, starting as the chat does",
-      !picker.contains("Hide Tools") && !picker.contains("hideTools")
-      && picker.contains("floatingLabel(foldTools ? AppLocalized(\"Expand Tools\") : AppLocalized(\"Fold Tools\"),")
-      && chat.contains("let startsFolded = ToolFoldPlanner.isEnabled"))
-check("folding keeps the selection; Hide Thinking unchanged",
-      picker.contains("selection = ChatShareCells.remapSelection(selection, from: before, to: allCells)")
-      && picker.contains("floatingLabel(hideThinking ? AppLocalized(\"Show Thinking\") : AppLocalized(\"Hide Thinking\"),"))
-check("the preview renders the rows of the current fold state",
-      picker.contains("groups: ChatShareCells.renderGroups(allCells, selected: selection),"))
+check("the picker shares only visible conversation text",
+      chat.contains("let messages = vm.messages.filter { timeline.includes($0) && !timeline.handlingPeerRequest }")
+      && chat.contains("ChatExportContent.cells(for: messages, replyOnly: true)")
+      && renderer.contains("default: kind = replyOnly ? .hidden : .tool")
+      && !picker.contains("foldTools") && !picker.contains("hideThinking"))
+check("the preview renders only the chosen rows",
+      picker.contains("groups: ChatShareCells.renderGroups(cells, selected: selection),"))
 let catalog = source("Localizable.xcstrings")
 for key in ["Fold Tools", "Expand Tools", "Folded", "Expanded"] {
     let entry = catalog.range(of: "\n    \"\(key)\" : {").map { r -> Substring in

@@ -151,13 +151,49 @@ struct BotPeerExchange: Equatable, Identifiable, Sendable {
     let requesterBotId: String
     let assigneeBotId: String
     let createdAt: Date
-    let messages: [BotPeerMessage]
+    private(set) var messages: [BotPeerMessage]
+    private(set) var recipients: [String]
+
+    /// Combine only records already authorized for the displayed thread.
+    /// Receiving Bots are never shown replies sent by sibling recipients.
+    static func summaries(_ records: [BotHandoffRecord], forThreads threads: Set<String>) -> [BotPeerExchange] {
+        struct Batch: Hashable {
+            let sender: String
+            let thread: String
+            let fanOut: String
+        }
+        var rows: [BotPeerExchange] = []
+        var index: [Batch: Int] = [:]
+        for record in records {
+            guard let item = BotPeerExchange(record) else { continue }
+            guard let fanOut = record.fanOut, !fanOut.isEmpty, threads.contains(record.requesterThreadId) else {
+                rows.append(item)
+                continue
+            }
+            let batch = Batch(sender: item.requesterBotId, thread: record.requesterThreadId, fanOut: fanOut)
+            if let i = index[batch] {
+                if !rows[i].recipients.contains(item.assigneeBotId) {
+                    rows[i].recipients.append(item.assigneeBotId)
+                }
+                let sharedBrief = item.messages.first?.text == rows[i].messages.first?.text
+                rows[i].messages.append(contentsOf: item.messages.dropFirst(sharedBrief ? 1 : 0))
+            } else {
+                index[batch] = rows.count
+                rows.append(item)
+            }
+        }
+        for i in index.values {
+            rows[i].messages.sort { $0.createdAt < $1.createdAt }
+        }
+        return rows
+    }
 
     init?(_ record: BotHandoffRecord) {
         guard record.parentId != nil, record.requesterBotId != record.assigneeBotId else { return nil }
         id = record.id
         requesterBotId = record.requesterBotId
         assigneeBotId = record.assigneeBotId
+        recipients = [record.assigneeBotId]
         createdAt = Date(timeIntervalSince1970: record.createdAt)
         var entries = [BotPeerMessage(
             id: "\(id)-brief", senderBotId: requesterBotId, text: record.brief, createdAt: createdAt

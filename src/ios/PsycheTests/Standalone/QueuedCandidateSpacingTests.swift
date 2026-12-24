@@ -314,7 +314,7 @@ check("the bridge's active flag and retry row follow the live tail",
       && update.contains("bridge.autoRetryCountdown = isLiveTail ? vm.autoRetryCountdown : 0")
       && update.contains("bridge.isActiveMessage = isActive"))
 check("Resume and Retry on the bridge stay on the literal last message",
-      update.contains("bridge.canResume = isLast ? (vm.canResume && !vm.isProcessing && !trackerActive) : false")
+      update.contains("bridge.canResume = isLast && !bridge.peerControlsOnly ? (vm.canResume && !vm.isProcessing && !trackerActive) : false")
       && update.contains("} else if isLast {\n                    bridge.onRetry = { retryLast?() }"))
 let refresh = block(bridges, "        func updateLastCellBridge() {")
 check("a state change refreshes the live tail's bridge too, and no longer switches it off",

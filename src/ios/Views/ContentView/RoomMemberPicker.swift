@@ -59,7 +59,7 @@ struct RoomMemberPicker: View {
                 LazyVStack(spacing: 0) {
                     let results = matches
                     if results.isEmpty {
-                        Text(query.isEmpty ? "No available Bots" : "No matches")
+                        Text(LocalizedStringKey(query.isEmpty ? "No available Bots" : "No matches"))
                             .foregroundStyle(PsycheColors.textSecondary)
                             .padding(.top, 36)
                     }
@@ -182,7 +182,7 @@ struct RoomMemberPicker: View {
         saving = true
         defer { saving = false }
         let title = bots.map(\.name).joined(separator: "、").prefix(BotRoomValidator.maxRoomNameLength)
-        let result = await BotRoomStore.shared.createRoom(name: String(title), topic: "", memberBotIds: bots.map(\.id))
+        let result = await BotRoomStore.shared.createGroupRoom(name: String(title), topic: "", memberBotIds: bots.map(\.id))
         switch result {
         case .success(let room):
             focused = false

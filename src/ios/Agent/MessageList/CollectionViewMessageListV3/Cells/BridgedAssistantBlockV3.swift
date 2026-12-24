@@ -128,75 +128,77 @@ struct BridgedAssistantBlockV3: View {
         // Context menu on zero-size overlay so it doesn't inflate self-sizing
         // (same pattern as BridgedAssistantFooterV3).
         .overlay {
-            Color.clear.frame(width: 0, height: 0)
-                .contextMenu {
-                    Button {
-                        let text = message.blocks
+            if !bridge.peerControlsOnly {
+                Color.clear.frame(width: 0, height: 0)
+                    .contextMenu {
+                        Button {
+                            let text = message.blocks
+                                .filter { if case .text = $0.kind { return true }; return false }
+                                .map(\.content).joined(separator: "\n\n")
+                            UIPasteboard.general.string = text
+                        } label: {
+                            PsycheLabel(AppLocalized("Copy All"), icon: .copy)
+                        }
+                        Button {
+                            let text = message.blocks
+                                .filter { if case .text = $0.kind { return true }; return false }
+                                .map(\.content).joined(separator: "\n\n")
+                            UIPasteboard.general.string = text
+                        } label: {
+                            PsycheLabel(AppLocalized("Copy as Markdown"), icon: .quote)
+                        }
+                        if let onReadAloud = bridge.onReadAloud {
+                            Button {
+                                onReadAloud()
+                            } label: {
+                                PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
+                            }
+                            // Greyed out while streaming so it can't clash with the
+                            // live streaming TTS of the same reply.
+                            .disabled(bridge.isStreaming)
+                        }
+                        if let onShareMessages = bridge.onShareMessages {
+                            Button {
+                                onShareMessages()
+                            } label: {
+                                PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
+                            }
+                        }
+                        // [T-in-chat-search]
+                        if let open = searchHighlights?.openSearch {
+                            Button {
+                                open(nil)
+                            } label: {
+                                PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
+                            }
+                        }
+                        if let onForceSync = bridge.onForceSync {
+                            Divider()
+                            Button {
+                                onForceSync()
+                            } label: {
+                                PsycheLabel(AppLocalized("Force Sync"), icon: .cloudSync)
+                            }
+                        }
+                        if let onCompact = bridge.onCompact {
+                            Divider()
+                            Button(role: .destructive) {
+                                onCompact()
+                            } label: {
+                                PsycheLabel(AppLocalized("Compact Above"), icon: .collapse)
+                            }
+                        }
+                    } preview: {
+                        // [T-ios-longpress-menu-preview-background] This .contextMenu
+                        // is on a zero-size Color.clear overlay (kept zero-size to
+                        // avoid inflating self-sizing), so without an explicit preview
+                        // SwiftUI snapshots that transparent overlay → see-through
+                        // preview. Supply an opaque card of the message text.
+                        MessageContextMenuPreview(text: message.blocks
                             .filter { if case .text = $0.kind { return true }; return false }
-                            .map(\.content).joined(separator: "\n\n")
-                        UIPasteboard.general.string = text
-                    } label: {
-                        PsycheLabel(AppLocalized("Copy All"), icon: .copy)
+                            .map(\.content).joined(separator: "\n\n"), neighbors: neighbors)
                     }
-                    Button {
-                        let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
-                            .map(\.content).joined(separator: "\n\n")
-                        UIPasteboard.general.string = text
-                    } label: {
-                        PsycheLabel(AppLocalized("Copy as Markdown"), icon: .quote)
-                    }
-                    if let onReadAloud = bridge.onReadAloud {
-                        Button {
-                            onReadAloud()
-                        } label: {
-                            PsycheLabel(AppLocalized("Read from Start"), icon: .playCircle)
-                        }
-                        // Greyed out while streaming so it can't clash with the
-                        // live streaming TTS of the same reply.
-                        .disabled(bridge.isStreaming)
-                    }
-                    if let onShareMessages = bridge.onShareMessages {
-                        Button {
-                            onShareMessages()
-                        } label: {
-                            PsycheLabel(AppLocalized("Share Chat…"), icon: .share)
-                        }
-                    }
-                    // [T-in-chat-search]
-                    if let open = searchHighlights?.openSearch {
-                        Button {
-                            open(nil)
-                        } label: {
-                            PsycheLabel(AppLocalized("Search in Chat"), icon: .search)
-                        }
-                    }
-                    if let onForceSync = bridge.onForceSync {
-                        Divider()
-                        Button {
-                            onForceSync()
-                        } label: {
-                            PsycheLabel(AppLocalized("Force Sync"), icon: .cloudSync)
-                        }
-                    }
-                    if let onCompact = bridge.onCompact {
-                        Divider()
-                        Button(role: .destructive) {
-                            onCompact()
-                        } label: {
-                            PsycheLabel(AppLocalized("Compact Above"), icon: .collapse)
-                        }
-                    }
-                } preview: {
-                    // [T-ios-longpress-menu-preview-background] This .contextMenu
-                    // is on a zero-size Color.clear overlay (kept zero-size to
-                    // avoid inflating self-sizing), so without an explicit preview
-                    // SwiftUI snapshots that transparent overlay → see-through
-                    // preview. Supply an opaque card of the message text.
-                    MessageContextMenuPreview(text: message.blocks
-                        .filter { if case .text = $0.kind { return true }; return false }
-                        .map(\.content).joined(separator: "\n\n"), neighbors: neighbors)
-                }
+            }
         }
     }
 

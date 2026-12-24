@@ -20,12 +20,6 @@ struct ChatShareRequest: Identifiable {
     let id = UUID()
     /// Every block as its own row.
     let cells: [ChatShareCell]
-    /// [T-share-fold-tools] The same rows with tool runs folded as the chat
-    /// folds them.
-    var foldedCells: [ChatShareCell]? = nil
-    /// Whether the picker opens folded (the chat's own setting), and
-    /// `initialSelection` refers to `foldedCells` then.
-    var startsFolded = false
     /// The chat's messages when the picker opened (a snapshot: a reply still streaming
     /// is shared as it was then).
     let messages: [ChatMessage]
@@ -63,47 +57,10 @@ struct ChatShareSelectionView: View {
     /// deselects, and the selection before it began (so dragging back undoes).
     @State private var drag: (start: Int, on: Bool, base: Set<String>)?
 
-    /// [T-share-fold-tools] Tool runs folded into "Ran N tools · 9s" rows, by
-    /// the chat's own rule. Starts as the chat shows them (Settings →
-    /// Appearance → Fold Consecutive Tool Calls); the toggle only affects this
-    /// share. It replaces the old hide-tools toggle, which dropped every tool row.
-    @State private var foldTools = false
-    /// Thinking rows left out: neither shown nor selected (so not shared).
-    @AppStorage("chatShare.hideThinking") private var hideThinking = false
-    /// [T-share-hide-title] The export starts at the first message, with no title
-    /// header (and no title in the PDF footer, metadata or file name). Remembered like
-    /// Hide Thinking; off by default.
-
     /// Width of the leading strip that drag-selects.
     private static let dragStripWidth: CGFloat = 36
 
-    /// Every row of the current fold state, hidden thinking included.
-    private var allCells: [ChatShareCell] {
-        foldTools ? (request.foldedCells ?? request.cells) : request.cells
-    }
-
-    /// The rows on show — everything but hidden thinking.
-    private var cells: [ChatShareCell] {
-        allCells.filter { !isHidden($0.kind) }
-    }
-
-    private func isHidden(_ kind: ChatShareCell.Kind) -> Bool {
-        hideThinking && kind == .thinking
-    }
-
-    /// Drops rows that are no longer on show from the selection.
-    private func deselectHidden() {
-        selection.subtract(allCells.filter { isHidden($0.kind) }.map(\.id))
-    }
-
-    /// [T-share-fold-tools] Fold or unfold, keeping what was selected: a
-    /// selected folded row selects its tools, a selected tool selects its row.
-    private func toggleFold() {
-        let before = allCells
-        foldTools.toggle()
-        selection = ChatShareCells.remapSelection(selection, from: before, to: allCells)
-        deselectHidden()
-    }
+    private var cells: [ChatShareCell] { request.cells }
 
     private var byId: [UUID: ChatMessage] {
         Dictionary(request.messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -133,9 +90,7 @@ struct ChatShareSelectionView: View {
                 .overlay(alignment: .leading) { dragStrip(proxy) }
                 .overlay(alignment: .top) { floatingActions }
                 .onAppear {
-                    foldTools = request.startsFolded && request.foldedCells != nil
                     selection = request.initialSelection
-                    deselectHidden()
                     if let first = request.cells.first(where: { request.initialSelection.contains($0.id) })?.id {
                         DispatchQueue.main.async { proxy.scrollTo(first, anchor: .center) }
                     }
@@ -173,7 +128,7 @@ struct ChatShareSelectionView: View {
             }
             .sheet(isPresented: $showOptions) {
                 ChatSharePreviewSheet(
-                    groups: ChatShareCells.renderGroups(allCells, selected: selection),
+                    groups: ChatShareCells.renderGroups(cells, selected: selection),
                     count: selection.count,
                     messages: request.messages,
                     title: request.title,
@@ -261,11 +216,6 @@ struct ChatShareSelectionView: View {
     /// (no shared container), icon + short single-line label. The row is centred on
     /// its current width, so it re-centres when "Clear Selection" comes and goes; a
     /// row wider than the screen (long languages) scrolls sideways instead.
-    ///
-    /// The toggles share one visual rule: the icon shows the CURRENT state — for
-    /// thinking, plain while the rows show and struck through while they are hidden;
-    /// for tools, compressed while folded and expanded while not — and the label
-    /// names the action.
     private var floatingActions: some View {
         GeometryReader { geo in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -274,27 +224,6 @@ struct ChatShareSelectionView: View {
                         selectAllBelow()
                     } label: {
                         floatingLabel(AppLocalized("Select Below"), systemImage: "arrow.down.to.line")
-                    }
-                    .modifier(ChatShareFloatingButtonSurface())
-                    if request.foldedCells != nil {
-                        // [T-share-fold-tools] The icon shows the current state
-                        // (compressed while folded), the label names the action.
-                        Button {
-                            toggleFold()
-                        } label: {
-                            floatingLabel(foldTools ? AppLocalized("Expand Tools") : AppLocalized("Fold Tools"),
-                                          systemImage: foldTools ? "rectangle.compress.vertical"
-                                                                 : "rectangle.expand.vertical")
-                        }
-                        .modifier(ChatShareFloatingButtonSurface())
-                        .accessibilityValue(foldTools ? AppLocalized("Folded") : AppLocalized("Expanded"))
-                    }
-                    Button {
-                        hideThinking.toggle()
-                        deselectHidden()
-                    } label: {
-                        floatingLabel(hideThinking ? AppLocalized("Show Thinking") : AppLocalized("Hide Thinking"),
-                                      systemImage: "brain.head.profile", struck: hideThinking)
                     }
                     .modifier(ChatShareFloatingButtonSurface())
                     if !selection.isEmpty {
@@ -319,31 +248,9 @@ struct ChatShareSelectionView: View {
         .padding(.top, 4)
     }
 
-    /// A floating button's content. `struck` draws the same icon with a diagonal
-    /// strike (a gap cut through the glyph, then a line — how SF Symbols' `.slash`
-    /// variants look), for glyphs that have no system slash variant.
-    private func floatingLabel(_ title: String, systemImage: String, struck: Bool = false) -> some View {
+    private func floatingLabel(_ title: String, systemImage: String) -> some View {
         HStack(spacing: 4) {
-            PsycheIconView(systemName: systemImage, size: 12)
-                .mask {
-                    ZStack {
-                        Rectangle()
-                        if struck {
-                            Capsule()
-                                .frame(width: 4.5, height: 26)
-                                .rotationEffect(.degrees(-45))
-                                .blendMode(.destinationOut)
-                        }
-                    }
-                    .compositingGroup()
-                }
-                .overlay {
-                    if struck {
-                        Capsule()
-                            .frame(width: 1.6, height: 20)
-                            .rotationEffect(.degrees(-45))
-                    }
-                }
+            PsycheIconView(systemName: systemImage, size: 16)
                 .foregroundStyle(Color.accentColor)
             Text(title)
                 .foregroundStyle(.primary)

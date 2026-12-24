@@ -131,7 +131,6 @@ struct HomeBotListRow: View {
         HomeBotPortrait(bot: bot, status: status, size: HomeDockMetrics.botRowHeight)
             .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
             .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
-            .accessibilityHidden(true)
     }
 }
 
@@ -141,6 +140,7 @@ struct HomeRoomListRow: View {
     let room: BotRoom
     let motion: Namespace.ID
     let memberBots: [BotProfile]
+    let statusForBot: (BotProfile) -> HomeFilterKind
     let lastPreview: String?
     var highlightQuery: String? = nil
     let onOpen: () -> Void
@@ -165,6 +165,7 @@ struct HomeRoomListRow: View {
                 HomeRoomAvatarView(
                     room: room,
                     members: memberBots,
+                    statusForBot: statusForBot,
                     size: HomeDockMetrics.botRowHeight
                 )
                 .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
@@ -335,7 +336,7 @@ struct HomeHistoryResults: View {
     @State private var hits: [ChatStore.HomeHit] = []
 
     var body: some View {
-        let key = HistoryQuery(text: query, excluded: Set(locks.lockedSessionIds.filter { locks.isVisuallyLocked($0) }))
+        let key = HistoryQuery(text: query, excluded: locks.lockedSessionIds)
         let shown = completed == key ? hits.filter { title(for: $0) != nil } : []
         VStack(alignment: .leading, spacing: 0) {
             if !shown.isEmpty {

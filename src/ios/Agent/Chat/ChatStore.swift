@@ -84,6 +84,9 @@ private let memDiagLogger = AppLogger(category: "MemDiag")
 /// Persistent store for chat sessions, messages, and media files.
 /// All methods are synchronous SQLite operations (call from background if needed).
 actor ChatStore {
+    /// Suppress peer-only assistant preview updates until the next real turn.
+    var peerPreviewSessions: Set<String> = []
+
     #if DEBUG
     /// [T-ios-unit-test-infra] Test-only injection point. The unit-test host
     /// sets this to `ChatStore(baseURL: <temp dir>)` before a test runs, so the

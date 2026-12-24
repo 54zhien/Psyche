@@ -20,6 +20,7 @@ struct HomeStatusSnapshot {
     private let delegatingSessionIds: Set<String>
     private let scheduledSessionIds: Set<String>
     private let failedSessionIds: Set<String>
+    private let routineRoomIDs: Set<String>
     private let routineBotIDs: Set<String>
     private let userAskSessionIds: Set<String>
     private let pendingApprovalBotIds: Set<String>
@@ -37,6 +38,7 @@ struct HomeStatusSnapshot {
         scheduledSessionIds: Set<String> = [],
         failedSessionIds: Set<String> = [],
         routineBotIDs: Set<String> = [],
+        routineRoomIDs: Set<String> = [],
         userAskSessionIds: Set<String> = [],
         pendingApprovalBotIds: Set<String> = [],
         activeRoundRoomIds: Set<String> = [],
@@ -51,6 +53,7 @@ struct HomeStatusSnapshot {
         self.delegatingSessionIds = delegatingSessionIds
         self.scheduledSessionIds = scheduledSessionIds
         self.userAskSessionIds = userAskSessionIds
+        self.routineRoomIDs = routineRoomIDs
         self.routineBotIDs = routineBotIDs
         self.failedSessionIds = failedSessionIds
         self.pendingApprovalBotIds = pendingApprovalBotIds
@@ -94,6 +97,9 @@ struct HomeStatusSnapshot {
         approvals: BotApprovalCenter,
         orchestrator: BotRoomOrchestrator,
         routineBotIDs: Set<String> = [],
+        routineRoomIDs: Set<String> = [],
+        failedSessionIDs: Set<String> = [],
+        pendingAsks: Set<String> = [],
         now: Date = Date()
     ) -> HomeStatusSnapshot {
         let activeIds = tracker.activeSessions
@@ -107,9 +113,10 @@ struct HomeStatusSnapshot {
             activeSessionIds: activeIds,
             delegatingSessionIds: tracker.delegatingSessions,
             scheduledSessionIds: tracker.scheduledSessions,
-            failedSessionIds: tracker.failedSessions,
+            failedSessionIds: tracker.failedSessions.union(failedSessionIDs),
             routineBotIDs: routineBotIDs,
-            userAskSessionIds: userAskSessionIds,
+            routineRoomIDs: routineRoomIDs,
+            userAskSessionIds: userAskSessionIds.union(pendingAsks),
             pendingApprovalBotIds: pendingApprovalBotIds,
             activeRoundRoomIds: orchestrator.activeRoundRoomIds,
             activeSpeakerByRoom: orchestrator.activeSpeakerByRoom,
@@ -136,19 +143,20 @@ struct HomeStatusSnapshot {
     }
 
     /// Active rounds/speakers win; otherwise the room's latest fresh activity
-    /// decides. Scheduled has no room-level signal.
+    /// decides. An enabled routine is the fallback when no one is speaking.
     func status(for room: BotRoom) -> HomeFilterKind {
         if activeRoundRoomIds.contains(room.id) || activeSpeakerByRoom[room.id] != nil {
             return .working
         }
+        let resting: HomeFilterKind = routineRoomIDs.contains(room.id) ? .scheduled : .idle
         guard let latest = room.activities.max(by: { $0.at < $1.at }), isFresh(latest) else {
-            return .idle
+            return resting
         }
         switch latest.activity {
         case .working: return .working
         case .waitingOnYou: return .needsReply
         case .noSignal: return .failed
-        case .idle: return .idle
+        case .idle: return resting
         }
     }
 

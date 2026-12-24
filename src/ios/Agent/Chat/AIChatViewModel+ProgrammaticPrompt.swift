@@ -449,7 +449,8 @@ extension AIChatViewModel {
     /// from the live queue.
     @MainActor
     func queuedCallbackReminderCandidates() -> [QueuedCallbackReminder.Candidate] {
-        promptQueue.map { prompt in
+        guard isolatedBotTurn == nil else { return [] }
+        return promptQueue.map { prompt in
             let callback = AgentCallback.parse(prompt.text.trimmingCharacters(in: .whitespacesAndNewlines))
             return QueuedCallbackReminder.Candidate(
                 promptId: prompt.id,
@@ -528,6 +529,7 @@ extension AIChatViewModel {
     /// `QueueDeliveryPlanner.take` over the live queue.
     @MainActor
     func planQueueTake(at point: QueueDeliveryPoint) -> QueueTake? {
+        guard isolatedBotTurn == nil else { return nil }
         let items = promptQueue.map { prompt in
             QueueDeliveryPlanner.Item(id: prompt.id,
                                       interruptsAtToolGap: !prompt.deferUntilIdle,

@@ -130,16 +130,41 @@ extension ChatStore {
 
     // MARK: - Room Writes
 
-    func upsertRoom(_ room: BotRoom) {
+    /// The room and its complete roster are one write. Recheck membership
+    /// inside the transaction because a Bot can become private or disappear
+    /// while a picker or a background turn still holds its previous profile.
+    @discardableResult
+    func upsertRoom(_ room: BotRoom) -> Bool {
+        guard let db, !room.memberBotIds.isEmpty,
+              let defaultResponderJSON = Self.encodeRoomJSON(room.defaultResponder),
+              let holdsJSON = Self.encodeRoomJSON(room.holds),
+              let postBudgetJSON = Self.encodeRoomJSON(room.postBudget),
+              let settingsJSON = Self.encodeRoomJSON(BotRoomSettingsPayload(room: room)) else { return false }
         ensureRoomSettingsColumn()
-        let defaultResponderJSON = Self.encodeRoomJSON(room.defaultResponder)
-            ?? "{\"auto\":{}}"
-        let holdsJSON = Self.encodeRoomJSON(room.holds) ?? "{}"
-        let postBudgetJSON = Self.encodeRoomJSON(room.postBudget) ?? "{\"posts\":[]}"
-        let settingsJSON = Self.encodeRoomJSON(BotRoomSettingsPayload(room: room)) ?? "{}"
         let sanitizedTurns = BotRoomEngine.sanitizedTurnsPerMember(room.turnsPerMember)
 
-        exec("SAVEPOINT upsert_bot_room")
+        guard sqlite3_exec(db, "SAVEPOINT upsert_bot_room", nil, nil, nil) == SQLITE_OK else {
+            logger.error("[Rooms] Could not start room write: \(String(cString: sqlite3_errmsg(db)))")
+            return false
+        }
+        var stmt: OpaquePointer?
+        var delete: OpaquePointer?
+        var member: OpaquePointer?
+        var committed = false
+        var memberUnavailable = false
+        defer {
+            // Finalization can clear SQLite's diagnostic for the failed step.
+            let error = committed ? nil : String(cString: sqlite3_errmsg(db))
+            sqlite3_finalize(member)
+            sqlite3_finalize(delete)
+            sqlite3_finalize(stmt)
+            if let error {
+                sqlite3_exec(db, "ROLLBACK TO upsert_bot_room", nil, nil, nil)
+                sqlite3_exec(db, "RELEASE upsert_bot_room", nil, nil, nil)
+                let reason = memberUnavailable ? "member is missing or private" : error
+                logger.error("[Rooms] Could not save room or roster \(room.id): \(reason)")
+            }
+        }
 
         let upsertSQL = """
             INSERT INTO bot_rooms (
@@ -158,59 +183,45 @@ extension ChatStore {
                 room_settings_json = excluded.room_settings_json
             """
 
-        var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, nil) == SQLITE_OK {
-            bindText(stmt, index: 1, value: room.id)
-            bindText(stmt, index: 2, value: room.name)
-            bindText(stmt, index: 3, value: room.topic)
-            bindText(stmt, index: 4, value: room.icon)
-            bindText(stmt, index: 5, value: defaultResponderJSON)
-            sqlite3_bind_int(stmt, 6, Int32(sanitizedTurns))
-            bindText(stmt, index: 7, value: holdsJSON)
-            bindText(stmt, index: 8, value: postBudgetJSON)
-            bindOptionalRoomDouble(stmt, index: 9, value: room.pinnedAt?.timeIntervalSince1970)
-            sqlite3_bind_double(stmt, 10, room.createdAt.timeIntervalSince1970)
-            sqlite3_bind_double(stmt, 11, room.updatedAt.timeIntervalSince1970)
-            bindText(stmt, index: 12, value: settingsJSON)
-            if sqlite3_step(stmt) != SQLITE_DONE {
-                let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
-                logger.error("[Rooms] upsertRoom step failed for \(room.id): \(err)")
-            }
-        } else {
-            let err = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
-            logger.error("[Rooms] upsertRoom prepare failed: \(err)")
-        }
-        sqlite3_finalize(stmt)
+        guard sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, nil) == SQLITE_OK else { return false }
+        bindText(stmt, index: 1, value: room.id)
+        bindText(stmt, index: 2, value: room.name)
+        bindText(stmt, index: 3, value: room.topic)
+        bindText(stmt, index: 4, value: room.icon)
+        bindText(stmt, index: 5, value: defaultResponderJSON)
+        sqlite3_bind_int(stmt, 6, Int32(sanitizedTurns))
+        bindText(stmt, index: 7, value: holdsJSON)
+        bindText(stmt, index: 8, value: postBudgetJSON)
+        bindOptionalRoomDouble(stmt, index: 9, value: room.pinnedAt?.timeIntervalSince1970)
+        sqlite3_bind_double(stmt, 10, room.createdAt.timeIntervalSince1970)
+        sqlite3_bind_double(stmt, 11, room.updatedAt.timeIntervalSince1970)
+        bindText(stmt, index: 12, value: settingsJSON)
+        guard sqlite3_step(stmt) == SQLITE_DONE, sqlite3_changes(db) == 1 else { return false }
 
-        // Replace member roster atomically within the same savepoint.
-        var delStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "DELETE FROM bot_room_members WHERE room_id = ?", -1, &delStmt, nil) == SQLITE_OK {
-            bindText(delStmt, index: 1, value: room.id)
-            sqlite3_step(delStmt)
-        }
-        sqlite3_finalize(delStmt)
+        let clearSQL = "DELETE FROM bot_room_members WHERE room_id = ?"
+        guard sqlite3_prepare_v2(db, clearSQL, -1, &delete, nil) == SQLITE_OK else { return false }
+        bindText(delete, index: 1, value: room.id)
+        guard sqlite3_step(delete) == SQLITE_DONE else { return false }
 
-        let joinedAt = room.updatedAt.timeIntervalSince1970
         let insertMemberSQL = """
-            INSERT OR IGNORE INTO bot_room_members (room_id, bot_id, sort_order, joined_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO bot_room_members (room_id, bot_id, sort_order, joined_at)
+            SELECT ?1, id, ?3, ?4 FROM bots WHERE id = ?2 AND is_private = 0
             """
-        var seenMembers = Set<String>()
-        var sortOrder = 0
-        for botId in room.memberBotIds where seenMembers.insert(botId).inserted {
-            var mStmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, insertMemberSQL, -1, &mStmt, nil) == SQLITE_OK {
-                bindText(mStmt, index: 1, value: room.id)
-                bindText(mStmt, index: 2, value: botId)
-                sqlite3_bind_int(mStmt, 3, Int32(sortOrder))
-                sqlite3_bind_double(mStmt, 4, joinedAt)
-                sqlite3_step(mStmt)
+        guard sqlite3_prepare_v2(db, insertMemberSQL, -1, &member, nil) == SQLITE_OK else { return false }
+        bindText(member, index: 1, value: room.id)
+        sqlite3_bind_double(member, 4, room.updatedAt.timeIntervalSince1970)
+        for (index, botId) in room.memberBotIds.enumerated() {
+            bindText(member, index: 2, value: botId)
+            sqlite3_bind_int64(member, 3, Int64(index))
+            guard sqlite3_step(member) == SQLITE_DONE else { return false }
+            guard sqlite3_changes(db) == 1 else {
+                memberUnavailable = true
+                return false
             }
-            sqlite3_finalize(mStmt)
-            sortOrder += 1
+            guard sqlite3_reset(member) == SQLITE_OK else { return false }
         }
-
-        exec("RELEASE upsert_bot_room")
+        committed = sqlite3_exec(db, "RELEASE upsert_bot_room", nil, nil, nil) == SQLITE_OK
+        return committed
     }
 
     func deleteRoom(_ id: String) {

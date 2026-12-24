@@ -186,7 +186,14 @@ extension AIChatViewModel {
     /// applied. Measurement and requests both read this, so they always see
     /// the same bytes.
     func effectiveAgentHistoryUncounted() -> [AgentMessage] {
-        applyFrozenTrim(compactedAgentHistory())
+        if let turn = isolatedBotTurn, turn.isAssignment {
+            // A peer sees its own brief and tool results only. In particular
+            // never fall back to the private chat or a historical compact summary.
+            guard let anchor = turn.prompt.historyAnchorId,
+                  let index = agentHistory.lastIndex(where: { $0.anchorId == anchor }) else { return [] }
+            return Array(agentHistory[index...])
+        }
+        return applyFrozenTrim(compactedAgentHistory())
     }
 
     /// The compaction slice + summary, before any trim: what the trim planner

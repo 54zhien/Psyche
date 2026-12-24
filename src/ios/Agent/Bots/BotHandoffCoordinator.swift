@@ -773,6 +773,12 @@ final class BotHandoffCoordinator: ObservableObject {
         if latest.status.isTerminal { latest.finishedAt = end }
         guard !Task.isCancelled else { return }
         await persistHandoff(latest)
+        if latest.status == .failed, let roomId = latest.roomId,
+           await store.appendHandoffRoomFailure(parent: latest) {
+            _ = await BotRoomStore.shared.recordRoomActivity(
+                roomId: roomId, botId: latest.assigneeBotId, activity: .noSignal
+            )
+        }
     }
 
     /// Mirror a delegated Bot's pending card to the originating conversation
@@ -854,7 +860,7 @@ final class BotHandoffCoordinator: ObservableObject {
         // Cancelling a queued request must never stop the unrelated turn
         // that currently owns this teammate's session.
         if activeHandoffIdBySession[record.assigneeThreadId] == id {
-            LocalSwiftBotRuntime.shared.cancel(sessionId: record.assigneeThreadId)
+            LocalSwiftBotRuntime.shared.cancelHandoff(id: id, sessionId: record.assigneeThreadId)
         }
 
         let now = Date().timeIntervalSince1970

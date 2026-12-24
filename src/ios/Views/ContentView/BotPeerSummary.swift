@@ -9,15 +9,22 @@ struct BotPeerSummary: View {
     @State private var showingTranscript = false
 
     var body: some View {
-        let peerID = perspectiveBotID == exchange.requesterBotId ? exchange.assigneeBotId : exchange.requesterBotId
-        let bot = bots.bot(id: peerID)
+        let peers = perspectiveBotID == exchange.requesterBotId ? exchange.recipients : [exchange.requesterBotId]
         Button { showingTranscript = true } label: {
             HStack(spacing: 5) {
                 Text("\(exchange.messages.count) messages with")
-                peerPortrait(bot, size: 23)
-                Text(verbatim: bot?.name ?? peerID)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: -5) {
+                    ForEach(peers.prefix(3), id: \.self) { id in
+                        peerPortrait(bots.bot(id: id), size: 23, stacked: peers.count > 1)
+                    }
+                }
+                if peers.count == 1, let peerID = peers.first {
+                    Text(verbatim: bots.bot(id: peerID)?.name ?? peerID)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else {
+                    Text("\(peers.count) bots")
+                }
             }
             .font(.footnote)
             .foregroundStyle(PsycheColors.textSecondary)
@@ -93,8 +100,8 @@ struct BotPeerSummary: View {
         })
     }
 
-    private func peerPortrait(_ bot: BotProfile?, size: CGFloat) -> some View {
-        BloubAvatar(name: bot?.name ?? "", size: size, live: false,
+    private func peerPortrait(_ bot: BotProfile?, size: CGFloat, stacked: Bool = false) -> some View {
+        BloubAvatar(name: bot?.name ?? "", size: size, ringWidth: stacked ? 2 : 0, live: false,
                     shape: bot?.flatShape, expression: bot?.flatExpression, hex: bot?.flatColor)
     }
 }

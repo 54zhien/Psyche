@@ -28,8 +28,59 @@ final class BotRoomStoreTests: XCTestCase {
 
     // MARK: - SQLite Room & Member CRUD
 
+    private func insertMembers(_ ids: [String]) async {
+        for id in ids {
+            let saved = await store.upsertBot(BotProfile(id: id, name: id))
+            XCTAssertTrue(saved)
+        }
+    }
+
+    func testRoomWriteRollsBackWhenAMemberDisappearsOrBecomesPrivate() async {
+        await insertMembers(["first", "second", "gone-private"])
+        let original = BotRoom(name: "Original", memberBotIds: ["first", "second"])
+        let created = await store.upsertRoom(original)
+        XCTAssertTrue(created)
+
+        let madePrivate = await store.upsertBot(BotProfile(id: "gone-private", name: "Private", isPrivate: true))
+        XCTAssertTrue(madePrivate)
+        var changed = original
+        changed.name = "Partial update"
+        changed.memberBotIds = ["second", "gone-private"]
+        let saved = await store.upsertRoom(changed)
+        XCTAssertFalse(saved)
+        let restored = await store.getRoom(original.id)
+        XCTAssertEqual(restored?.name, original.name)
+        XCTAssertEqual(restored?.memberBotIds, original.memberBotIds)
+
+        let stale = BotRoom(name: "Partial insert", memberBotIds: ["second", "missing"])
+        let inserted = await store.upsertRoom(stale)
+        XCTAssertFalse(inserted)
+        let failedRoom = await store.getRoom(stale.id)
+        XCTAssertNil(failedRoom)
+    }
+
+    func testRoomWriteRollsBackSQLiteErrorAndAllowsRetry() async {
+        await insertMembers(["first", "second"])
+        store.exec("""
+            CREATE TEMP TRIGGER reject_member BEFORE INSERT ON bot_room_members
+            WHEN NEW.bot_id = 'second' BEGIN SELECT RAISE(ABORT, 'test failure'); END
+            """)
+        let room = BotRoom(name: "Retry", memberBotIds: ["first", "second"])
+        let failed = await store.upsertRoom(room)
+        XCTAssertFalse(failed)
+        let missing = await store.getRoom(room.id)
+        XCTAssertNil(missing)
+
+        store.exec("DROP TRIGGER reject_member")
+        let retried = await store.upsertRoom(room)
+        XCTAssertTrue(retried)
+        let saved = await store.getRoom(room.id)
+        XCTAssertEqual(saved?.memberBotIds, room.memberBotIds)
+    }
+
     func testSameBotsCanBelongToTwoIndependentRooms() async {
         let memberIds = ["bot-a", "bot-b"]
+        await insertMembers(memberIds)
         let first = BotRoom(name: "First", memberBotIds: memberIds)
         let second = BotRoom(name: "Second", memberBotIds: memberIds)
         await store.upsertRoom(first)
@@ -42,7 +93,40 @@ final class BotRoomStoreTests: XCTestCase {
         XCTAssertEqual(survivingRoom?.memberBotIds, memberIds)
     }
 
+    func testHomeHistoryUsesVisibleTextAcrossBothChatTypes() async throws {
+        let bot = BotProfile(id: "a", name: "Editor")
+        _ = await store.upsertBot(bot)
+        let created = await store.createBotSegment(botId: bot.id, modelId: "test")
+        let session = try XCTUnwrap(created)
+        let now = Date()
+        let prompt = BotPeerPromptKind.assignment.marker + "日本"
+        await store.appendMessages([
+            RawMessage(id: "m1", sessionId: session.id, role: .user,
+                       parts: [.text("日本 100% https://example.org/a")], createdAt: now),
+            RawMessage(id: "m2", sessionId: session.id, role: .assistant,
+                       parts: [.text("日本 1000 项"), .text("日本")], createdAt: now.addingTimeInterval(1)),
+            RawMessage(id: "m3", sessionId: session.id, role: .user,
+                       parts: [.text(prompt)], createdAt: now.addingTimeInterval(2)),
+            RawMessage(id: "m4", sessionId: session.id, role: .assistant,
+                       parts: [.text("日本的委托回复")], createdAt: now.addingTimeInterval(3))
+        ])
+        let room = BotRoom(id: "r", name: "Reports", memberBotIds: [bot.id])
+        await store.upsertRoom(room)
+        await store.appendRoomMessage(BotRoomMessage(id: "m5", roomId: room.id, senderKind: .bot,
+            senderId: bot.id, senderName: bot.name, text: "日本", createdAt: now.addingTimeInterval(4)))
+
+        let matches = await store.homeHistory(query: "日本", excluding: [])
+        XCTAssertEqual(matches.map(\.id), ["room:m5", "bot:m2", "bot:m1"])
+        let locked = await store.homeHistory(query: "日本", excluding: [session.id])
+        XCTAssertEqual(locked.map(\.id), ["room:m5"])
+        for query in ["100%", "https://example.org/a"] {
+            let result = await store.homeHistory(query: query, excluding: [])
+            XCTAssertEqual(result.map(\.id), ["bot:m1"])
+        }
+    }
+
     func testChatStoreRoomsOrderingMemberHydrationAndDelete() async {
+        await insertMembers(["bot-a", "bot-b", "bot-c"])
         let t0 = Date(timeIntervalSince1970: 1_760_000_000)
 
         let olderUnpinned = BotRoom(
@@ -124,6 +208,7 @@ final class BotRoomStoreTests: XCTestCase {
     // MARK: - Room Messages, Limit Ordering & Human Timestamp
 
     func testRoomMessagesOldestFirstLimitAndHumanTimestamp() async {
+        await insertMembers(["bot-1"])
         let t0 = Date(timeIntervalSince1970: 1_760_000_000)
         let room = BotRoom(
             id: "room-msgs",
@@ -199,6 +284,7 @@ final class BotRoomStoreTests: XCTestCase {
     // MARK: - Eviction on Bot Delete / Private Conversion
 
     func testRemoveBotFromAllRoomsEvictsMemberHoldsAndDefaultResponder() async {
+        await insertMembers(["bot-keep", "bot-drop"])
         let t0 = Date(timeIntervalSince1970: 1_760_000_000)
         let room = BotRoom(
             id: "room-evict",

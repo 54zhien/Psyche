@@ -569,6 +569,17 @@ enum BotHandoffLedgerChecks {
             expect(false, "fan-out to a second outside peer")
             return
         }
+        var copy = sibling
+        copy.brief = dialogue.brief
+        copy.fanOut = "team"
+        dialogue.fanOut = "team"
+        let summaries = BotPeerExchange.summaries([dialogue, copy], forThreads: [origin])
+        expect(summaries.count == 1 && summaries[0].recipients == [checker.id, post.id],
+               "the requester sees one summary per broadcast")
+        expect(summaries.first?.messages == entries, "the same brief is shown only once")
+        let recipient = BotPeerExchange.summaries([copy], forThreads: ["post-main"])
+        expect(recipient.first?.recipients == [post.id] && recipient.first?.messages.count == 1,
+               "a recipient sees only its own exchange")
         child.status = .completed
         expect(BotHandoffLedger.nextDelivery(for: root.id, in: [child, sibling]) == nil, "do not resume while another assignment is pending")
         sibling.status = .needsInput

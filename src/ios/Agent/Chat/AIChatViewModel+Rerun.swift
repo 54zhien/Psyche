@@ -23,7 +23,10 @@ private let logger = AppLogger(category: "AIChatVM")
 extension AIChatViewModel {
     func retryFromMessage(_ messageId: UUID, replacementAttachments: [InputAttachment]? = nil) {
         settlePendingStop(before: "retryFromMessage")  // [T-stop-cleanup-before-new-turn]
-        guard !isProcessing else { return }
+        guard !isProcessing,
+              let idx = messages.firstIndex(where: { $0.id == messageId }),
+              messages[idx].role == .user,
+              BotHandoffLedger.peerPromptKind(messages[idx].content) == nil else { return }
         // [T-ios-retry-keyboard] Re-running from an existing user message is a
         // retry, not a new send.
         turnStartedByRetry = true
@@ -36,12 +39,6 @@ extension AIChatViewModel {
         canResume = false
         userDidCancel = false
         delegationResultsMuted = false
-        guard let idx = messages.firstIndex(where: { $0.id == messageId }),
-              messages[idx].role == .user else {
-            isTruncatingForRetry = false
-            return
-        }
-
         // [T-bubble-span] A bubble whose send() has not landed its entry yet
         // (Stop right after Send) has nothing in history to re-run from; its
         // entry lands in a moment, after which retry works normally.
@@ -362,6 +359,7 @@ extension AIChatViewModel {
         guard let asstMsgIdx = messages.firstIndex(where: { m in
             m.role == .assistant && m.blocks.contains(where: { $0.id == blockId })
         }) else { return }
+        guard !ReplyTimeline.isPeerAssignment(messages[...asstMsgIdx]) else { return }
         let asstMsg = messages[asstMsgIdx]
         guard let blockIdx = asstMsg.blocks.firstIndex(where: { $0.id == blockId }) else { return }
         guard let targetToolUseId = asstMsg.blocks[blockIdx].toolUseId, !targetToolUseId.isEmpty else {

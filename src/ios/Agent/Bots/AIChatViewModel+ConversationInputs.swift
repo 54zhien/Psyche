@@ -17,8 +17,11 @@ extension AIChatViewModel {
         bubble.awaitingHistoryEntry = true
         bubble.attachments = pasted.metas
         bubble.inputAttachments = files
+        // Keep follow-ups visible while the peer is working. A pending row
+        // is not an input to the current assistant response.
+        bubble.isQueued = isolatedBotTurn != nil
         messages.append(bubble)
-        programmaticSilentTurn = false
+        if isolatedBotTurn == nil { programmaticSilentTurn = false }
         let previous = conversationInputs.entries.last?.value
         let staging = Task { @MainActor [self] () -> PreparedConversationInput? in
             _ = await previous?.value
@@ -63,8 +66,10 @@ extension AIChatViewModel {
             return PreparedConversationInput(raw: raw, message: message)
         }
         conversationInputs.accept(id: bubble.id, value: staging)
-        interruptUnansweredStream?()
-        supersedePendingUserAsk()
+        if isolatedBotTurn == nil {
+            interruptUnansweredStream?()
+            supersedePendingUserAsk()
+        }
         scrollToBottomSignal.send()
     }
 

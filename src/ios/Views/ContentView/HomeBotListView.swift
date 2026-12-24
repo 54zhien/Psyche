@@ -268,6 +268,7 @@ private struct HomeBotListScrollBody: View {
     @ObservedObject private var botStore = BotStore.shared
     @ObservedObject private var botRoomStore = BotRoomStore.shared
     @ObservedObject private var activityTracker = SessionActivityTracker.shared
+    @ObservedObject private var asks = UserAskCenter.shared
     @ObservedObject private var approvalCenter = BotApprovalCenter.shared
     @ObservedObject private var roomOrchestrator = BotRoomOrchestrator.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -296,7 +297,10 @@ private struct HomeBotListScrollBody: View {
 
     @Namespace private var avatarMotion
     @ObservedObject private var locks = SessionLockStore.shared
+    @State private var routineRevision = 0
     @State private var routineBotIDs = Set<String>()
+    @State private var routineRoomIDs = Set<String>()
+    @State private var persistedFailures = Set<String>()
 
     private var statusSnapshot: HomeStatusSnapshot {
         HomeStatusSnapshot.live(
@@ -306,7 +310,10 @@ private struct HomeBotListScrollBody: View {
             tracker: activityTracker,
             approvals: approvalCenter,
             orchestrator: roomOrchestrator,
-            routineBotIDs: routineBotIDs
+            routineBotIDs: routineBotIDs,
+            routineRoomIDs: routineRoomIDs,
+            failedSessionIDs: persistedFailures,
+            pendingAsks: Set(asks.asks.values.filter { $0.state == .pending }.map(\.sessionId))
         )
     }
 
@@ -350,7 +357,7 @@ private struct HomeBotListScrollBody: View {
                         case .bot(let bot):
                             botRow(bot, status: snapshot.status(for: bot), highlightQuery: isSearching ? searchQuery : nil)
                         case .room(let room):
-                            roomRow(room, highlightQuery: isSearching ? searchQuery : nil)
+                            roomRow(room, snapshot: snapshot, highlightQuery: isSearching ? searchQuery : nil)
                         }
                     }
                 }
@@ -369,12 +376,20 @@ private struct HomeBotListScrollBody: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .id(isSearching)
-        .task(id: activeHomeFilter) {
-            if activeHomeFilter == .scheduled {
-                let routines = await BotAppServices.shared.routineEngine.listRoutines()
-                guard !Task.isCancelled else { return }
-                routineBotIDs = Set(routines.filter(\.enabled).map(\.botId))
-            }
+        .onReceive(NotificationCenter.default.publisher(for: .botRoutinesDidChange).receive(on: RunLoop.main)) { _ in
+            routineRevision &+= 1
+        }
+        .task(id: routineRevision) {
+            let routines = await BotAppServices.shared.routineEngine.listRoutines()
+            guard !Task.isCancelled else { return }
+            let enabled = routines.filter { $0.enabled && $0.pause == nil }
+            routineBotIDs = Set(enabled.map(\.botId))
+            routineRoomIDs = Set(enabled.compactMap(\.target.roomId) + enabled.compactMap(\.deliverToRoomId))
+        }
+        .task(id: sessions.lazy.map(\.updatedAt).max()) {
+            let failures = await ChatStore.shared.loadLatestSessionErrors()
+            guard !Task.isCancelled else { return }
+            persistedFailures = Set(failures.map(\.sessionId))
         }
         .task {
             await botStore.rebootstrapIfEmpty()
@@ -398,7 +413,7 @@ private struct HomeBotListScrollBody: View {
         HomeBotListRow(
             bot: bot, motion: avatarMotion,
             status: status,
-            previewText: bot.activeSessionId.map { locks.isVisuallyLocked($0) } == true ? nil : botPreviewText(bot),
+            previewText: bot.activeSessionId.map { locks.isLocked($0) } == true ? nil : botPreviewText(bot),
             timestamp: botTimestamp(bot),
             highlightQuery: highlightQuery,
             onOpen: { onOpenBot(bot) },
@@ -408,10 +423,11 @@ private struct HomeBotListScrollBody: View {
         )
     }
 
-    private func roomRow(_ room: BotRoom, highlightQuery: String?) -> some View {
+    private func roomRow(_ room: BotRoom, snapshot: HomeStatusSnapshot, highlightQuery: String?) -> some View {
         HomeRoomListRow(
             room: room, motion: avatarMotion,
             memberBots: memberBots(for: room),
+            statusForBot: { snapshot.status(for: $0) },
             lastPreview: roomLastMessagePreviews[room.id],
             highlightQuery: highlightQuery,
             onOpen: { onOpenRoom(room.id) },

@@ -357,6 +357,7 @@ extension CollectionViewMessageListV3.Coordinator {
             var waitingID: UUID?
             if replyOnly { refreshPeerRows() }
             var timeline = ReplyTimeline()
+            peerControlMessageIDs.removeAll(keepingCapacity: true)
             var peerIndex = 0
             func insertPeers(through date: Date) {
                 while peerIndex < peerRows.count, peerRows[peerIndex].exchange.createdAt <= date {
@@ -365,7 +366,12 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
             }
             for message in messages {
-                if replyOnly && !timeline.includes(message) { continue }
+                if replyOnly {
+                    guard timeline.includes(message) else { continue }
+                    if timeline.handlingPeerRequest, message.role == .assistant {
+                        peerControlMessageIDs.insert(message.id)
+                    }
+                }
                 insertPeers(through: message.completedAt ?? message.timestamp)
                 switch message.role {
                 case .user, .compactDivider, .systemInfo:
@@ -398,7 +404,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     var bi = 0
                     let blocks = message.blocks
                     while bi < blocks.count {
-                        if blocks[bi].kind == .thinking || (replyOnly && !blocks[bi].isReplyContent) {
+                        if blocks[bi].kind == .thinking || (replyOnly && !timeline.includes(blocks[bi])) {
                             bi += 1
                             continue
                         }
@@ -450,7 +456,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // footer IS needed later (e.g. showUsage toggled by
                     // double-tap), the toggle triggers a snapshot refresh
                     // which re-evaluates this condition.
-                    let needsFooter = (isLastAssistant && (!replyOnly || vm.isProcessing || vm.canResume))
+                    let needsFooter = (isLastAssistant && !timeline.handlingPeerRequest && (!replyOnly || vm.isProcessing || vm.canResume))
                         || message.error != nil
                         || (cellBridges[message.id]?.showUsage == true)
                         || isReplyActionCandidate(message, vm: vm)

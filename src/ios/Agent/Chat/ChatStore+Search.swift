@@ -316,7 +316,12 @@ extension ChatStore {
 
     /// The home screen displays user and assistant text only. Room transcripts
     /// have a separate owner and must not be duplicated via their worker sessions.
-    static func homeHistorySQL(termCount n: Int) -> String {
+    static func homeHistorySQL(terms: [String]) -> String {
+        let n = terms.count
+        // JSONEncoder escapes slashes, backslashes and quotes. In those
+        // queries only decoded text is a reliable match, including URLs.
+        let escaped = terms.contains { $0.contains { $0 == "/" || $0 == "\\" || $0 == "\"" } }
+        let prefilter = escaped ? "1" : SearchKeywords.anyLike("m.parts_json", termCount: n)
         let part = "json_extract(p.value, '$.value')"
         return """
         SELECT m.id, s.bot_id, m.session_id, m.created_at, \(part) AS body,
@@ -331,7 +336,7 @@ extension ChatStore {
           JOIN json_each(CASE WHEN json_valid(m.parts_json) THEN m.parts_json ELSE '[]' END) p
          WHERE s.source = 'bot' AND s.bot_id IS NOT NULL AND s.parent_session_id IS NULL
            AND m.role IN ('user', 'assistant')
-           AND \(SearchKeywords.anyLike("m.parts_json", termCount: n))
+           AND \(prefilter)
            AND p.type = 'object' AND json_extract(p.value, '$.type') = 'text'
            AND \(SearchKeywords.anyLike(part, termCount: n))
         UNION ALL
@@ -348,7 +353,7 @@ extension ChatStore {
         guard !terms.isEmpty, !Task.isCancelled else { return [] }
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
-        let sql = Self.homeHistorySQL(termCount: terms.count)
+        let sql = Self.homeHistorySQL(terms: terms)
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             logger.warning("[Search] Home history query failed: \(String(cString: sqlite3_errmsg(db)))")
             return []

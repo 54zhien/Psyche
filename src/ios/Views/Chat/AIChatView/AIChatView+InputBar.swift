@@ -529,6 +529,7 @@ private struct ComposerModelNotice: ViewModifier {
     private let visible: Bool
     private let issue: ChatModelIssue?
     private let isProcessing: Bool
+    private let peerRequest: Bool
 
     init(vm: AIChatViewModel, maxWidth: CGFloat?, horizontalInset: CGFloat) {
         self.horizontalInset = horizontalInset
@@ -536,6 +537,7 @@ private struct ComposerModelNotice: ViewModifier {
         self.maxWidth = maxWidth
         visible = vm.modelRetryMessageID != nil && vm.modelRetryMessageID == vm.messages.last?.id
         isProcessing = visible && vm.isProcessing
+        peerRequest = visible && vm.currentTurnIsPeerAssignment
         if visible, case .failure(let issue) = vm.resolveChatModel() {
             self.issue = issue
         } else {
@@ -573,7 +575,7 @@ private struct ComposerModelNotice: ViewModifier {
                 PsycheIconView(.checkCircle, size: 20)
                     .foregroundStyle(PsycheColors.statusSuccessText)
                     .accessibilityHidden(true)
-                Text("Model ready. Retry your message.")
+                Text(peerRequest ? AppLocalized("Ask the requesting Bot to try again.") : AppLocalized("Model ready. Retry your message."))
                     .fixedSize(horizontal: false, vertical: true)
             case .some(let issue):
                 let needsProvider = issue == .noProvider || issue == .disabled || issue == .missingCredential
@@ -590,7 +592,7 @@ private struct ComposerModelNotice: ViewModifier {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(verbatim: issue.message).font(.subheadline.weight(.medium))
-                            Text(needsProvider ? AppLocalized("Settings") : AppLocalized("Select Model"))
+                            Text(peerRequest ? AppLocalized("Ask the requesting Bot to try again.") : (needsProvider ? AppLocalized("Settings") : AppLocalized("Select Model")))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(PsycheColors.textPrimary.opacity(0.82))
                         }
@@ -602,11 +604,12 @@ private struct ComposerModelNotice: ViewModifier {
                 }
             }
             Spacer(minLength: PsycheSpacing.sm)
-            Button { vm.retry() } label: {
-                HStack(spacing: 4) {
-                    PsycheIconView(.restore, size: 16)
-                    Text("Retry").font(.footnote.weight(.semibold))
-                }
+            if !peerRequest {
+                Button { vm.retry() } label: {
+                    HStack(spacing: 4) {
+                        PsycheIconView(.restore, size: 16)
+                        Text("Retry").font(.footnote.weight(.semibold))
+                    }
                     .fixedSize()
                     .foregroundStyle(Color.black)
                     .padding(.horizontal, PsycheSpacing.md)
@@ -614,8 +617,9 @@ private struct ComposerModelNotice: ViewModifier {
                     .background(Color.yellow, in: Capsule())
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                }
+                .disabled(isProcessing)
             }
-            .disabled(isProcessing)
             Button { vm.errorMessage = nil } label: {
                 PsycheIconView(.close, size: 22)
                     .foregroundStyle(PsycheColors.textPrimary)

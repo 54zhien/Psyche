@@ -62,6 +62,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 ?? FooterHeightShape(bridge: bridge, message: message)
 
             bridge.replyOnly = replyOnly
+            bridge.peerControlsOnly = peerControlMessageIDs.contains(message.id)
             bridge.isActiveMessage = isActive
             bridge.commandStartTime = vm.commandStartTime
             bridge.onStop = isActive ? { [weak self] in self?.onStop?() } : nil
@@ -79,11 +80,11 @@ extension CollectionViewMessageListV3.Coordinator {
                 guard isLast, let sid = vm.sessionId else { return false }
                 return SessionActivityTracker.shared.isActive(sid)
             }()
-            bridge.canResume = isLast ? (vm.canResume && !vm.isProcessing && !trackerActive) : false
+            bridge.canResume = isLast && !bridge.peerControlsOnly ? (vm.canResume && !vm.isProcessing && !trackerActive) : false
             // [T-p1-delegate-task] Only offer Resume when the host actually
             // wired one — the read-only helper sheet passes nil, and a dead
             // "Resume" button in a mirror that forbids input is a lie.
-            bridge.onResume = (isLast && self.onResume != nil) ? { [weak self] in self?.onResume?() } : nil
+            bridge.onResume = (isLast && !bridge.peerControlsOnly && self.onResume != nil) ? { [weak self] in self?.onResume?() } : nil
             bridge.onWithdraw = message.isQueued ? { [weak self] in self?.onWithdraw?(message.id) } : nil
             // "Read from Start": replay this whole reply via TTS. Only for assistant
             // messages; disabled while it's the actively-streaming reply.
@@ -92,7 +93,7 @@ extension CollectionViewMessageListV3.Coordinator {
             if bridge.showsReplyActions != showsReplyActions {
                 bridge.showsReplyActions = showsReplyActions
             }
-            bridge.onReadAloud = (message.role == .assistant)
+            bridge.onReadAloud = (message.role == .assistant && !bridge.peerControlsOnly)
                 ? { [weak vm] in vm?.readReplyFromStart(message) }
                 : nil
             // [T-selection-menu-psyche-tts] "Read Selection" from the text
@@ -126,7 +127,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 self.compactSummaryPresenter.summary = summary
             }
 
-            if message.isCompactedHistory || message.role == .compactDivider || message.role == .systemInfo {
+            if bridge.peerControlsOnly || message.isCompactedHistory || message.role == .compactDivider || message.role == .systemInfo {
                 bridge.onRetry = nil; bridge.onEdit = nil; bridge.onCompact = nil
                 bridge.onDeleteFrom = nil
             } else if !vm.isProcessing && !vm.isCompacting {

@@ -26,6 +26,12 @@ final class LocalSwiftBotRuntime: BotRuntime {
         ViewModelCache.shared.get(for: sessionId)?.cancel()
     }
 
+    func cancelHandoff(id: String, sessionId: String) {
+        guard let vm = ViewModelCache.shared.get(for: sessionId),
+              vm.isolatedBotTurn?.handoffId == id else { return }
+        vm.cancel()
+    }
+
     func sendTurn(_ request: BotTurnRequest) -> AsyncStream<BotRuntimeEvent> {
         AsyncStream { continuation in
             let task = Task { @MainActor in
@@ -79,6 +85,23 @@ final class LocalSwiftBotRuntime: BotRuntime {
                 return
             }
         }
+        let isolated = request.initiator == .handoff
+        if isolated && vm.isProcessing {
+            // A person can start a turn while the session is hydrating. Never
+            // join the shared prompt batch or take over that person's turn.
+            guard await vm.awaitProgrammaticTurn(queuedPromptId: nil) else {
+                continuation.yield(.cancelled)
+                continuation.finish()
+                return
+            }
+        }
+        if isolated && (Task.isCancelled || vm.isProcessing || vm.isolatedBotTurn != nil
+                         || vm.sessionId != request.sessionId || !vm.promptQueue.isEmpty
+                         || vm.conversationInputs.hasNewInput) {
+            continuation.yield(.failed("Conversation is busy"))
+            continuation.finish()
+            return
+        }
         let baselineCount = vm.messages.count
         let turnId = UUID().uuidString
 
@@ -98,6 +121,26 @@ final class LocalSwiftBotRuntime: BotRuntime {
             return
         }
 
+        if isolated {
+            // send() inserts the prompt synchronously. Pin that exact row
+            // before its async task can enter the provider or a user can type.
+            guard case .sent = outcome, vm.messages.count > baselineCount,
+                  let prompt = vm.messages.last, prompt.role == .user,
+                  prompt.content == request.prompt.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                continuation.yield(.failed("Could not identify the Bot assignment."))
+                continuation.finish()
+                return
+            }
+            vm.isolatedBotTurn = IsolatedBotTurn(
+                prompt: prompt,
+                handoffId: request.handoffId,
+                isAssignment: BotHandoffLedger.peerPromptKind(prompt.content) == .assignment,
+                continuation: continuation
+            )
+            vm.conversationInputs.isDeferred = true
+            continuation.yield(.started(turnId: turnId))
+            return
+        }
         continuation.yield(.started(turnId: turnId))
 
         // `.queued` means the session was already busy with an EARLIER turn;
@@ -137,5 +180,54 @@ final class LocalSwiftBotRuntime: BotRuntime {
             continuation.yield(.completed(finalText: finalText))
         }
         continuation.finish()
+    }
+}
+
+/// Exists only while a Bot programmatic turn owns the provider. Nothing is
+/// stored outside the existing session, permission and workspace bindings.
+struct IsolatedBotTurn {
+    let prompt: ChatMessage
+    let handoffId: String?
+    let isAssignment: Bool
+    let continuation: AsyncStream<BotRuntimeEvent>.Continuation
+}
+
+extension AIChatViewModel {
+    func finishIsolatedBotTurn(interrupted: Bool, promptID: UUID? = nil) {
+        guard let turn = isolatedBotTurn, promptID == nil || turn.prompt.id == promptID else { return }
+        let assistant = BotReplyBoundary.response(
+            after: turn.prompt.id, in: messages,
+            id: { $0.id },
+            startsAnotherTurn: { $0.role == .user && !$0.isQueued && !$0.isInternalBridge },
+            isAssistant: { $0.role == .assistant && !$0.isInternalBridge }
+        )
+        let outcome: BotRuntimeEvent
+        if userDidCancel {
+            outcome = .cancelled
+        } else if let error = assistant?.error ?? errorMessage, !error.isEmpty {
+            outcome = .failed(error)
+        } else if !interrupted, let assistant {
+            let text = assistant.blocks.filter { $0.kind == .text }.map(\.content).joined()
+            outcome = .completed(finalText: text)
+        } else {
+            outcome = .failed("Bot turn ended without a response.")
+        }
+        isolatedBotTurn = nil
+        conversationInputs.isDeferred = false
+        // A user may type before the assistant placeholder is born. Restore
+        // the real send order so the reply cannot follow a private bubble.
+        let queued = messages.filter(\.isQueued)
+        if !queued.isEmpty {
+            let settled = messages.filter { !$0.isQueued }
+            for bubble in queued where bubble.queuedPromptId == nil { bubble.isQueued = false }
+            messages = settled + queued
+        }
+        if conversationInputs.hasNewInput || !promptQueue.isEmpty {
+            programmaticTurnOrigin = nil
+            programmaticSilentTurn = !conversationInputs.hasNewInput && promptQueue.allSatisfy { silentQueuedPromptIds.contains($0.id) }
+            botHandoffTurnId = UUID().uuidString
+        }
+        turn.continuation.yield(outcome)
+        turn.continuation.finish()
     }
 }
