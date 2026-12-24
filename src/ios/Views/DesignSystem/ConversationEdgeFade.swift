@@ -35,8 +35,109 @@ struct ConversationEdgeFade: View {
 struct ConversationBottomFade: View {
     var body: some View {
         ConversationEdgeFade(edge: .bottom)
-            .padding(.top, -38)
+            .padding(.top, -ConversationChromeGeometry.overlap)
             .ignoresSafeArea(.container, edges: .bottom)
+    }
+}
+
+struct ConversationJumpVisibility: ViewModifier {
+    let visible: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var interactionEnabled = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible || interactionEnabled)
+            .accessibilityHidden(!visible && !interactionEnabled)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visible)
+            .task(id: visible) {
+                if visible || reduceMotion {
+                    interactionEnabled = visible
+                } else {
+                    // Keep the fading button tappable until it has disappeared.
+                    try? await Task.sleep(nanoseconds: 210_000_000)
+                    guard !Task.isCancelled else { return }
+                    interactionEnabled = false
+                }
+            }
+    }
+}
+
+/// Drives both conversation lists from their current offset. A new drag can
+/// cancel the jump immediately, and the destination can change on every frame.
+@MainActor
+final class ConversationScrollAnimator: NSObject {
+    private weak var scrollView: UIScrollView?
+    private var link: CADisplayLink?
+    private var motion: ConversationJumpMotion?
+    private var destination: (() -> CGFloat)?
+    private var completion: (() -> Void)?
+    private var lastTimestamp: CFTimeInterval = 0
+    private var elapsed: CFTimeInterval = 0
+
+    var isRunning: Bool { link != nil }
+
+    static func stopUserScrolling(in view: UIScrollView) {
+        if view.isTracking || view.isDragging {
+            let pan = view.panGestureRecognizer
+            pan.isEnabled = false
+            pan.isEnabled = true
+        }
+        if view.isDecelerating {
+            view.setContentOffset(view.contentOffset, animated: false)
+        }
+    }
+
+    func start(in view: UIScrollView, destination: @escaping () -> CGFloat, completion: @escaping () -> Void) {
+        cancel()
+        Self.stopUserScrolling(in: view)
+        let motion = ConversationJumpMotion(distance: destination() - view.contentOffset.y,
+                                            viewport: view.bounds.height,
+                                            reduceMotion: UIAccessibility.isReduceMotionEnabled)
+        guard motion.duration > 0 else {
+            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: destination()), animated: false)
+            completion()
+            return
+        }
+        self.scrollView = view
+        self.motion = motion
+        self.destination = destination
+        self.completion = completion
+        lastTimestamp = CACurrentMediaTime()
+        elapsed = 0
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        self.link = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    func cancel() {
+        link?.invalidate()
+        link = nil
+        scrollView = nil
+        motion = nil
+        destination = nil
+        completion = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let view = scrollView, view.window != nil, var motion, let destination else {
+            let finish = completion
+            cancel()
+            finish?()
+            return
+        }
+        // A delayed frame should not turn the rest of the jump into a snap.
+        elapsed += min(0.05, max(0, link.timestamp - lastTimestamp))
+        lastTimestamp = link.timestamp
+        let y = motion.advance(from: view.contentOffset.y, to: destination(), elapsed: elapsed)
+        self.motion = motion
+        view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: false)
+        if motion.isFinished {
+            let finish = completion
+            cancel()
+            finish?()
+        }
     }
 }
 

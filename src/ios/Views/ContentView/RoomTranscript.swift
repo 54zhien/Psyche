@@ -24,6 +24,10 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
         view.allowsSelection = false
         view.keyboardDismissMode = .interactive
         view.contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, *) {
+            view.topEdgeEffect.isHidden = true
+            view.bottomEdgeEffect.isHidden = true
+        }
         view.rowHeight = UITableView.automaticDimension
         view.estimatedRowHeight = 96
         view.register(UITableViewCell.self, forCellReuseIdentifier: "message")
@@ -46,11 +50,12 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
         private var followingBeforeDrag = true
         private var changedByPan = false
         private var displayedTarget: String?
+        private let jumpAnimator = ConversationScrollAnimator()
 
         func apply(_ next: RoomTranscript) {
             let previous = model
             model = next
-            if previous?.jump != next.jump { resumeFollowing() }
+            if previous != nil, previous?.jump != next.jump { startJump() }
             let insets = UIEdgeInsets(top: next.top, left: 0, bottom: next.bottom, right: 0)
             if contentInset != insets { contentInset = insets }
             let old = previous?.rows ?? []
@@ -99,12 +104,14 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
             }
             if let target = next.historyTarget, displayedTarget != target,
                let index = ids.firstIndex(where: { String(describing: $0) == target }) {
+                jumpAnimator.cancel()
                 displayedTarget = target
                 position.showHistoryTarget()
                 layoutIfNeeded()
                 scrollToRow(at: IndexPath(row: index, section: 0), at: .middle, animated: false)
                 updateJumpButton()
             }
+            if next.historyTarget == nil { displayedTarget = nil }
             setNeedsLayout()
         }
 
@@ -143,7 +150,7 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
                 layoutWidth = bounds.width
             }
             super.layoutSubviews()
-            guard !adjusting, !isTracking, !isDragging, !isDecelerating, bounds.height > 0,
+            guard !adjusting, !jumpAnimator.isRunning, !isTracking, !isDragging, !isDecelerating, bounds.height > 0,
                   let y = position.destination(height: bounds.height, content: contentSize.height,
                                                top: contentInset.top, bottom: contentInset.bottom),
                   abs(y - contentOffset.y) > 0.5 else { return }
@@ -158,18 +165,32 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
             setNeedsLayout()
         }
 
+        private func startJump() {
+            jumpAnimator.cancel()
+            ConversationScrollAnimator.stopUserScrolling(in: self)
+            position.showHistoryTarget()
+            jumpAnimator.start(in: self, destination: { [weak self] in
+                guard let self else { return 0 }
+                return max(-self.contentInset.top, self.contentSize.height + self.contentInset.bottom - self.bounds.height)
+            }, completion: { [weak self] in
+                self?.resumeFollowing()
+            })
+        }
+
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            jumpAnimator.cancel()
             followingBeforeDrag = position.followsBottom
             changedByPan = false
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
-            guard !adjusting, isDragging || isDecelerating || isTracking else { return }
+            guard !adjusting, !jumpAnimator.isRunning, isDragging || isDecelerating || isTracking else { return }
             if abs(panGestureRecognizer.translation(in: self).y) > 3 { changedByPan = true }
             userScrolled()
         }
 
         func userScrolled() {
+            jumpAnimator.cancel()
             let distance = contentSize.height + contentInset.bottom - bounds.height - contentOffset.y
             position.userMoved(distanceFromBottom: distance)
             updateJumpButton()

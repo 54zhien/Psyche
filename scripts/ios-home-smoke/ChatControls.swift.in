@@ -130,6 +130,7 @@ struct ChatControlsFixture: View {
                     .padding()
                     .accessibilityIdentifier("change.model")
                 mentionControls
+                RoomReplyIndicator(participants: Array(BotStore.shared.bots.prefix(2)), speakerID: "a")
             }
             .padding(.horizontal, BotBubbleMetrics.rowMargin)
         }

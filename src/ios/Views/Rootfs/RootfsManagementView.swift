@@ -346,13 +346,14 @@ struct ContainerNetworkSection: View {
             .settingsNovaCardRow()
             if mode == .custom {
                 TextField("One IPv4 or IPv6 address per line", text: $draft, axis: .vertical)
-                    .lineLimit(2...6)
+                    .lineLimit(1...6)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.numbersAndPunctuation)
                     .settingsNovaCardRow()
+                    .accessibilityIdentifier("rootfs.dns.servers")
                 if !parsed.invalid.isEmpty {
                     Text("Not a valid IPv4 or IPv6 address: \(parsed.invalid.joined(separator: ", "))")
                         .foregroundStyle(PsycheColors.statusErrorText)

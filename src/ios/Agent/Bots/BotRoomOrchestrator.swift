@@ -34,7 +34,11 @@ final class BotRoomOrchestrator: ObservableObject {
     /// lock for a room; the turn's `defer` releases them only if it still owns
     /// the token.
     private var activeTurnTokens: [String: UUID] = [:]
-    private var toolPostsByTurn: [UUID: [BotRoomMessage]] = [:]
+    // A room worker has one public answer per turn, even when the model also
+    // calls post_to_room. Unrelated routines and cross-room posts are separate.
+    private var toolPostsByTurn: [UUID: BotRoomMessage] = [:]
+    private var postingTurns = Set<UUID>()
+    private var humanRespondersByTurn: [UUID: Set<String>] = [:]
     private var activeRuntimeByRoom: [String: (sessionId: String, prompt: String)] = [:]
     private var submissionGates: [String: SubmissionGate] = [:]
     private var stopVersions: [String: UUID] = [:]
@@ -121,10 +125,19 @@ final class BotRoomOrchestrator: ObservableObject {
         let memberRoster = hydratedRoomRoster(for: room, bots: allBots)
         // Resolve mentions through the same routing rules, including @everyone
         // and selected IDs for members with identical names.
-        let mentionedBotIds = BotRoomEngine.selectResponders(
+        var mentionedBotIds = BotRoomEngine.selectResponders(
             messageText: text, members: memberRoster, heldIds: [], defaultResponder: .none,
-            addressedBotIds: addressedBotIds
+            addressedBotIds: addressedBotIds, recognizeGroupRequests: false
         ).map(\.id)
+        // A conversational broadcast must not release an explicitly paused Bot.
+        let broadcast = mentionedBotIds.isEmpty && (addressedBotIds ?? []).isEmpty
+            && BotRoomEngine.requestsGroupAnswers(text)
+        if broadcast {
+            mentionedBotIds = BotRoomEngine.selectResponders(
+                messageText: text, members: memberRoster, heldIds: Set(room.holds.keys),
+                defaultResponder: .none
+            ).map(\.id)
+        }
 
         let now = Date()
         let humanMessage = BotRoomMessage(
@@ -191,7 +204,7 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let steps = BotRoomEngine.roundSteps(
             responders: responders.map(\.id),
-            turnsPerMember: room.turnsPerMember
+            turnsPerMember: BotRoomEngine.turnLimit(for: text, configured: room.turnsPerMember)
         )
         guard stopVersions[roomId] == stopVersion,
               await ChatStore.shared.commitRoomPost(humanMessage, in: room, targets: responders.map(\.id)) else {
@@ -257,6 +270,19 @@ final class BotRoomOrchestrator: ObservableObject {
             return (false, "Message text cannot be empty.", nil)
         }
 
+        if let turn {
+            if let existing = toolPostsByTurn[turn] {
+                return (true, "Your reply was already delivered. Do not send a receipt.", existing.id)
+            }
+            guard !BotRoomEngine.isPassText(trimmedText) else {
+                return (false, "Nothing was posted. Finish with (pass) only.", nil)
+            }
+            guard postingTurns.insert(turn).inserted else {
+                return (false, "Another post is already in progress. Do not retry.", nil)
+            }
+        }
+        defer { if let turn { postingTurns.remove(turn) } }
+
         guard var room = await resolveRoom(roomId) else {
             return (false, "Room '\(roomId)' was not found.", nil)
         }
@@ -279,7 +305,12 @@ final class BotRoomOrchestrator: ObservableObject {
             room.feedSince = since
         }
         let lastHumanAt = await ChatStore.shared.lastHumanMessageTimestamp(roomId: roomId)
-        let decision = BotRoomEngine.decideRoomPost(
+        let scheduledResponders = turn.flatMap { humanRespondersByTurn[$0] }
+        // Human-requested answers are not autonomous Bot-to-Bot posts. A
+        // five-member roll call should never exhaust the bot loop breaker.
+        let decision: BotRoomPostDecision = scheduledResponders != nil
+            ? .allowed(budget: room.postBudget)
+            : BotRoomEngine.decideRoomPost(
             budget: room.postBudget,
             attempt: BotRoomPostAttempt(
                 botId: fromBot.id,
@@ -317,14 +348,17 @@ final class BotRoomOrchestrator: ObservableObject {
             createdAt: Date(timeIntervalSince1970: now)
         )
         let targets = mentionedMembers.filter {
-            triggerResponders && $0.id != fromBot.id && room.holds[$0.id] == nil && !$0.isPrivate && !$0.isHidden
+            // External posts can initiate a mention. Within a human turn do
+            // not requeue a scheduled peer, or bounce a peer's answer back.
+            triggerResponders && (!sameWorker || scheduledResponders?.contains($0.id) == false)
+                && $0.id != fromBot.id && room.holds[$0.id] == nil && !$0.isPrivate && !$0.isHidden
         }
         guard version == stopVersions[roomId], !Task.isCancelled,
               !sameWorker || activeTurnTokens[roomId] == turn,
               await ChatStore.shared.commitRoomPost(message, in: room, targets: targets.map(\.id), allowingMain: !sameWorker)
         else { return (false, "Could not save the room message.", nil) }
         if let turn, activeTurnTokens[roomId] == turn {
-            toolPostsByTurn[turn, default: []].append(message)
+            toolPostsByTurn[turn] = message
         }
         if !targets.isEmpty, version == stopVersions[roomId] {
             enqueueMentionBatch(roomId: roomId, targets: targets, triggerMessage: message)
@@ -332,6 +366,7 @@ final class BotRoomOrchestrator: ObservableObject {
             await ChatStore.shared.cancelRoomDeliveries(roomId: roomId, before: message.createdAt)
         }
         await BotRoomStore.shared.reload()
+        if sameWorker { return (true, "Reply delivered. Finish with (pass) only. No receipt.", message.id) }
         return (true, "Posted to room \"\(room.name)\".", message.id)
     }
 
@@ -435,6 +470,7 @@ final class BotRoomOrchestrator: ObservableObject {
         passIndex: Int,
         isFinalPass: Bool,
         fallbackTrigger: BotRoomMessage,
+        scheduledResponders: Set<String>? = nil,
         enforcePostBudget: Bool = false,
         deferThreadClose: Bool = false
     ) async -> StepExecutionOutcome {
@@ -452,6 +488,7 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let turnToken = UUID()
         activeTurnTokens[room.id] = turnToken
+        humanRespondersByTurn[turnToken] = scheduledResponders
         activeSpeakerByRoom[room.id] = bot.id
         speakerPhaseByRoom[room.id] = .thinking
         memberLock.claim(botId: bot.id, threadId: room.id)
@@ -464,6 +501,7 @@ final class BotRoomOrchestrator: ObservableObject {
         defer {
             releaseTurnLevel()
             toolPostsByTurn.removeValue(forKey: turnToken)
+            humanRespondersByTurn.removeValue(forKey: turnToken)
             // A stopped turn can unwind after a newer turn has already claimed
             // the room's speaker slot and member lock — only the current owner
             // releases them.
@@ -491,14 +529,19 @@ final class BotRoomOrchestrator: ObservableObject {
             .filter { !$0.isPrivate && !memberIdSet.contains($0.id) }
             .map { AIChatViewModel.rosterMember(for: $0) }
 
-        let storedMessages = await ChatStore.shared.listRoomMessages(roomId: room.id, limit: 40)
-        // Later human messages may already be visible while this older batch
-        // waits. They belong to their own queued turn.
-        let recentMessages = storedMessages.filter {
-            $0.senderKind != .person || $0.createdAt <= fallbackTrigger.createdAt
+        // Everyone on pass one sees the same history ending at the person's
+        // message. Earlier answers are not new prompts for the next Bot.
+        let recentMessages: [BotRoomMessage]
+        if passIndex == 1 {
+            recentMessages = await ChatStore.shared.roomHistoryPage(
+                roomId: room.id, before: fallbackTrigger.id, limit: 40) ?? []
+        } else {
+            recentMessages = await ChatStore.shared.listRoomMessages(roomId: room.id, limit: 40).filter {
+                $0.senderKind != .person || $0.createdAt <= fallbackTrigger.createdAt
+            }
         }
         let directlyAddressed = passIndex == 1 && fallbackTrigger.senderKind == .person
-            && fallbackTrigger.mentionedBotIds.contains(bot.id)
+            && (fallbackTrigger.mentionedBotIds.contains(bot.id) || room.defaultResponder == .all)
         let triggerMsg = passIndex == 1 ? fallbackTrigger : (recentMessages.last ?? fallbackTrigger)
 
         let finalNotice = BotRoomEngine.finalTurnBlock(
@@ -691,25 +734,20 @@ final class BotRoomOrchestrator: ObservableObject {
         // A tool may already have posted to this room. Do not duplicate its
         // message or add a failure notice after the bot has delivered an answer.
         // A scheduled routine from this Bot is unrelated to this turn.
-        let delivered = toolPostsByTurn[turnToken] ?? []
-        let disposition = BotRoomEngine.roomReplyDisposition(finalText, explicitlyAddressed: directlyAddressed)
+        let delivered = toolPostsByTurn[turnToken] != nil
+        let disposition = BotRoomEngine.roomReplyDisposition(finalText, explicitlyAddressed: directlyAddressed,
+                                                              alreadyPosted: delivered)
+        if delivered {
+            return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
+        }
         if timeoutFlag.fired || failed || disposition == .unanswered {
-            if !delivered.isEmpty {
-                return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
-            }
             let message = timeoutFlag.fired
                 ? AppLocalized("I couldn't finish answering before the time limit. Please try again.")
                 : AppLocalized("I couldn't answer this message. Please try again.")
             return failure(message)
         }
-        if disposition == .pass {
-            return StepExecutionOutcome(posted: !delivered.isEmpty, passed: delivered.isEmpty, cancelled: false)
-        }
         guard case .reply(let reply) = disposition else {
-            return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
-        }
-        if delivered.contains(where: { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == reply }) {
-            return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
+            return StepExecutionOutcome(posted: false, passed: true, cancelled: false)
         }
 
         let now = Date().timeIntervalSince1970
@@ -828,7 +866,8 @@ final class BotRoomOrchestrator: ObservableObject {
         var finished = Set<String>()
         var posts = [String: Int]()
         let trigger = batch.triggerMessage
-        let deferClose = trigger.mentionedBotIds.count > 1
+        let scheduled = Set(batch.steps.map(\.botId))
+        let deferClose = scheduled.count > 1
         for step in batch.steps {
             guard !Task.isCancelled else { return }
             let id = step.botId
@@ -855,11 +894,12 @@ final class BotRoomOrchestrator: ObservableObject {
             guard !Task.isCancelled else { return }
             let outcome = await executeRoomTurn(
                 room: room, bot: bot, allBots: bots, passIndex: step.passIndex,
-                isFinalPass: step.isFinalPass, fallbackTrigger: trigger, deferThreadClose: deferClose
+                isFinalPass: step.isFinalPass, fallbackTrigger: trigger,
+                scheduledResponders: scheduled, deferThreadClose: deferClose
             )
             guard !Task.isCancelled else { return }
             if outcome.posted { posts[id, default: 0] += 1 }
-            if outcome.failure != nil || outcome.cancelled || step.passIndex == step.totalPasses {
+            if outcome.failure != nil || outcome.cancelled || outcome.passed || step.passIndex == step.totalPasses {
                 finished.insert(id)
                 await settle(trigger, botId: id, failure: outcome.failure)
             }

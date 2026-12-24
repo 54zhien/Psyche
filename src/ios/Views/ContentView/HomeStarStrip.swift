@@ -209,7 +209,7 @@ struct HomeRoomAvatarView: View {
     let statusForBot: (BotProfile) -> HomeFilterKind
     let size: CGFloat
 
-    private var shown: [BotProfile] { Array(members.prefix(members.count > 4 ? 3 : 4)) }
+    private var shown: [BotProfile] { Array(members.prefix(3)) }
 
     var body: some View {
         let count = members.count
@@ -229,13 +229,18 @@ struct HomeRoomAvatarView: View {
                                  work: BotWorkMotion.home(for: bot))
                     .offset(offset(i, count: count))
             }
-            if count > 4 {
+            if count > 3 {
                 Text(verbatim: "+\(count - 3)")
                     .font(.system(size: size * 0.27, weight: .bold))
                     .foregroundStyle(PsycheColors.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
-                    .frame(width: side)
+                    .frame(width: side, height: side)
+                    .background(PsycheColors.bgSecondary, in: Circle())
+                    .overlay {
+                        Circle().strokeBorder(PsycheColors.bgCanvas,
+                                              lineWidth: HomeDockMetrics.avatarRingWidth(for: side))
+                    }
                     .offset(offset(3, count: count))
                     .offset(y: size >= HomeDockMetrics.starAvatarSize ? -size * 0.10 : 0)
             }

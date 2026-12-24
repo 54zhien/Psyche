@@ -34,6 +34,23 @@ enum ConversationSurfaceChecks {
         state.userMoved(distanceFromBottom: 0)
         precondition(state.destination(height: 800, content: 100, top: 56, bottom: 92) == -56)
         precondition(state.destination(height: 800, content: 1500, top: 56, bottom: 92) == 792)
+        // A jump advances continuously, adapts to changing content, and honors Reduce Motion.
+        var motion = ConversationJumpMotion(distance: 1800, viewport: 600, reduceMotion: false)
+        let duration = motion.duration
+        precondition(duration > 0 && duration <= 1.4)
+        let first = motion.advance(from: 0, to: 1800, elapsed: duration * 0.25)
+        let second = motion.advance(from: first, to: 2200, elapsed: duration * 0.50)
+        precondition(first > 0 && first < second && second < 2200 && !motion.isFinished)
+        precondition(motion.advance(from: second, to: 2300, elapsed: duration) == 2300 && motion.isFinished)
+        var reduced = ConversationJumpMotion(distance: 900, viewport: 600, reduceMotion: true)
+        precondition(reduced.duration == 0 && reduced.advance(from: 0, to: 900, elapsed: 0) == 900)
+        var reverse = ConversationJumpMotion(distance: 900, viewport: 600, reduceMotion: false)
+        let reverseStep = reverse.advance(from: 900, to: 0, elapsed: reverse.duration * 0.5)
+        precondition(reverseStep > 0 && reverseStep < 900)
+
+        // Both chrome bands end a small, fixed distance beyond their actual controls.
+        precondition(ConversationChromeGeometry.overlap == 12)
+        precondition(ConversationChromeGeometry.composerBlurExtra(composerInset: 8) == 20)
         print("Address entry and room timeline checks passed")
     }
 }

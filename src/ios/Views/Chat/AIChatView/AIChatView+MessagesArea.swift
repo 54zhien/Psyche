@@ -158,25 +158,22 @@ extension AIChatView {
         }
         .overlay(alignment: .bottom) {
             ZStack {
-                if showsJumpToLatest {
-                    Button {
-                        dismissChatKeyboard()
-                        vm.forceScrollToBottom.send()
-                    } label: {
-                        PsycheIconView(.arrowDown, size: 22)
-                            .foregroundStyle(PsycheColors.textPrimary)
-                            .frame(width: 44, height: 44)
-                            .modifier(FloatingCircleButtonSurface())
-                    }
-                    .accessibilityLabel(Text("Jump to latest message"))
-                    .accessibilityIdentifier("chat.jumpToLatest")
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                Button {
+                    dismissChatKeyboard()
+                    vm.forceScrollToBottom.send()
+                } label: {
+                    PsycheIconView(.arrowDown, size: 22)
+                        .foregroundStyle(PsycheColors.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .modifier(FloatingCircleButtonSurface())
                 }
+                .accessibilityLabel(Text("Jump to latest message"))
+                .accessibilityIdentifier("chat.jumpToLatest")
             }
             .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
             .padding(.horizontal, composerSideInset)
             .padding(.bottom, jumpButtonInset)
-            .modifier(ScrollJumpMotion(visible: showsJumpToLatest))
+            .modifier(ConversationJumpVisibility(visible: showsJumpToLatest))
         }
         .overlay(alignment: .bottom) {
             BrowserDownloadFloatingButton(sessionId: vm.sessionId ?? "") {
@@ -221,15 +218,5 @@ extension AIChatView {
     /// capped in regular (landscape / iPad) for readability.
     var maxContentWidth: CGFloat? {
         hSizeClass == .regular ? 900 : nil
-    }
-}
-
-private struct ScrollJumpMotion: ViewModifier {
-    let visible: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        let animation = PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)
-        content.animation(animation, value: visible)
     }
 }

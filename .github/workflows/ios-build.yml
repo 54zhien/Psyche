@@ -64,7 +64,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ${{ inputs.intel_runner && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 40
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Run home controls in a simulator host
@@ -82,6 +82,8 @@ jobs:
           runtimes = json.load(sys.stdin)["devices"]
           print(next(d["udid"] for r in sorted(runtimes, reverse=True) if "iOS-26" in r
                      for d in runtimes[r] if d["name"].startswith("iPhone")))')
+          # A cold simulator can time out the first launch before any assertions run.
+          xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild test -project HomeSmoke.xcodeproj -scheme HomeSmoke \
             -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/Home.xcresult"
@@ -166,7 +168,7 @@ jobs:
           python3 -I scripts/ios-unit-tests/room_reliability.py
           python3 -I scripts/ios-unit-tests/room_reliability.py --schema "$RUNNER_TEMP/rooms.sql"
           xcrun swiftc -parse-as-library src/ios/Agent/Bots/{BotModels,BotPeerRoster,BotRoomEngine,BotRoomModels,RoomSyncDocument,ChatStore+RoomCloud,ChatStore+Rooms,ChatStore+RoomDeliveries,ChatStore+RoomHistory}.swift \
-            src/ios/Agent/Backup/BackupFormat.swift scripts/ios-unit-tests/room_store.swift -lsqlite3 -o "$RUNNER_TEMP/check-rooms"
+            src/ios/Agent/Backup/{BackupFormat,BackupCrypto}.swift scripts/ios-unit-tests/room_store.swift -lsqlite3 -o "$RUNNER_TEMP/check-rooms"
           "$RUNNER_TEMP/check-rooms" "$RUNNER_TEMP/rooms.sql"
 
       - name: Verify BackupBotRecord wire format

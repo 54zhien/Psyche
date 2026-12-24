@@ -11,6 +11,8 @@ struct FixtureApp: App {
         WindowGroup {
             if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
                 ChatControlsFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkConversationScroll") {
+                ConversationScrollFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkGroupControls") {
                 GroupControlsFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkRoomSettings") {
@@ -19,6 +21,81 @@ struct FixtureApp: App {
                 SendFocusFixture()
             } else {
                 Fixture()
+            }
+        }
+    }
+}
+
+/// Exercises the production room transcript and jump visibility in the smoke host.
+private struct ConversationScrollFixture: View {
+    private struct Row: Identifiable, Equatable { let id: Int }
+    private let rows = (0..<100).map { Row(id: $0) }
+    @State private var indicator = ChatScrollIndicator.Source()
+    @State private var away = false
+    @State private var jump = 0
+    @State private var startOffset: CGFloat?
+    @State private var observedMotion = false
+    @State private var interruption = "waiting"
+
+    private func jumpToBottom() {
+        startOffset = indicator.scrollView?.contentOffset.y
+        observedMotion = false
+        jump += 1
+        if ProcessInfo.processInfo.arguments.contains("-interruptConversationJump") {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard let scroll = indicator.scrollView else { return }
+                // Deliver the same delegate event a new drag delivers.
+                scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+                let y = max(-scroll.contentInset.top, scroll.contentOffset.y - 60)
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
+                interruption = "interrupted"
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                interruption = abs(scroll.contentOffset.y - y) < 2 ? "held" : "moved"
+            }
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            RoomTranscript(rows: rows, style: 0, top: 60, bottom: 80, jump: jump,
+                           indicator: indicator, away: $away) { row in
+                Text("Message \(row.id)")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 72)
+                    .accessibilityIdentifier("fixture.row.\(row.id)")
+            }
+            Text("Composer")
+                .frame(maxWidth: .infinity)
+                .frame(height: 64)
+                .background { ConversationBottomFade() }
+            VStack(spacing: 0) {
+                Text(observedMotion ? "moving" : "waiting")
+                    .accessibilityIdentifier("fixture.motion")
+                Text(interruption).accessibilityIdentifier("fixture.interruption")
+                Spacer()
+            }
+            .frame(height: 50)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Button(action: jumpToBottom) {
+                Image(systemName: "arrow.down")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityIdentifier("chat.jumpToLatest")
+            .padding(.trailing, 16)
+            .padding(.bottom, 72)
+            .modifier(ConversationJumpVisibility(visible: away))
+        }
+        .onReceive(Timer.publish(every: 1 / 60, on: .main, in: .common).autoconnect()) { _ in
+            guard let startOffset, let scroll = indicator.scrollView else { return }
+            let y = scroll.contentOffset.y
+            let bottom = max(-scroll.contentInset.top, scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height)
+            if abs(y - startOffset) > 10 && abs(bottom - y) > 10 {
+                observedMotion = true
+                self.startOffset = nil
             }
         }
     }

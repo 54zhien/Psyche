@@ -61,6 +61,7 @@ struct HomeInboxView: View {
             .padding(.bottom, 28)
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(ViewWillDisappearHook(action: {}))
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             Text("Inbox")
@@ -83,7 +84,7 @@ struct HomeInboxView: View {
                     .padding(.leading, 16)
                     .accessibilityLabel(Text("Back"))
                 }
-                .background { ChatHeaderFade() }
+                .background { ChatHeaderFade(overlap: 48) }
         }
         .onAppear { refreshTick &+= 1 }
         .task(id: errorRefreshKey) {

@@ -191,7 +191,6 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-            finishBottomAnimation()
             syncScrollFlags()
         }
 

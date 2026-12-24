@@ -57,6 +57,20 @@ final class ChatStore {
 @main
 enum RoomStoreChecks {
     static func main() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let original = Data(#"{"providers":[{"apiKey":"demo-key"}],"envVars":[{"value":"demo-token"}]}"#.utf8)
+        let kdf = BackupCrypto.currentKDF(salt: BackupCrypto.makeSalt())
+        let keys = try BackupCrypto.deriveKeys(passphrase: "fixture", kdf: kdf)
+        let encrypted = try BackupCrypto.encryptData(original, key: keys.secretsKey, path: "secrets.json.enc")
+        precondition(encrypted.range(of: Data("demo-key".utf8)) == nil)
+        let member = temp.appendingPathComponent("secrets.json.enc")
+        let restoredSecrets = temp.appendingPathComponent("secrets.json")
+        try encrypted.write(to: member)
+        try BackupCrypto.decryptFile(at: member, to: restoredSecrets, key: keys.secretsKey, path: "secrets.json.enc")
+        let readBack = try Data(contentsOf: restoredSecrets)
+        precondition(readBack == original)
         let scope = BackupCredentialScope(categories: [.environmentVariables], includeCredentials: true)
         precondition(scope.environment && !scope.mcp && !scope.providers)
         precondition(BackupCredentialScope.requiresPassphrase(categories: [.providers], includeCredentials: true))

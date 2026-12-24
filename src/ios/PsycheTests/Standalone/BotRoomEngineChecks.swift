@@ -160,6 +160,31 @@ enum BotRoomEngineChecks {
         let atlas = BotRosterMember(id: "atlas", name: "Atlas")
 
         let members = [writer, archived, privateBot, held, dead, atlas]
+        func routed(_ text: String, chips: [String]? = nil) -> [String] {
+            BotRoomEngine.selectResponders(messageText: text, members: members, heldIds: ["held"],
+                defaultResponder: .auto(fallbackBotId: "writer"), addressedBotIds: chips).map(\.id)
+        }
+        for ask in ["你们都回我句话", "你们都回我一句话", "大家各自说一句", "请每个人都回答", "所有人报个到",
+                    "每个 Bot 各回一句", "請大家各自回覆我", "@全体成员 来打个招呼", "Everyone, please reply",
+                    "Each of you say hello", "Can you all reply?"] {
+            expect(routed(ask) == ["writer", "atlas"], "route explicit group request: \(ask)")
+        }
+        for plain in ["大家好", "大家都不用回复", "你们都不要回我", "不要让大家都回复", "‘你们都回我句话’是什么意思",
+                      "翻译“你们都回我一句话”", "我收到大家的回复", "Everyone knows this", "Don't all reply",
+                      "Remember: `everyone reply`"] {
+            expect(routed(plain) == ["writer"], "avoid unintended broadcast: \(plain)")
+        }
+        expect(routed("你们都回我句话", chips: ["atlas"]) == ["atlas"], "explicit recipient wins")
+        expect(BotRoomEngine.turnLimit(for: "你们都回我句话", configured: 4) == 1, "one answer per bot")
+        expect(BotRoomEngine.turnLimit(for: "请多轮讨论这个问题", configured: 4) == 4, "keep discussion mode")
+        expect(BotRoomEngine.turnLimit(for: "聊聊看", configured: 4) == 1, "do not repeat by default")
+        for silence in ["（本轮没有要补充的内容，保持沉默。）", "(本轮无补充，保持沉默)", "（pass）", "(PASS.)", "NO_REPLY",
+                        "（已在该轮回复过「收到」，此为同一条消息的再次触发，保持沉默。）"] {
+            expect(BotRoomEngine.isPassText(silence), "do not post silent turn: \(silence)")
+        }
+        expect(!BotRoomEngine.isPassText("如果对方保持沉默，请先确认网络连接。"), "preserve real answers")
+        expect(BotRoomEngine.roomReplyDisposition("已在群里回复。", explicitlyAddressed: true,
+            alreadyPosted: true) == .pass, "a same-room tool post owns the answer")
         let turnMembers = BotRoomEngine.roomTurnMembers(
             members,
             heldInRoom: { $0.id == "held" }

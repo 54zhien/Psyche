@@ -67,12 +67,28 @@ final class BotRoomEngineTests: XCTestCase {
         draft.insert(RoomMentionAttachment(other, portrait: nil, dark: false))
         XCTAssertEqual(draft.text, "👋 @Ada 后面 @Scout")
         XCTAssertEqual(draft.addressedIDs(members: members), ["b", "c"])
-        XCTAssertEqual(draft.selection.location, "👋 \u{FFFC} ".utf16.count)
+        XCTAssertEqual(draft.selection.location, "👋 \u{FFFC}".utf16.count)
         draft.text += " 语音"
         XCTAssertEqual(draft.addressedIDs(members: members), ["b", "c"])
         draft.text = ""
         XCTAssertEqual(draft.content.length, 0)
         XCTAssertNil(draft.addressedIDs(members: members))
+    }
+
+    @MainActor
+    func testChipRequiresOnlyOneBackspaceAndLeavesTheCaretOutsideItsInk() {
+        let member = RoomMention(BotProfile(id: "a", name: "Ada"))
+        var draft = RoomMentionDraft()
+        let chip = RoomMentionAttachment(member, portrait: nil, dark: false)
+        draft.insert(chip)
+        XCTAssertEqual(draft.content.string, "\u{FFFC}")
+        XCTAssertEqual(draft.selection, NSRange(location: 1, length: 0))
+        XCTAssertGreaterThanOrEqual(chip.bounds.height, 36)
+        let buffer = NSMutableAttributedString(attributedString: draft.content)
+        buffer.deleteCharacters(in: NSRange(location: draft.selection.location - 1, length: 1))
+        draft.read(buffer, selection: NSRange(location: 0, length: 0))
+        XCTAssertEqual(draft.text, "")
+        XCTAssertNil(draft.addressedIDs(members: [member]))
     }
 
     @MainActor

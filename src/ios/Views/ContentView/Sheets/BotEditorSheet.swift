@@ -16,6 +16,16 @@ private enum BotFeatureDestination: String, Identifiable {
     var id: String { rawValue }
 }
 
+enum BotEditorAppearanceDefaults {
+    static func shape(for bot: BotProfile?) -> BotAvatarShape { bot?.flatShape ?? BotAvatarShape.allCases[0] }
+    static func color(for bot: BotProfile?) -> String {
+        bot == nil ? BloubStyle.palette[0] : (bot?.flatColor ?? "#8B5CF6")
+    }
+    static func savedColor(current: String?, draft: String, edited: Bool) -> String? {
+        edited ? draft : current
+    }
+}
+
 struct BotEditorSheet: View {
     let existingBot: BotProfile?
     let onSaved: (BotProfile) -> Void
@@ -33,6 +43,7 @@ struct BotEditorSheet: View {
     @State private var soulLang: String
     @State private var flatShape: BotAvatarShape
     @State private var flatColor: String
+    @State private var colorEdited = false
     @State private var modelEntryId: String?
     @State private var thinkingLevel: ThinkingLevel?
     @State private var shellEnabled: Bool
@@ -65,8 +76,8 @@ struct BotEditorSheet: View {
         _style = State(initialValue: "")
         _soulBody = State(initialValue: "")
         _soulLang = State(initialValue: "auto")
-        _flatShape = State(initialValue: existingBot?.flatShape ?? .ghost)
-        _flatColor = State(initialValue: existingBot?.flatColor ?? "#8B5CF6")
+        _flatShape = State(initialValue: BotEditorAppearanceDefaults.shape(for: existingBot))
+        _flatColor = State(initialValue: BotEditorAppearanceDefaults.color(for: existingBot))
         let modelReference = existingBot?.modelIdOverride
         let currentModel = modelReference.flatMap { id in
             try? ProviderConfigStore.shared.chatModel(sessionId: nil, botModelId: id).get()
@@ -194,13 +205,15 @@ struct BotEditorSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(verbatim: shape.rawValue.capitalized))
+                        .accessibilityIdentifier("bot.editor.shape." + shape.rawValue)
                         .accessibilityAddTraits(flatShape == shape ? .isSelected : [])
                     }
                 }
                 HStack {
                     Text("Color").font(.headline)
                     Spacer()
-                    TextField("#8B5CF6", text: $flatColor)
+                    TextField("#8B5CF6", text: Binding(
+                        get: { flatColor }, set: { flatColor = $0; colorEdited = true }))
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .font(.system(.body, design: .monospaced))
@@ -209,7 +222,7 @@ struct BotEditorSheet: View {
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6)) {
                     ForEach(BloubStyle.palette, id: \.self) { hex in
-                        Button { flatColor = hex } label: {
+                        Button { flatColor = hex; colorEdited = true } label: {
                             Circle().fill(Color(uiColor: BloubStyle.color(hex)))
                                 .frame(width: 30, height: 30)
                                 .padding(4)
@@ -219,6 +232,7 @@ struct BotEditorSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(verbatim: hex))
+                        .accessibilityIdentifier("bot.editor.color." + hex)
                         .accessibilityAddTraits(flatColor.uppercased() == hex ? .isSelected : [])
                     }
                 }
@@ -630,7 +644,8 @@ struct BotEditorSheet: View {
             updated.name = trimmedName
             updated.isPrivate = isMain ? existingBot.isPrivate : isPrivate
             updated.flatShape = flatShape
-            updated.flatColor = flatColor
+            updated.flatColor = BotEditorAppearanceDefaults.savedColor(current: updated.flatColor,
+                                                                       draft: flatColor, edited: colorEdited)
             updated.modelIdOverride = modelEntryId
             updated.thinkingLevelOverride = savedThinkingLevel
             updated.toolPolicy = policy

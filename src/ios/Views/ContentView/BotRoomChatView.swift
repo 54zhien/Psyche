@@ -110,14 +110,17 @@ struct BotRoomChatView: View {
         return botStore.bot(id: speakerId)
     }
 
-    private var activeSpeakerName: String {
-        if let speakerBot = activeSpeakerBot {
-            return speakerBot.name
+    private var respondingMembers: [BotProfile] {
+        var seen = Set<String>()
+        var ids = [String]()
+        if let speaker = orchestrator.activeSpeakerByRoom[roomId] { ids.append(speaker) }
+        for item in room?.deliveries ?? [] where item.state == .queued || item.state == .running {
+            ids.append(item.botId)
         }
-        if let speakerId = orchestrator.activeSpeakerByRoom[roomId], !speakerId.isEmpty {
-            return speakerId
+        return ids.compactMap { id in
+            guard seen.insert(id).inserted, let bot = botStore.bot(id: id), !bot.isPrivate else { return nil }
+            return bot
         }
-        return "Bot"
     }
 
     private var portraitRequest: RoomMention.PortraitRequest {
@@ -237,31 +240,32 @@ struct BotRoomChatView: View {
     }
 
     private var roomComposerHost: some View {
-        let compact = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
-        let raised = keyboard.isVisible || composerAttachmentPanel.keyboardReservation > 0
-            || composerAttachmentPanel.keyboardExpected
-        let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: compact, raised: raised)
-        return bottomOverlayStack
+        bottomOverlayStack
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if height > 0, abs(height - roomBottomOverlayHeight) > 0.5 { roomBottomOverlayHeight = height }
             }
             .background { ConversationBottomFade() }
-            .overlay(alignment: .top) {
-                if awayFromBottom && !roomRows.isEmpty {
-                    Button { jumpRequest &+= 1 } label: {
-                        PsycheIconView(.arrowDown, size: 22)
-                            .foregroundStyle(PsycheColors.textPrimary)
-                            .frame(width: 44, height: 44)
-                            .modifier(FloatingCircleButtonSurface())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Scroll to bottom"))
-                    .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity, alignment: .trailing)
-                    .padding(.horizontal, insets.leading)
-                    .offset(y: -52)
-                }
-            }
             .padding(.bottom, composerAttachmentPanel.keyboardReservation)
+    }
+
+    private var roomJumpButton: some View {
+        let compact = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
+        let raised = keyboard.isVisible || composerAttachmentPanel.keyboardReservation > 0
+            || composerAttachmentPanel.keyboardExpected
+        let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: compact, raised: raised)
+        return Button(action: jumpToLatestRoomMessage) {
+            PsycheIconView(.arrowDown, size: 22)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .frame(width: 44, height: 44)
+                .modifier(FloatingCircleButtonSurface())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Scroll to bottom"))
+        .accessibilityIdentifier("chat.jumpToLatest")
+        .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity, alignment: .trailing)
+        .padding(.horizontal, insets.leading)
+        .padding(.bottom, roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation + 8)
+        .modifier(ConversationJumpVisibility(visible: awayFromBottom && !roomRows.isEmpty))
     }
 
     var body: some View {
@@ -280,6 +284,7 @@ struct BotRoomChatView: View {
             .keyboard,
             edges: (voiceInputActive || composerAttachmentPanel.keyboardReservation > 0) ? .bottom : []
         )
+        .overlay(alignment: .bottom) { roomJumpButton }
         .overlay(alignment: .top) {
             roomHeader.background { ChatHeaderFade() }
         }
@@ -408,23 +413,21 @@ struct BotRoomChatView: View {
             .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
             .accessibilityLabel(Text("Back"))
 
-            Button(action: openRoomSettings) {
-                VStack(spacing: 1) {
-                    Text(verbatim: room?.name ?? AppLocalized("Room"))
-                        .font(PsycheTypography.titleSmall)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                    if !memberSubtitle.isEmpty {
-                        Text(verbatim: memberSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(PsycheColors.textSecondary)
-                    }
+            VStack(spacing: 1) {
+                Text(verbatim: room?.name ?? AppLocalized("Room"))
+                    .font(PsycheTypography.titleSmall)
+                    .foregroundStyle(PsycheColors.textPrimary)
+                if !memberSubtitle.isEmpty {
+                    Text(verbatim: memberSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(PsycheColors.textSecondary)
                 }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
             }
-            .disabled(room == nil)
-            .accessibilityHint(Text("Opens room settings"))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("room.title")
 
             Button(action: openRoomSettings) {
                 PsycheIconView(.sliders, size: PsycheIconMetrics.action)
@@ -434,6 +437,7 @@ struct BotRoomChatView: View {
             .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
             .disabled(room == nil)
             .accessibilityLabel(Text("Room Settings"))
+            .accessibilityIdentifier("room.settings")
         }
         .buttonStyle(.plain)
         .foregroundStyle(PsycheColors.iconPrimary)
@@ -565,13 +569,13 @@ struct BotRoomChatView: View {
     private var bottomOverlayStack: some View {
         VStack(spacing: PsycheSpacing.sm) {
             roomApprovalBanners
-            if let room, !room.deliveries.isEmpty {
+            if let room, room.deliveries.contains(where: \.needsAttention) || (!isRoundActive && !room.deliveries.isEmpty) {
                 RoomDeliveryBanner(room: room)
                     .padding(.horizontal, PsycheSpacing.lg)
             }
 
             if isRoundActive {
-                liveSpeakerBanner
+                RoomReplyIndicator(participants: respondingMembers, speakerID: activeSpeakerBot?.id)
                     .padding(.horizontal, PsycheSpacing.lg)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -597,41 +601,6 @@ struct BotRoomChatView: View {
         ForEach(room?.memberBotIds ?? [], id: \.self) { botId in
             BotApprovalBannerHost(sessionId: BotRoom.sessionId(roomId: roomId, botId: botId))
         }
-    }
-
-    private var liveSpeakerBanner: some View {
-        HStack(spacing: PsycheSpacing.sm) {
-            if let speakerBot = activeSpeakerBot {
-                BloubAvatar(name: speakerBot.name, size: 24, botID: speakerBot.id, activity: speakerMotion)
-                    .frame(width: 24, height: 24)
-                    .modifier(RoomAvatarMention(member: speakerBot, insert: insertMention))
-            }
-            ProgressView()
-                .controlSize(.small)
-                .tint(roomPsycheViolet)
-
-            Text("\(activeSpeakerName) is replying…")
-                .font(PsycheTypography.labelMedium)
-                .foregroundStyle(PsycheColors.textPrimary)
-                .lineLimit(1)
-
-            Spacer(minLength: PsycheSpacing.xs)
-
-            Button {
-                orchestrator.stopRound(roomId: roomId)
-            } label: {
-                Text("Stop")
-                    .font(PsycheTypography.labelMedium)
-                    .foregroundStyle(PsycheColors.statusErrorText)
-                    .padding(.horizontal, PsycheSpacing.smPlus)
-                    .padding(.vertical, PsycheSpacing.xs)
-                    .background(PsycheColors.statusErrorBg.opacity(0.85), in: Capsule())
-            }
-            .buttonStyle(PsychePressableButtonStyle())
-        }
-        .padding(.horizontal, PsycheSpacing.md)
-        .padding(.vertical, PsycheSpacing.sm)
-        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
     }
 
     private var mentionAutocompleteStrip: some View {
@@ -1074,7 +1043,7 @@ struct BotRoomChatView: View {
                 historyTargetMissing = true
                 messages = await BotRoomStore.shared.messages(for: roomId, limit: 200)
             }
-        } else if let first = loadedRoomMessages.first,
+        } else if (hasNewerRoomMessages || awayFromBottom), let first = loadedRoomMessages.first,
                   let page = await ChatStore.shared.roomHistoryPage(roomId: roomId, containing: first.id,
                                                                     limit: max(200, loadedRoomMessages.count)) {
             messages = page
@@ -1094,6 +1063,35 @@ struct BotRoomChatView: View {
         hasOlderRoomMessages = older
         hasNewerRoomMessages = newer
         renderRoomMessages(messages, exchanges: exchanges)
+    }
+
+    @MainActor
+    private func jumpToLatestRoomMessage() {
+        guard hasNewerRoomMessages, let cursor = loadedRoomMessages.last?.id else {
+            jumpRequest &+= 1
+            return
+        }
+        // A search can open far behind the latest page. Extend that same
+        // timeline before starting the scroll so the visible anchor survives.
+        let generation = reloadGeneration
+        Task { @MainActor in
+            var tail = [BotRoomMessage]()
+            var last = cursor
+            repeat {
+                guard let next = await ChatStore.shared.roomHistoryPage(roomId: roomId, after: last, limit: 500),
+                      let final = next.last, !Task.isCancelled else { break }
+                tail.append(contentsOf: next)
+                last = final.id
+                if next.count < 500 { break }
+            } while generation == reloadGeneration
+            let exchanges = await ChatStore.shared.peerExchanges(roomId: roomId)
+            guard generation == reloadGeneration, !Task.isCancelled else { return }
+            let existing = Set(loadedRoomMessages.map(\.id))
+            loadedRoomMessages += tail.filter { !existing.contains($0.id) }
+            hasNewerRoomMessages = false
+            renderRoomMessages(loadedRoomMessages, exchanges: exchanges)
+            jumpRequest &+= 1
+        }
     }
 
     @MainActor
@@ -1126,7 +1124,8 @@ struct BotRoomChatView: View {
     private func renderRoomMessages(_ messages: [BotRoomMessage], exchanges: [BotPeerExchange]) {
         let oldest = hasOlderRoomMessages ? messages.first?.createdAt ?? .distantPast : .distantPast
         var events = messages.map(Event.message)
-        events += exchanges.filter { !$0.messages.isEmpty && $0.createdAt >= oldest }.map(Event.exchange)
+        let newest = hasNewerRoomMessages ? messages.last?.createdAt ?? .distantFuture : .distantFuture
+        events += exchanges.filter { !$0.messages.isEmpty && $0.createdAt >= oldest && $0.createdAt <= newest }.map(Event.exchange)
         // Preserve storage order for equal timestamps.
         events = events.enumerated().sorted {
             if $0.element.date == $1.element.date { return $0.offset < $1.offset }
@@ -1215,6 +1214,7 @@ private struct BotRoomMessageRow: View {
                         .foregroundStyle(PsycheColors.textTertiary)
                 }
                 .lineLimit(1)
+                .padding(.leading, BotBubbleMetrics.horizontal)
             }
             if !message.text.isEmpty {
                 BubbleTextLayout {
@@ -1401,8 +1401,12 @@ struct BotRoomSettingsSheet: View {
                             .labelsHidden()
                         }
                         .frame(minHeight: 54)
-                        Stepper("Turns per Member: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
+                        Stepper("Discussion limit per Bot: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
                             .frame(minHeight: 54)
+                        Text("Ordinary messages get one reply per Bot. Ask for a discussion to use more turns.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 8)
                     }
                     if let errorMessage {
                         Text(verbatim: errorMessage)
@@ -1460,7 +1464,16 @@ struct BotRoomSettingsSheet: View {
                 addMembersButton
             }.fixedSize(horizontal: true, vertical: false)
             HStack(alignment: .top, spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) { memberChoices }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    memberChoices.padding(.trailing, 24)
+                }
+                .mask {
+                    HStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 28)
+                    }
+                }
                 addMembersButton
             }
         }

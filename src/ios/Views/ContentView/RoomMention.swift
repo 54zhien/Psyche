@@ -77,29 +77,34 @@ struct RoomMention: Equatable, Identifiable {
 /// tag as one character; only its plain @name and member ID leave the editor.
 final class RoomMentionAttachment: NSTextAttachment {
     let member: RoomMention
+    let separateFollowingText: Bool
 
-    init(_ member: RoomMention, portrait: UIImage?, dark: Bool) {
+    init(_ member: RoomMention, portrait: UIImage?, dark: Bool, separateFollowingText: Bool = true) {
+        self.separateFollowingText = separateFollowingText
         self.member = member
         super.init(data: nil, ofType: nil)
         let body = UIFont.preferredFont(forTextStyle: .body)
         let ink = member.ink(onDark: dark)
-        let height = ceil(body.lineHeight) + 2
+        let height = max(36, ceil(body.lineHeight) + 12)
         let label = NSAttributedString(string: member.name, attributes: [
             .font: UIFont.systemFont(ofSize: body.pointSize * 0.91, weight: .semibold),
             .foregroundColor: ink
         ])
         let textWidth = min(132, ceil(label.size().width))
-        let inset = portrait == nil ? 7 : height + 2
-        let size = CGSize(width: inset + textWidth + 7, height: height)
-        image = UIGraphicsImageRenderer(size: size).image { _ in
+        let inset = portrait == nil ? 11 : height + 1
+        let size = CGSize(width: inset + textWidth + 11, height: height)
+        // The transparent tail belongs to the attachment, not to the text.
+        // It keeps the caret clear of the capsule without a second backspace.
+        let advance = CGSize(width: size.width + 5, height: height)
+        image = UIGraphicsImageRenderer(size: advance).image { _ in
             ink.withAlphaComponent(dark ? 0.19 : 0.11).setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: height / 2).fill()
-            portrait?.draw(in: CGRect(x: 1, y: 0, width: height, height: height))
+            portrait?.draw(in: CGRect(x: 3, y: 2, width: height - 4, height: height - 4))
             let rect = CGRect(x: inset, y: (height - label.size().height) / 2,
                               width: textWidth, height: label.size().height)
             label.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
         }
-        bounds = CGRect(x: 0, y: round((body.capHeight - height) / 2), width: size.width, height: height)
+        bounds = CGRect(x: 0, y: round((body.capHeight - height) / 2), width: advance.width, height: height)
         accessibilityLabel = "@\(member.name)"
     }
 
@@ -142,7 +147,7 @@ struct RoomMentionDraft {
                   let id = hit.members.first?.id, let member = members.first(where: { $0.id == id }) else { continue }
             if text[hit.range.upperBound] == " ",
                members.contains(where: { $0.name.hasPrefix(member.name + " ") }) { continue }
-            let tag = RoomMentionAttachment(member, portrait: portraits[id], dark: dark)
+            let tag = RoomMentionAttachment(member, portrait: portraits[id], dark: dark, separateFollowingText: false)
             let value = NSMutableAttributedString(attributedString: content)
             value.replaceCharacters(in: range, with: NSAttributedString(attachment: tag))
             content = value
@@ -165,10 +170,10 @@ struct RoomMentionDraft {
             item.append(NSAttributedString(string: "@everyone", attributes: Self.attributes))
         }
         let trailingSpace = text[range.upperBound...].first == " "
-        if !trailingSpace { item.append(NSAttributedString(string: " ", attributes: Self.attributes)) }
+        if tag == nil && !trailingSpace { item.append(NSAttributedString(string: " ", attributes: Self.attributes)) }
         value.replaceCharacters(in: target, with: item)
         content = value
-        selection = NSRange(location: target.location + item.length + (trailingSpace ? 1 : 0), length: 0)
+        selection = NSRange(location: target.location + item.length + (tag == nil && trailingSpace ? 1 : 0), length: 0)
     }
 
     static func plain(_ value: NSAttributedString) -> String {
@@ -177,7 +182,9 @@ struct RoomMentionDraft {
         value.enumerateAttribute(.attachment, in: NSRange(location: 0, length: value.length), options: .reverse) {
             attribute, range, _ in
             guard let tag = attribute as? RoomMentionAttachment else { return }
-            string.replaceCharacters(in: range, with: "@\(tag.member.name)")
+            let tail = (value.string as NSString).substring(from: NSMaxRange(range))
+            let separator = tag.separateFollowingText && tail.first.map { !$0.isWhitespace && !$0.isPunctuation } == true
+            string.replaceCharacters(in: range, with: "@\(tag.member.name)" + (separator ? " " : ""))
         }
         return string as String
     }
@@ -226,7 +233,8 @@ struct RoomMentionDraft {
         let value = NSMutableAttributedString(attributedString: content)
         content.enumerateAttribute(.attachment, in: NSRange(location: 0, length: content.length)) { attr, range, _ in
             guard let tag = attr as? RoomMentionAttachment else { return }
-            let updated = RoomMentionAttachment(tag.member, portrait: portraits[tag.member.id], dark: dark)
+            let updated = RoomMentionAttachment(tag.member, portrait: portraits[tag.member.id], dark: dark,
+                                                separateFollowingText: tag.separateFollowingText)
             value.addAttribute(.attachment, value: updated, range: range)
         }
         content = value

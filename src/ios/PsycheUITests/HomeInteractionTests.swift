@@ -172,6 +172,13 @@ final class HomeInteractionTests: XCTestCase {
         app.buttons["room.member.a"].tap()
         app.buttons["room.member.b"].tap()
         XCTAssertTrue(create.waitForExistence(timeout: 3))
+        search.tap()
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertFalse(app.buttons["room.remove.b"].exists)
+        XCTAssertTrue(app.buttons["room.remove.a"].exists)
+        XCTAssertFalse(create.exists)
+        app.buttons["room.member.b"].tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 3))
         let picker = XCTAttachment(screenshot: app.screenshot())
         picker.name = "Selected Bot capsules"
         picker.lifetime = .keepAlways
@@ -192,6 +199,16 @@ final class HomeInteractionTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-checkChatControls"]
         app.launch()
+        let status = app.descendants(matching: .any).matching(identifier: "room.reply.status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        status.press(forDuration: 0.6)
+        let member = app.descendants(matching: .any).matching(identifier: "room.reply.b").firstMatch
+        XCTAssertTrue(member.waitForExistence(timeout: 4))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Expanded room speakers"
+        shot.lifetime = .keepAlways
+        add(shot)
+        status.tap()
         let avatar = app.buttons["@Alpha"]
         XCTAssertTrue(avatar.waitForExistence(timeout: 10))
         avatar.press(forDuration: 0.6)
@@ -199,7 +216,9 @@ final class HomeInteractionTests: XCTestCase {
         app.typeText("123")
         let draft = app.staticTexts["room.mentionDraft"]
         XCTAssertEqual(draft.label, "a|@Alpha 123")
-        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        XCTAssertEqual(draft.label, "a|@Alpha")
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertEqual(draft.label, "|")
     }
 
@@ -305,4 +324,47 @@ final class HomeInteractionTests: XCTestCase {
             XCTAssertTrue(search.waitForExistence(timeout: 4))
         }
     }
+
+    #if HOME_FIXTURE
+    @MainActor
+    func testRoomJumpAnimatesAndHidesItsButton() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkConversationScroll"]
+        app.launch()
+        let table = app.tables.firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 10))
+        table.swipeDown()
+        table.swipeDown()
+        let jump = app.buttons["chat.jumpToLatest"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        XCTAssertTrue(jump.isHittable)
+        jump.tap()
+        let moving = app.staticTexts["fixture.motion"]
+        let observed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "moving"), object: moving)
+        XCTAssertEqual(XCTWaiter.wait(for: [observed], timeout: 5), .completed)
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: jump)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
+        table.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        XCTAssertTrue(jump.isHittable)
+    }
+
+    @MainActor
+    func testRoomJumpYieldsToANewDrag() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkConversationScroll", "-interruptConversationJump"]
+        app.launch()
+        let table = app.tables.firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 10))
+        table.swipeDown()
+        table.swipeDown()
+        let jump = app.buttons["chat.jumpToLatest"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        jump.tap()
+        let status = app.staticTexts["fixture.interruption"]
+        let held = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "held"), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [held], timeout: 6), .completed)
+        XCTAssertTrue(jump.isHittable)
+    }
+    #endif
 }

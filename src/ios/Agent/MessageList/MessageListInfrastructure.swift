@@ -1258,7 +1258,8 @@ final class MessageListViewController: UIViewController, UIGestureRecognizerDele
         }
 
         let height = min(view.bounds.height, composerBlurHeight
-                         + 26 + view.safeAreaInsets.bottom)
+                         + ConversationChromeGeometry.composerBlurExtra(composerInset: PsycheSpacing.sm)
+                         + view.safeAreaInsets.bottom)
         blur.frame = CGRect(x: 0, y: view.bounds.maxY - height, width: view.bounds.width, height: height)
         blur.isHidden = height <= 0
     }

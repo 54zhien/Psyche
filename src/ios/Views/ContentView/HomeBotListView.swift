@@ -591,6 +591,7 @@ private struct HomeBottomSearchDock: View {
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("Inbox"))
+        .accessibilityIdentifier("home.inbox")
     }
 
     private var filterMenu: some View {
@@ -603,15 +604,19 @@ private struct HomeBottomSearchDock: View {
                 .accessibilityIdentifier("home.filter." + kind.rawValue)
             }
         } label: {
-            PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
-                .foregroundStyle(controls.filter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
-                .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
-                .clipShape(Circle())
-                .modifier(PsycheFloatingGlassSurface(
-                    shape: Circle(),
-                    tint: controls.filter != nil ? PsycheColors.interactivePrimaryBg : nil,
-                    interactive: true
-                ))
+            // Keep the glass material stable while the menu dismisses. Changing
+            // its tint in place used to swap UIKit's snapshot mid-transition.
+            ZStack {
+                Circle()
+                    .fill(PsycheColors.interactivePrimaryBg)
+                    .opacity(controls.filter == nil ? 0 : 1)
+                PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
+                    .foregroundStyle(controls.filter != nil ? PsycheColors.interactivePrimaryLabel : PsycheColors.iconPrimary)
+            }
+            .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
+            .animation(PsycheMotion.resolved(.easeInOut(duration: 0.18), reduceMotion: reduceMotion),
+                       value: controls.filter != nil)
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("Filter"))

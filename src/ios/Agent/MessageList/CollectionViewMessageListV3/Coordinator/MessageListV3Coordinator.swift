@@ -96,6 +96,7 @@ extension CollectionViewMessageListV3 {
             }
         }
         var jumpGeneration = 0
+        let jumpAnimator = ConversationScrollAnimator()
         var pendingJumpToBottom = false
         var idleSettleTimer: Timer?
         var transcriptHidden = false

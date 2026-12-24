@@ -15,7 +15,7 @@ for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
              "ContentView/HomeRoster", "ContentView/HomeBotRows", "ContentView/HomeStarStrip",
              "DesignSystem/PsycheSettingsComponents", "DesignSystem/PsycheTokens", "DesignSystem/PsycheTypography",
              "Chat/AIChatView/Support/ViewWillDisappearHook",
-             "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
+             "ContentView/RoomReplyIndicator", "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
              "ContentView/RoomMention", "ContentView/RoomMentionField", "DesignSystem/ChatScrollIndicator",
              "ContentView/Sheets/BotThinkingControl", "DesignSystem/PsycheChatBubble",
              "DesignSystem/ConversationEdgeFade", "ContentView/RoomScrollPosition", "ContentView/RoomTranscript",
@@ -29,6 +29,8 @@ types = (ios / "Providers/LLMTypes.swift").read_text(encoding="utf-8")
 levels = types[types.index("enum ThinkingLevel:"):types.index("extension LLMModel {", types.index("enum ThinkingLevel:"))]
 chat = Path(__file__).with_name("ChatControls.swift.in").read_text(encoding="utf-8")
 send = (views / "Chat/AIChatView/AIChatView+Send.swift").read_text(encoding="utf-8")
+dots = (views / "Chat/AIChatView/Overlays/SessionLoadingCard.swift").read_text(encoding="utf-8")
+chat += "\n" + dots[dots.index("struct LoadingDotsView:"):dots.index("/// Calm skeleton")]
 chat = chat.replace("// SEND ACTION", send[send.index("func performSend("):send.rindex("}")])
 (app / "ChatControls.swift").write_text(chat + "\n" + levels, encoding="utf-8", newline="\n")
 shutil.copytree(ios / "Assets.xcassets", app / "Assets.xcassets", dirs_exist_ok=True)

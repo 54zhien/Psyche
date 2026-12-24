@@ -18,6 +18,16 @@ struct RoomMentionField: UIViewRepresentable {
             if window != nil, wantsFocus, !isFirstResponder { becomeFirstResponder() }
         }
 
+        override func caretRect(for position: UITextPosition) -> CGRect {
+            var rect = super.caretRect(for: position)
+            let line = ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight)
+            if rect.height > line {
+                rect.origin.y += (rect.height - line) / 2
+                rect.size.height = line
+            }
+            return rect
+        }
+
         override func copy(_ sender: Any?) {
             guard selectedRange.length > 0 else { return }
             let selection = attributedText.attributedSubstring(from: selectedRange)
