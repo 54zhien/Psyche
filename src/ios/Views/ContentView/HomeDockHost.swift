@@ -13,15 +13,10 @@ final class HomeListControls: ObservableObject {
 struct HomeTopFade: View {
     let height: CGFloat
     var body: some View {
-        LinearGradient(stops: [
-            .init(color: PsycheColors.bgCanvas, location: 0),
-            .init(color: PsycheColors.bgCanvas.opacity(0.96), location: 0.46),
-            .init(color: PsycheColors.bgCanvas.opacity(0.65), location: 0.68),
-            .init(color: PsycheColors.bgCanvas.opacity(0), location: 1)
-        ], startPoint: .top, endPoint: .bottom)
-        .frame(height: height + 36)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        ConversationEdgeFade(edge: .top)
+            .frame(height: height + 52)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -57,8 +52,8 @@ private final class DockFadeView: UIView {
         super.layoutSubviews()
         guard let gradient = layer as? CAGradientLayer else { return }
         let color = PsycheUIColors.bgCanvas.resolvedColor(with: traitCollection)
-        gradient.colors = [0, 0.55, 0.93, 1].map { color.withAlphaComponent($0).cgColor }
-        gradient.locations = [0, 0.32, 0.65, 1]
+        gradient.colors = [0, 0.45, 0.97, 1].map { color.withAlphaComponent($0).cgColor }
+        gradient.locations = [0, 0.29, 0.56, 1]
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -93,6 +88,9 @@ final class HomeDockController<Dock: View>: UIViewController {
         let fade = DockFadeView()
         fade.isUserInteractionEnabled = false
         fade.translatesAutoresizingMaskIntoConstraints = false
+        let blur = PsycheVariableBlurView(radius: 6, ramp: .composer)
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(blur)
         overlay.addSubview(fade)
         addChild(host)
         if #available(iOS 16.4, *) { host.safeAreaRegions = [] }
@@ -112,9 +110,13 @@ final class HomeDockController<Dock: View>: UIViewController {
             dock.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
             dock.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
             resting,
+            blur.leadingAnchor.constraint(equalTo: fade.leadingAnchor),
+            blur.trailingAnchor.constraint(equalTo: fade.trailingAnchor),
+            blur.topAnchor.constraint(equalTo: fade.topAnchor),
+            blur.bottomAnchor.constraint(equalTo: fade.bottomAnchor),
             fade.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
             fade.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-            fade.topAnchor.constraint(equalTo: dock.topAnchor, constant: -36),
+            fade.topAnchor.constraint(equalTo: dock.topAnchor, constant: -60),
             fade.bottomAnchor.constraint(equalTo: dock.bottomAnchor, constant: 44)
         ])
     }

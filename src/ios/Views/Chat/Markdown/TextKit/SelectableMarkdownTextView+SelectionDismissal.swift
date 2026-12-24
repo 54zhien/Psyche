@@ -21,6 +21,26 @@ import UIKit
 extension SelectableMarkdownTextView {
     // MARK: Selection Dismissal
 
+    /// A point beyond the last glyph can resolve to the selected character.
+    /// Use actual line bounds for whitespace and leave both handles to UIKit.
+    func dismissSelectionIfBlank(at point: CGPoint) {
+        guard let range = selectedTextRange, !range.isEmpty else { return }
+        for endpoint in [range.start, range.end] {
+            if caretRect(for: endpoint).insetBy(dx: -20, dy: -20).contains(point) { return }
+        }
+        if bounds.contains(point) {
+            let location = CGPoint(x: point.x - textContainerInset.left, y: point.y - textContainerInset.top)
+            let glyph = layoutManager.glyphIndex(for: location, in: textContainer, fractionOfDistanceThroughGlyph: nil)
+            if glyph < layoutManager.numberOfGlyphs,
+               layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).contains(location) {
+                return
+            }
+        }
+        selectionAnchor = nil
+        selectedTextRange = textRange(from: range.start, to: range.start)
+        resignFirstResponder()
+    }
+
     /// Clear text selection on the first tap outside the selected range.
     ///
     /// By default, UITextView (isSelectable=true, isEditable=false) intercepts the

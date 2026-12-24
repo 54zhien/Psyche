@@ -28,25 +28,9 @@ extension CollectionViewMessageListV3.Coordinator {
                                   isInitialBridgeSetup: Bool = false) {
             guard let vm else { return }
             let isLast = message.id == messages.last?.id
-            // [T-queued-candidate-spacing] The running turn's message is the
-            // live tail: a candidate queued below it does not end it. Resume
-            // and Retry stay on the literal last message, as before.
             let isLiveTail = message.id == Self.liveTailMessage(in: messages)?.id
             let isActive = isLiveTail && vm.isProcessing
 
-            // [T-ios-plaf-cache-footer-staleness] Snapshot the height-BEARING
-            // subset before writing. These four decide whether the footer shows
-            // a typing indicator / resume banner / retry row at all — i.e. the
-            // difference between a ~4pt quiet footer and a ~48pt prominent one —
-            // yet they are written here with no snapshot apply, no reconfigure
-            // and no cache invalidation, so `SelfSizingCell`'s unbounded height
-            // cache would keep reporting the pre-flip height forever.
-            //
-            // Compared as a BOOLEAN SHAPE, not by raw value: `autoRetryCountdown`
-            // ticks once a second while only its zero/non-zero transition changes
-            // the rendered height, and invalidating on every tick would re-enter
-            // the hosting graph 30× per retry — exactly what the FB13213926
-            // series exists to avoid.
             // [T-ios-first-block-footer-gap] Compare against the shape recorded
             // on the PREVIOUS call, not one taken from `message` at the top of
             // this one.
@@ -68,31 +52,11 @@ extension CollectionViewMessageListV3.Coordinator {
             bridge.onStop = isActive ? { [weak self] in self?.onStop?() } : nil
             bridge.browserPool = vm.browserTabPool
             if !replyOnly { bridge.toolSnapshots = vm.toolSnapshots }
-            bridge.autoRetryAttempt = isLiveTail ? vm.autoRetryAttempt : 0
-            bridge.autoRetryCountdown = isLiveTail ? vm.autoRetryCountdown : 0
-            // [T-ios-session-status-mismatch] Defense-in-depth: even if vm.canResume
-            // is somehow stale-true and vm.isProcessing hasn't flipped yet, do NOT
-            // show the "Interrupted — tap Resume" banner while SessionActivityTracker
-            // still lists this session as active (same signal the home list spinner
-            // reads). This closes the residual gap where a new/reloaded VM sees a
-            // toolResult-tail during a live loop's tool_result → next-model-call gap.
-            let trackerActive: Bool = {
-                guard isLast, let sid = vm.sessionId else { return false }
-                return SessionActivityTracker.shared.isActive(sid)
-            }()
-            bridge.canResume = isLast && !bridge.peerControlsOnly ? (vm.canResume && !vm.isProcessing && !trackerActive) : false
-            // [T-p1-delegate-task] Only offer Resume when the host actually
-            // wired one — the read-only helper sheet passes nil, and a dead
-            // "Resume" button in a mirror that forbids input is a lie.
-            bridge.onResume = (isLast && !bridge.peerControlsOnly && self.onResume != nil) ? { [weak self] in self?.onResume?() } : nil
+            bridge.recoveryInComposer = isLast && replyOnly
             bridge.onWithdraw = message.isQueued ? { [weak self] in self?.onWithdraw?(message.id) } : nil
             // "Read from Start": replay this whole reply via TTS. Only for assistant
             // messages; disabled while it's the actively-streaming reply.
             bridge.isStreaming = isActive
-            let showsReplyActions = !isActive && isReplyActionCandidate(message, vm: vm)
-            if bridge.showsReplyActions != showsReplyActions {
-                bridge.showsReplyActions = showsReplyActions
-            }
             bridge.onReadAloud = (message.role == .assistant && !bridge.peerControlsOnly)
                 ? { [weak vm] in vm?.readReplyFromStart(message) }
                 : nil
@@ -108,7 +72,6 @@ extension CollectionViewMessageListV3.Coordinator {
             }
 
             let retryMsg = onRetryMessage
-            let retryLast = onRetryLast
             let edit = onEdit
             let deleteFrom = onDeleteFrom
             let compact = onCompact
@@ -133,8 +96,6 @@ extension CollectionViewMessageListV3.Coordinator {
             } else if !vm.isProcessing && !vm.isCompacting {
                 if message.role == .user {
                     bridge.onRetry = { retryMsg?(message.id) }
-                } else if isLast {
-                    bridge.onRetry = { retryLast?() }
                 } else {
                     bridge.onRetry = nil
                 }
@@ -181,32 +142,14 @@ extension CollectionViewMessageListV3.Coordinator {
         /// footer body actually branches on (see `hasFooterContent`).
         struct FooterHeightShape: Equatable {
             let isActiveMessage: Bool
-            let canResume: Bool
             let showUsage: Bool
-            let hasRetryRow: Bool
-            let showsReplyActions: Bool
-            // [T-ios-first-block-footer-gap] The typing indicator's OTHER
-            // input. This shape once tracked only `isActiveMessage`, so when
-            // the indicator stopped being drawn the shape still compared EQUAL,
-            // the cache was not dropped, and the footer kept the ~48pt height
-            // it had measured while the indicator was on screen — a footer
-            // occupying indicator-sized space with nothing in it, i.e. the
-            // blank strip users reported.
-            //
-            // [T-ios-typing-indicator-scope] Now tracks the rendered predicate
-            // itself rather than its ingredients. It toggles both ways within a
-            // turn (each tool round: waiting -> producing -> waiting), and the
-            // footer's height must follow every one of those edges.
+            let historicalError: Bool
             let showsTypingIndicator: Bool
 
             init(bridge: CellStateBridgeV2, message: ChatMessage) {
                 isActiveMessage = bridge.isActiveMessage
-                canResume = bridge.canResume
                 showUsage = bridge.showUsage
-                // Zero/non-zero only — see the note in updateBridge about the
-                // per-second countdown tick.
-                hasRetryRow = bridge.autoRetryAttempt != 0
-                showsReplyActions = bridge.showsReplyActions
+                historicalError = !bridge.recoveryInComposer && message.error != nil
                 showsTypingIndicator = bridge.isActiveMessage
                     && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)
             }
@@ -232,7 +175,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // Settle the prior reply's actions and drop its stale retry target.
             for msg in messages.dropLast() where msg.id != liveTail?.id {
                 if msg.role == .assistant, let b = cellBridges[msg.id],
-                   b.isActiveMessage || b.canResume || b.onRetry != nil {
+                   b.isActiveMessage || b.recoveryInComposer || b.onRetry != nil {
                     updateBridge(b, message: msg, in: messages)
                 }
             }

@@ -1,4 +1,5 @@
 import UIKit
+import Combine
 
 enum BloubActivity: String, CaseIterable {
     case idle, thinking, wink, wide, alert, notify, exclaim, sleep
@@ -7,6 +8,16 @@ enum BloubActivity: String, CaseIterable {
     var duration: Double {
         [2.4, 2.6, 1.6, 1.8, 2.4, 2.2, 2, 2.4, 1.8, 1.6, 2, 3.4, 2.6, 2.4, 1.3][Self.allCases.firstIndex(of: self)!]
     }
+}
+
+/// Shared by the title, visible reply and roster entry for a single session.
+/// Published only on a phase change, never for each generated token.
+@MainActor
+final class BotWorkMotion: ObservableObject {
+    static let resting = BotWorkMotion()
+    @Published var phase: BloubActivity = .idle
+    var observation: AnyCancellable?
+    var finish: Task<Void, Never>?
 }
 
 struct BloubStyle: Equatable {

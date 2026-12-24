@@ -52,56 +52,14 @@ enum MessageRowGap {
     }
 }
 
-/// The final reply row changes from an empty streaming footer to an action
-/// bar without changing its item identifier. Keep the same geometry in the
-/// snapshot, the cell provider and the live completion path.
+/// Temporary, error and usage footers are measured by their hosted views.
 struct ReplyFooterLayout {
-    static let iconSide: CGFloat = 16
-    static let buttonWidth: CGFloat = 28
-    static let barHeight: CGFloat = 36
-
-    static func leadingInset(bubbleLeading: CGFloat) -> CGFloat {
-        bubbleLeading - (buttonWidth - iconSide) / 2
-    }
-
-    var showsActions: Bool
-    var prominent: Bool
-    var showsUsage: Bool
-
-    /// Error, resume, typing and usage sections still need self-sizing.
-    var fixedHeight: CGFloat? {
-        showsActions && !prominent && !showsUsage ? Self.barHeight : nil
-    }
+    let prominent: Bool
+    let showsUsage: Bool
 
     var estimate: CGFloat {
-        let actions = showsActions ? Self.barHeight : 0
         let banner: CGFloat = prominent ? 48 : 0
         let usage: CGFloat = showsUsage ? 22 : 0
-        return max(4, actions + banner + usage)
-    }
-}
-
-/// One pending tap per reply, even if its footer is recycled mid-animation.
-/// Both the animation completion and the offscreen fallback may arrive.
-struct ReplyRetryGate {
-    struct Ticket {
-        fileprivate let id = UUID()
-        fileprivate let session: String?
-        fileprivate let message: UUID
-    }
-
-    private var pending: UUID?
-
-    mutating func start(session: String?, message: UUID) -> Ticket? {
-        guard pending == nil else { return nil }
-        let ticket = Ticket(session: session, message: message)
-        pending = ticket.id
-        return ticket
-    }
-
-    mutating func finish(_ ticket: Ticket, session: String?, tail: UUID?) -> Bool {
-        guard pending == ticket.id else { return false }
-        pending = nil
-        return session == ticket.session && tail == ticket.message
+        return max(4, banner + usage)
     }
 }

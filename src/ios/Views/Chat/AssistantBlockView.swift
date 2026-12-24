@@ -715,9 +715,10 @@ struct ChatInputAppendListener: ViewModifier {
 
 struct TypingIndicator: View {
     var botID: String? = nil
+    @ObservedObject var work: BotWorkMotion = .resting
 
     var body: some View {
-        BloubAvatar(name: "", size: BotBubbleMetrics.avatarSize, botID: botID, activity: .thinking, live: true)
+        BloubAvatar(name: "", size: BotBubbleMetrics.avatarSize, botID: botID, activity: work.phase == .idle ? .thinking : work.phase, live: true)
             .accessibilityElement(children: .ignore)
             .accessibilityHidden(false)
             .accessibilityLabel(Text("Waiting for reply"))

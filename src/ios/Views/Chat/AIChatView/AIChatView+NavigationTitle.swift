@@ -91,12 +91,7 @@ extension AIChatView {
     private var botPortraitActivity: BloubActivity {
         guard vm.activeBotProfile != nil else { return .idle }
         if voiceInputActive { return .wide }
-        if vm.isSpeaking { return .play }
-        guard vm.isProcessing else { return .idle }
-        if let last = vm.messages.last, last.role == .assistant, last.blocks.last?.kind == .text {
-            return .play
-        }
-        return .thinking
+        return .idle
     }
 
     private func titleView(_ key: NavTitleKey) -> some View {
@@ -152,7 +147,7 @@ extension AIChatView {
     private func titleLabel(key: NavTitleKey) -> some View {
         if let bot = key.bot {
             HStack(spacing: PsycheSpacing.xsPlus) {
-                ChatTitlePortrait(bot: bot, activity: key.botActivity, playback: vm.replyPlayback)
+                ChatTitlePortrait(bot: bot, activity: key.botActivity, sessionID: vm.sessionId, work: vm.portraitMotion, playback: vm.replyPlayback)
                     .accessibilityHidden(true)
 
                 Text(verbatim: bot.name)
@@ -257,42 +252,36 @@ private struct NovaModelPillSurface: ViewModifier {
 private struct ChatTitlePortrait: View {
     let bot: BotProfile
     let activity: BloubActivity
+    let sessionID: String?
+    @ObservedObject var work: BotWorkMotion
     @ObservedObject var playback: ReplyPlayback
     @ObservedObject private var tracker = SessionActivityTracker.shared
-    @ObservedObject private var rooms = BotRoomOrchestrator.shared
+    @ObservedObject private var approvals = BotApprovalCenter.shared
+    @ObservedObject private var asks = UserAskCenter.shared
 
     private var mode: BloubActivity {
-        if activity != .wide && playback.messageID != nil && playback.phase == .playing { return .play }
-        guard activity == .idle else { return activity }
-        if let id = bot.activeSessionId,
-           tracker.activeSessions.contains(id) || tracker.delegatingSessions.contains(id) {
-            return .thinking
+        if activity == .wide { return .wide }
+        if playback.messageID != nil && playback.phase == .playing { return .play }
+        if let sessionID {
+            if approvals.pending.contains(where: { $0.sessionId == sessionID })
+                || !asks.pendingAsks(inSession: sessionID).isEmpty { return .notify }
+            if tracker.delegatingSessions.contains(sessionID) { return .comet }
         }
-        return rooms.activeSpeakerByRoom.values.contains(bot.id) ? .thinking : .idle
+        return work.phase
     }
 
     var body: some View {
         let motion = mode
         BloubAvatar(name: bot.name, size: 42, botID: bot.id,
-                    activity: motion, live: motion != .idle,
+                    activity: motion, live: true,
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
     }
 }
 
 struct ChatHeaderFade: View {
     var body: some View {
-        LinearGradient(
-            stops: [
-                .init(color: PsycheColors.bgCanvas, location: 0),
-                .init(color: PsycheColors.bgCanvas.opacity(0.94), location: 0.40),
-                .init(color: PsycheColors.bgCanvas.opacity(0.72), location: 0.69),
-                .init(color: PsycheColors.bgCanvas.opacity(0), location: 1)
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
-        .padding(.bottom, -14)
-        .ignoresSafeArea(.container, edges: .top)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        ConversationEdgeFade(edge: .top)
+            .padding(.bottom, -48)
+            .ignoresSafeArea(.container, edges: .top)
     }
 }

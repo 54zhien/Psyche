@@ -1077,9 +1077,11 @@ final class NoAnimationCollectionView: UICollectionView {
 
 // MARK: - MessageListViewController
 
-final class MessageListViewController: UIViewController {
+final class MessageListViewController: UIViewController, UIGestureRecognizerDelegate {
     var usesConversationHeader = false
     var onTranscriptVisibilityChange: ((Bool) -> Void)?
+    var onViewportChange: (() -> Void)?
+    private var transcriptViewportHeight: CGFloat = 0
     var collectionView: UICollectionView!
     var messageListLayout: MessageListLayout!
     // An optional height distinguishes the conversation from helper transcripts.
@@ -1123,6 +1125,30 @@ final class MessageListViewController: UIViewController {
     /// `scheduleScrollEdgeEffectSettleIfNeeded`). Reset per appearance.
     private var scrollEdgeSettleAttempts = 0
 
+    // The text view only receives touches inside its own bounds. Observe taps
+    // in the surrounding transcript without taking over UIKit's selection drag.
+    private weak var selectionAtTouchDown: SelectableMarkdownTextView?
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let list = collectionView as? NoAnimationCollectionView,
+              let text = list.trackedTextResponder as? SelectableMarkdownTextView,
+              text.isFirstResponder, text.selectedRange.length > 0 else { return false }
+        selectionAtTouchDown = text
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    @objc private func dismissTranscriptSelection(_ tap: UITapGestureRecognizer) {
+        guard let text = selectionAtTouchDown, text.isFirstResponder,
+              text.findCollectionView() === collectionView,
+              !tap.modifierFlags.contains(.shift) else { return }
+        text.dismissSelectionIfBlank(at: tap.location(in: text))
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
@@ -1132,6 +1158,11 @@ final class MessageListViewController: UIViewController {
         let cv = NoAnimationCollectionView(frame: view.bounds, collectionViewLayout: messageListLayout)
         cv.owningViewController = self
         collectionView = cv
+        let selectionTap = UITapGestureRecognizer(target: self, action: #selector(dismissTranscriptSelection(_:)))
+        selectionTap.delegate = self
+        selectionTap.cancelsTouchesInView = false
+        selectionTap.delaysTouchesEnded = false
+        cv.addGestureRecognizer(selectionTap)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
         collectionView.keyboardDismissMode = .onDrag
@@ -1187,6 +1218,12 @@ final class MessageListViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        let height = collectionView.bounds.height - collectionView.adjustedContentInset.bottom
+        if height > 0, abs(height - transcriptViewportHeight) > 0.5 {
+            let hadViewport = transcriptViewportHeight > 0
+            transcriptViewportHeight = height
+            if hadViewport { onViewportChange?() }
+        }
         updateTopScrollEdgeHostFrame()
         updateBottomScrollEdgeHostFrame()
         layoutComposerBlur()
@@ -1215,13 +1252,13 @@ final class MessageListViewController: UIViewController {
         if let composerBlurView {
             blur = composerBlurView
         } else {
-            blur = PsycheVariableBlurView(radius: 4, ramp: .composer)
+            blur = PsycheVariableBlurView(radius: 6, ramp: .composer)
             view.insertSubview(blur, aboveSubview: collectionView)
             composerBlurView = blur
         }
 
         let height = min(view.bounds.height, composerBlurHeight
-                         + 12 + view.safeAreaInsets.bottom)
+                         + 26 + view.safeAreaInsets.bottom)
         blur.frame = CGRect(x: 0, y: view.bounds.maxY - height, width: view.bounds.width, height: height)
         blur.isHidden = height <= 0
     }
@@ -1503,10 +1540,7 @@ final class CellStateBridgeV2: ObservableObject {
     @Published var onEdit: (() -> Void)?
     @Published var onDeleteFrom: (() -> Void)?
     @Published var onWithdraw: (() -> Void)?
-    @Published var autoRetryAttempt: Int = 0
-    @Published var autoRetryCountdown: Int = 0
-    @Published var canResume: Bool = false
-    @Published var onResume: (() -> Void)?
+    @Published var recoveryInComposer = false
     @Published var onCompact: (() -> Void)?
     @Published var onForceSync: (() -> Void)?
     @Published var onShareMessages: (() -> Void)?
@@ -1517,8 +1551,6 @@ final class CellStateBridgeV2: ObservableObject {
     @Published var onSpeakText: ((String) -> Void)?
     /// True while this reply is still streaming — disables "Read from Start".
     @Published var isStreaming: Bool = false
-    @Published var showsReplyActions = false
-    var replyRetryGate = ReplyRetryGate()
     @Published var browserPool: BrowserTabPool?
     @Published var toolSnapshots: [ToolSnapshotItem] = []
     /// Tool detail sheet — owned by footer, triggered by block cells.

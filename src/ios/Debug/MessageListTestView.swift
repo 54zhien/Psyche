@@ -454,12 +454,9 @@ struct MessageListTestView: View {
             ZStack(alignment: .topTrailing) {
                 CollectionViewMessageListV3(
                     vm: simulator.vm,
-                    inputFocused: false,
                     onRetryMessage: nil,
-                    onRetryLast: nil,
                     onEdit: nil,
                     onWithdraw: nil,
-                    onResume: nil,
                     onStop: nil,
                     onCompact: nil,
                     maxContentWidth: 0,

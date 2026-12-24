@@ -152,6 +152,7 @@
 		E5D5AB010000000000000000 /* BrowserUseManager+Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA010000000000000000 /* BrowserUseManager+Navigation.swift */; };
 		E5D5AB020000000000000000 /* BrowserUseManager+CookiesAndJS.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA020000000000000000 /* BrowserUseManager+CookiesAndJS.swift */; };
 		E5D5AB030000000000000000 /* BrowserUseManager+InputAndEval.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA030000000000000000 /* BrowserUseManager+InputAndEval.swift */; };
+		BE1571D914554B15AB50CB9D /* BrowserAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50D018A4304511FE834B704D /* BrowserAddress.swift */; };
 		E5D5AB040000000000000000 /* BrowserUseManager+Delegates.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA040000000000000000 /* BrowserUseManager+Delegates.swift */; };
 		E5D5AB050000000000000000 /* BrowserUseManager+Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D5AA050000000000000000 /* BrowserUseManager+Support.swift */; };
 		E57000004 /* BrowserWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57000014 /* BrowserWebView.swift */; };
@@ -1631,6 +1632,7 @@
 		E5D5AA010000000000000000 /* BrowserUseManager+Navigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+Navigation.swift"; sourceTree = "<group>"; };
 		E5D5AA020000000000000000 /* BrowserUseManager+CookiesAndJS.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+CookiesAndJS.swift"; sourceTree = "<group>"; };
 		E5D5AA030000000000000000 /* BrowserUseManager+InputAndEval.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+InputAndEval.swift"; sourceTree = "<group>"; };
+		50D018A4304511FE834B704D /* BrowserAddress.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserAddress.swift"; sourceTree = "<group>"; };
 		E5D5AA040000000000000000 /* BrowserUseManager+Delegates.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+Delegates.swift"; sourceTree = "<group>"; };
 		E5D5AA050000000000000000 /* BrowserUseManager+Support.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BrowserUseManager+Support.swift"; sourceTree = "<group>"; };
 		E5D4AA010000000000000000 /* ToolLiveSheet+TopNavAndLive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolLiveSheet+TopNavAndLive.swift"; sourceTree = "<group>"; };
@@ -2107,6 +2109,7 @@
 				E5D5AA010000000000000000 /* BrowserUseManager+Navigation.swift */,
 				E5D5AA020000000000000000 /* BrowserUseManager+CookiesAndJS.swift */,
 				E5D5AA030000000000000000 /* BrowserUseManager+InputAndEval.swift */,
+				50D018A4304511FE834B704D /* BrowserAddress.swift */,
 				E5D5AA040000000000000000 /* BrowserUseManager+Delegates.swift */,
 				E5D5AA050000000000000000 /* BrowserUseManager+Support.swift */,
 				E57000014 /* BrowserWebView.swift */,
@@ -3649,6 +3652,7 @@
 				E5D5AB010000000000000000 /* BrowserUseManager+Navigation.swift in Sources */,
 				E5D5AB020000000000000000 /* BrowserUseManager+CookiesAndJS.swift in Sources */,
 				E5D5AB030000000000000000 /* BrowserUseManager+InputAndEval.swift in Sources */,
+				BE1571D914554B15AB50CB9D /* BrowserAddress.swift in Sources */,
 				E5D5AB040000000000000000 /* BrowserUseManager+Delegates.swift in Sources */,
 				E5D5AB050000000000000000 /* BrowserUseManager+Support.swift in Sources */,
 				E57000004 /* BrowserWebView.swift in Sources */,

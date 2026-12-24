@@ -1497,6 +1497,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
 
     let speechSynthesizer = AVSpeechSynthesizer()
     let replyPlayback = ReplyPlayback()
+    lazy var portraitMotion = makePortraitMotion()
     lazy var speechDelegate = SpeechFinishedDelegate { [weak self] in
         self?.systemSpeechDidChange()
     }

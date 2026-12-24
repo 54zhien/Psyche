@@ -89,7 +89,8 @@ extension AIChatView {
             if isChatSearchActive {
                 ChatSearchBar(search: vm.chatSearch, onDone: {})
             }
-            if let error = vm.errorMessage, vm.modelRetryMessageID == nil {
+            if let error = vm.errorMessage, vm.modelRetryMessageID == nil,
+               vm.messages.last?.error == nil, vm.autoRetryAttempt == 0 {
                 errorBanner(error)
             }
             // Transient notice (e.g. request-level image budget

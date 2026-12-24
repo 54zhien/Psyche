@@ -789,6 +789,9 @@ struct UnifiedModelPicker: View {
             }
         } header: {
             HStack(spacing: 8) {
+                if !VoiceProviderResolver.isSystemEntry(item.instance.id) {
+                    ProviderBrandMark(brand: ProviderBrand.resolve(item.instance), size: 28)
+                }
                 // [T-picker-provider-edit] A long provider name truncates rather
                 // than pushing the two fixed-size buttons off the row.
                 Text(item.instance.label)

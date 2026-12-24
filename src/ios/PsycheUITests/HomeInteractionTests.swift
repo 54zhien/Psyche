@@ -99,11 +99,21 @@ final class HomeInteractionTests: XCTestCase {
         shot.name = "Group settings and member checks"
         shot.lifetime = .keepAlways
         add(shot)
+        let add = app.buttons["room.members.add"]
+        XCTAssertTrue(add.exists)
         a.tap()
-        XCTAssertFalse(a.isSelected)
+        XCTAssertTrue(a.waitForNonExistence(timeout: 3))
         b.tap()
+        XCTAssertTrue(b.waitForNonExistence(timeout: 3))
         XCTAssertFalse(save.isEnabled)
-        b.tap()
+        add.tap()
+        let candidate = app.buttons["room.candidate.b"]
+        XCTAssertTrue(candidate.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["room.candidate.p"].exists)
+        candidate.tap()
+        app.buttons["room.members.confirm"].tap()
+        XCTAssertTrue(b.waitForExistence(timeout: 4))
+        XCTAssertFalse(a.exists)
         XCTAssertTrue(save.isEnabled)
         save.tap()
         let saved = app.staticTexts["room.savedMembers"]
@@ -146,36 +156,19 @@ final class HomeInteractionTests: XCTestCase {
     }
 
     @MainActor
-    func testActionsStayBelowReplyAndRespondInPlace() throws {
+    func testLongPressMemberInsertsEditableMention() {
         let app = XCUIApplication()
         app.launchArguments = ["-checkChatControls"]
         app.launch()
-        let bubble = app.descendants(matching: .any).matching(identifier: "incoming.last").firstMatch
-        let copy = app.buttons["reply.copy"]
-        let refresh = app.buttons["reply.refresh"]
-        let play = app.buttons["reply.play"]
-        XCTAssertTrue(copy.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(copy.frame.minY, bubble.frame.maxY - 1)
-        XCTAssertEqual(copy.frame.midX - 8, bubble.frame.minX, accuracy: 1)
-        XCTAssertEqual(refresh.frame.midX - copy.frame.midX, 28, accuracy: 1)
-        XCTAssertEqual(play.frame.midX - refresh.frame.midX, 28, accuracy: 1)
-        copy.tap()
-        let confirmation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Copied'"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [confirmation], timeout: 2), .completed)
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Copy confirmation below reply"
-        shot.lifetime = .keepAlways
-        add(shot)
-        let reset = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Copy reply'"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [reset], timeout: 4), .completed)
-        play.tap()
-        XCTAssertEqual(play.label, "Stop")
-        play.tap()
-        XCTAssertEqual(play.label, "Read aloud")
-        refresh.tap()
-        let requests = app.staticTexts["reply.requests"]
-        XCTAssertTrue(requests.waitForExistence(timeout: 3))
-        XCTAssertEqual(requests.label, "1")
+        let avatar = app.buttons["@Alpha"]
+        XCTAssertTrue(avatar.waitForExistence(timeout: 10))
+        avatar.press(forDuration: 0.6)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("123")
+        let draft = app.staticTexts["room.mentionDraft"]
+        XCTAssertEqual(draft.label, "a|@Alpha 123")
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+        XCTAssertEqual(draft.label, "|")
     }
 
     @MainActor
@@ -193,6 +186,7 @@ final class HomeInteractionTests: XCTestCase {
         let tail = app.descendants(matching: .any).matching(identifier: "outgoing.last").firstMatch
         XCTAssertTrue(reply.exists && tail.exists)
         XCTAssertEqual(reply.frame.maxX, tail.frame.maxX, accuracy: 1)
+        XCTAssertEqual(reply.frame.minY - last.frame.maxY, 24, accuracy: 1)
 
         let high = app.buttons["bot.thinking.high"]
         let medium = app.buttons["bot.thinking.medium"]

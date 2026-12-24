@@ -349,6 +349,10 @@ jobs:
           xcrun swiftc src/ios/Agent/Bots/ConversationInputs.swift \
             src/ios/PsycheTests/Standalone/ConversationInputChecks.swift -o "$RUNNER_TEMP/psyche-input-checks"
           "$RUNNER_TEMP/psyche-input-checks"
+          xcrun swiftc src/ios/Agent/BrowserUse/BrowserAddress.swift \
+            src/ios/Views/ContentView/RoomScrollPosition.swift \
+            src/ios/PsycheTests/Standalone/ConversationSurfaceChecks.swift -o "$RUNNER_TEMP/psyche-surface-checks"
+          "$RUNNER_TEMP/psyche-surface-checks"
           xcrun swiftc src/ios/Views/DesignSystem/PsycheChatBubble.swift \
             src/ios/PsycheTests/Standalone/ChatBubbleLayoutChecks.swift -o "$RUNNER_TEMP/psyche-bubble-checks"
           "$RUNNER_TEMP/psyche-bubble-checks"

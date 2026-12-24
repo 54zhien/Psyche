@@ -197,7 +197,7 @@ struct BrowserSheetView: View {
     private var topSearchRow: some View {
         let size = BrowserGlassMetrics.topCapsuleHeight
         return PsycheLiquidGlassContainer(spacing: 5) {
-            HStack(spacing: 4) {
+            HStack(spacing: 9) {
                 Button {
                     _ = pool.newTab()
                 } label: {
@@ -251,10 +251,11 @@ struct BrowserSheetView: View {
                 .focused($addressFocused)
                 .disabled(isAgentBusy)
                 .onSubmit {
-                    let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
+                    guard let destination = BrowserAddress.resolve(addressText) else { return }
+                    if pool.tabs.isEmpty { pool.ensureTabForUI() }
+                    addressFocused = false
                     pool.touchActivity()
-                    manager?.loadURL(trimmed)
+                    manager?.loadURL(destination.absoluteString)
                 }
 
             if manager?.isLoading ?? false {
@@ -378,6 +379,7 @@ struct BrowserSheetView: View {
                         .padding(.horizontal, PsycheSpacing.sm)
                         .frame(height: 30)
                         .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
+                        .padding(.leading, 10)
                 }
                 .padding(.horizontal, 2)
                 .padding(.vertical, 8)

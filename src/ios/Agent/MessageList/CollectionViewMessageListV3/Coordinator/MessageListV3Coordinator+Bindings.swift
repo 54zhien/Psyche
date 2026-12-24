@@ -343,10 +343,10 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                     DispatchQueue.main.async { [weak self] in
                         if let self, self.replyOnly, let vm = self.vm {
-                            // Retire a transient typing row even if a turn
-                            // completed with only invisible tool activity.
-                            if let last = vm.messages.last(where: { $0.role == .assistant }),
-                               !self.isReplyActionCandidate(last, vm: vm) {
+                            // Drop the transient typing footer when the reply finishes.
+                            if vm.streamingUIUpdatesSuspended {
+                                self.hasPendingSnapshot = true
+                            } else {
                                 self.applySnapshot(messages: vm.messages, caller: "reply-turnEnd")
                             }
                         } else {
@@ -368,11 +368,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 .store(in: &subscriptions)
 
             // 5. State changes → bridge updates
-            Publishers.CombineLatest4(
-                vm.$isProcessing, vm.$autoRetryAttempt,
-                vm.$autoRetryCountdown, vm.$canResume
-            )
-            .removeDuplicates { a, b in a.0 == b.0 && a.1 == b.1 && a.2 == b.2 && a.3 == b.3 }
+            vm.$isProcessing
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateLastCellBridge() }
             .store(in: &subscriptions)

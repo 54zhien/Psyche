@@ -9,6 +9,7 @@
 import SwiftUI
 
 struct HomeInboxView: View {
+    @Environment(\.dismiss) private var dismiss
     let sessions: [ChatSession]
     let onOpenBot: (String) -> Void
     let onOpenRoom: (String) -> Void
@@ -59,10 +60,31 @@ struct HomeInboxView: View {
             .padding(.top, 8)
             .padding(.bottom, 28)
         }
-        .modifier(PsycheTopScrollEdgeHostModifier(extraHeight: PsycheMetrics.Conversation.topFadeExtraHeight))
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
-        .navigationTitle(Text("Inbox"))
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Text("Inbox")
+                .font(PsycheTypography.titleSmall)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .lineLimit(1)
+                .padding(.horizontal, 68)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .center)
+                .accessibilityAddTraits(.isHeader)
+                .overlay(alignment: .leading) {
+                    Button { dismiss() } label: {
+                        PsycheIconView(.chevronLeft, size: PsycheIconMetrics.prominent)
+                            .flipsForRightToLeftLayoutDirection(true)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PsycheColors.iconPrimary)
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                    .padding(.leading, 16)
+                    .accessibilityLabel(Text("Back"))
+                }
+                .background { ChatHeaderFade() }
+        }
         .onAppear { refreshTick &+= 1 }
         .task(id: errorRefreshKey) {
             await refreshPersistedErrors()

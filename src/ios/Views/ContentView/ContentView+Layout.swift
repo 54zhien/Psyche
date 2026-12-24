@@ -21,7 +21,8 @@ enum HomeFilterKind: String, CaseIterable, Identifiable {
         case .working: .thinking
         case .needsReply: .notify
         case .failed: .alert
-        case .idle, .scheduled: .idle
+        case .scheduled: .sleep
+        case .idle: .idle
         }
     }
 

@@ -99,7 +99,10 @@ struct ProviderInstancesView: View {
                         NavigationLink {
                             ShadowVoiceProviderDetailView(instanceId: shadow.instanceId)
                         } label: {
-                            ShadowVoiceRow(shadow: shadow)
+                                ShadowVoiceRow(
+                                    shadow: shadow,
+                                    brand: store.instance(for: shadow.instanceId).flatMap { ProviderBrand.resolve($0) }
+                                )
                         }
                         .settingsNovaListCardRow()
                     }
@@ -449,9 +452,8 @@ private struct InstanceRow: View {
 
     var body: some View {
         let _ = store.authRevision  // subscribe to OAuth state changes
-        let visual = PsycheProviderVisuals.icon(for: instance.providerType)
         HStack(spacing: PsycheSpacing.md) {
-            PsycheSettingsIconBadge(systemImage: visual.systemImage, tint: visual.tint)
+            ProviderBrandMark(brand: ProviderBrand.resolve(instance))
 
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(instance.label)
@@ -517,10 +519,11 @@ private struct InstanceRow: View {
 /// A Voice Services row backed by another instance's audio-modality models.
 private struct ShadowVoiceRow: View {
     let shadow: ProviderConfigStore.ShadowVoiceProvider
+    let brand: ProviderBrand?
 
     var body: some View {
         HStack(spacing: PsycheSpacing.md) {
-            PsycheSettingsIconBadge(systemImage: "waveform", tint: .purple)
+            ProviderBrandMark(brand: brand)
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(shadow.displayName)
                     .font(PsycheTypography.titleMedium)
@@ -640,22 +643,187 @@ struct PsycheStatusPill: View {
     }
 }
 
-enum PsycheProviderVisuals {
-    static func icon(for type: ProviderType) -> (systemImage: String, tint: PsycheCategoryTint) {
-        switch type {
-        case .anthropic: return ("sparkles", .purple)
-        case .gemini: return ("diamond", .blue)
-        case .openAI: return ("circle.hexagongrid", .green)
-        case .antigravity: return ("ant", .orange)
-        case .openRouter: return ("arrow.triangle.branch", .blue)
-        case .openAIResponses: return ("arrow.trianglehead.2.counterclockwise", .green)
-        case .xAI: return ("x.circle", .neutral)
-        case .kimiCode: return ("moon.stars", .purple)
-        case .githubCopilot: return ("chevron.left.forwardslash.chevron.right", .neutral)
-        case .unsupported: return ("questionmark.circle", .neutral)
+/// Brand identity is independent of the wire protocol. Custom endpoints use the
+/// generic server mark unless their host identifies a known vendor.
+enum ProviderBrand: String, CaseIterable {
+    case openAI, anthropic, gemini, antigravity, openRouter, xAI, kimi, githubCopilot
+    case elevenLabs, deepgram, azure, minimax, alibaba, doubao, iflytek, xiaomi
+    case deepSeek, groq, mistral, cohere, perplexity, qwen, zhipu, nvidia
+    case ollama, lmStudio, together, fireworks, cerebras, siliconFlow, baichuan, stepfun, moonshot
+
+    var isMonochrome: Bool {
+        switch self {
+        case .openAI, .anthropic, .antigravity, .openRouter, .xAI, .githubCopilot, .elevenLabs, .xiaomi,
+             .groq, .qwen, .nvidia, .ollama, .lmStudio, .together, .baichuan, .stepfun, .moonshot:
+            return true
+        default:
+            return false
         }
     }
 
+    static func forType(_ type: ProviderType) -> Self? {
+        switch type {
+        case .openAI, .openAIResponses: return .openAI
+        case .anthropic: return .anthropic
+        case .gemini: return .gemini
+        case .antigravity: return .antigravity
+        case .openRouter: return .openRouter
+        case .xAI: return .xAI
+        case .kimiCode: return .kimi
+        case .githubCopilot: return .githubCopilot
+        case .unsupported: return nil
+        }
+    }
+
+    static func forVoiceTemplate(_ id: String) -> Self? {
+        switch id {
+        case "elevenlabs": return .elevenLabs
+        case "deepgram": return .deepgram
+        case "azure-tts": return .azure
+        case "minimax": return .minimax
+        case "alibaba": return .alibaba
+        case "doubao": return .doubao
+        case "xunfei": return .iflytek
+        case "mimo": return .xiaomi
+        default: return nil
+        }
+    }
+
+    static func named(_ name: String) -> Self? {
+        let key = name.lowercased().filter { $0.isLetter || $0.isNumber }
+        switch key {
+        case "openai", "responsesapiv3": return .openAI
+        case "anthropic", "claude": return .anthropic
+        case "google", "googlegemini", "gemini": return .gemini
+        case "antigravity": return .antigravity
+        case "openrouter": return .openRouter
+        case "xai", "xaigrok", "grok": return .xAI
+        case "kimi", "kimicode": return .kimi
+        case "moonshot", "moonshotai": return .moonshot
+        case "githubcopilot", "copilot": return .githubCopilot
+        case "elevenlabs": return .elevenLabs
+        case "deepgram": return .deepgram
+        case "azuretts", "azure", "microsoftazure": return .azure
+        case "minimax": return .minimax
+        case "alibaba", "alibabailian": return .alibaba
+        case "doubao", "doubaovolcano": return .doubao
+        case "iflytek", "iflytekxunfei", "xunfei": return .iflytek
+        case "xiaomi", "xiaomimimo", "mimo": return .xiaomi
+        case "deepseek": return .deepSeek
+        case "groq": return .groq
+        case "mistral", "mistralai": return .mistral
+        case "cohere": return .cohere
+        case "perplexity", "perplexityai": return .perplexity
+        case "qwen": return .qwen
+        case "zhipu", "zhipuai", "zai", "glm": return .zhipu
+        case "nvidia": return .nvidia
+        case "ollama": return .ollama
+        case "lmstudio": return .lmStudio
+        case "together", "togetherai": return .together
+        case "fireworks", "fireworksai": return .fireworks
+        case "cerebras": return .cerebras
+        case "siliconflow", "siliconcloud": return .siliconFlow
+        case "baichuan": return .baichuan
+        case "stepfun": return .stepfun
+        default: return nil
+        }
+    }
+
+    static func resolve(_ instance: ProviderInstance) -> Self? {
+        if instance.azureMode { return .azure }
+        return resolve(type: instance.providerType, baseURL: instance.effectiveCustomBaseURL)
+    }
+
+    static func resolve(type: ProviderType, baseURL: String?) -> Self? {
+        guard let baseURL, !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return forType(type)
+        }
+        guard let host = URL(string: baseURL)?.host?.lowercased() else { return nil }
+        let hosts: [(String, Self)] = [
+            ("openai.com", .openAI), ("anthropic.com", .anthropic),
+            ("googleapis.com", .gemini), ("openrouter.ai", .openRouter),
+            ("x.ai", .xAI), ("kimi.com", .kimi), ("moonshot.cn", .moonshot),
+            ("githubcopilot.com", .githubCopilot), ("elevenlabs.io", .elevenLabs),
+            ("deepgram.com", .deepgram), ("speech.microsoft.com", .azure),
+            ("openai.azure.com", .azure), ("minimax.io", .minimax), ("minimaxi.com", .minimax),
+            ("aliyuncs.com", .alibaba), ("bytedance.com", .doubao), ("volces.com", .doubao),
+            ("xfyun.cn", .iflytek), ("xiaomimimo.com", .xiaomi),
+            ("deepseek.com", .deepSeek), ("groq.com", .groq), ("mistral.ai", .mistral),
+            ("cohere.com", .cohere), ("cohere.ai", .cohere), ("perplexity.ai", .perplexity),
+            ("qwen.ai", .qwen), ("bigmodel.cn", .zhipu), ("z.ai", .zhipu),
+            ("nvidia.com", .nvidia), ("ollama.com", .ollama), ("lmstudio.ai", .lmStudio),
+            ("together.xyz", .together), ("together.ai", .together), ("fireworks.ai", .fireworks),
+            ("cerebras.ai", .cerebras), ("siliconflow.cn", .siliconFlow),
+            ("siliconflow.com", .siliconFlow), ("baichuan-ai.com", .baichuan), ("stepfun.com", .stepfun)
+        ]
+        return hosts.first { host == $0.0 || host.hasSuffix("." + $0.0) }?.1
+    }
+}
+
+/// Locally bundled marks. Monochrome artwork follows the active appearance.
+struct ProviderBrandMark: View {
+    let brand: ProviderBrand?
+    var size: CGFloat = 40
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        Group {
+            if let brand {
+                Image("ProviderBrand-\(brand.rawValue)")
+                    .renderingMode(brand.isMonochrome ? .template : .original)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(PsycheColors.textPrimary)
+                    .frame(width: size * 0.58, height: size * 0.58)
+            } else {
+                Image(systemName: "server.rack")
+                    .font(.system(size: size * 0.40, weight: .medium))
+                    .foregroundStyle(PsycheColors.textSecondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(PsycheColors.bgSecondary, in: shape)
+        .overlay {
+            shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
+                .allowsHitTesting(false)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct ProviderBrandHeader: View {
+    let brand: ProviderBrand?
+    let title: String
+    let credential: ProviderCredential
+
+    var body: some View {
+        HStack(alignment: .center, spacing: PsycheSpacing.md) {
+            ProviderBrandMark(brand: brand, size: 64)
+            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
+                Text(title)
+                    .font(PsycheTypography.headlineSmall)
+                    .foregroundStyle(PsycheColors.textPrimary)
+                Text(credential == .apiKey ? AppLocalized("API Key") : AppLocalized("OAuth"))
+                    .font(PsycheTypography.bodyMedium)
+                    .foregroundStyle(PsycheColors.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(PsycheSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PsycheSettingsHairline.cardFill,
+            in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
+                .strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+enum PsycheProviderVisuals {
     static func tint(forProviderName provider: String) -> PsycheCategoryTint {
         switch provider {
         case "Anthropic": return .purple
@@ -663,18 +831,6 @@ enum PsycheProviderVisuals {
         case "OpenAI": return .green
         case "Antigravity": return .orange
         case "OpenRouter": return .blue
-        default: return .neutral
-        }
-    }
-
-    static func tint(forVoiceTemplateId id: String) -> PsycheCategoryTint {
-        switch id {
-        case "elevenlabs": return .neutral
-        case "deepgram": return .green
-        case "azure-tts", "doubao": return .blue
-        case "minimax": return .red
-        case "alibaba", "mimo": return .orange
-        case "xunfei": return .purple
         default: return .neutral
         }
     }

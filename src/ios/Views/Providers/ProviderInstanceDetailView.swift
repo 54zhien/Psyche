@@ -198,6 +198,19 @@ struct ProviderInstanceDetailView: View {
     @ViewBuilder
     private func instanceContent(_ instance: ProviderInstance) -> some View {
         List {
+            Section {
+                ProviderBrandHeader(
+                    brand: ProviderBrand.resolve(instance),
+                    title: instance.label,
+                    credential: instance.credentialType
+                )
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: PsycheSpacing.md, leading: PsycheSpacing.lg,
+                                          bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
+            }
+            .listSectionSeparator(.hidden)
+
             // MARK: Label
             Section {
                 TextField("Label", text: $editingLabel)

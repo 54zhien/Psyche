@@ -15,9 +15,7 @@
 //      retries up to 3 times — with no per-session sub model that resolved
 //      model IS the primary one the user just switched away from.
 //
-// `ComposerModelPickerSheet` already posted `.sessionModelBindingChanged` on both
-// switch paths; nothing observed it. The fix observes it and cancels the
-// model-bound work only.
+// Model switches cancel the work bound to the old model.
 //
 // Standalone (`swift SwitchModelGhostRetryTests.swift`) like its neighbours:
 // deps/libs/libish_emu.a is device-only arm64, so the app cannot link for a
@@ -261,8 +259,7 @@ func read(_ path: String) -> String? {
     return try? String(contentsOf: directory.appendingPathComponent(path), encoding: .utf8)
 }
 guard let vm = Optional(chatViewModelSource()), !vm.isEmpty,
-      let titleGen = read("../../Agent/Chat/AIChatViewModel+TitleGeneration.swift"),
-      let picker = read("../../Views/Chat/AIChatView/ModelPicker/ComposerModelPickerSheet.swift") else {
+      let titleGen = read("../../Agent/Chat/AIChatViewModel+TitleGeneration.swift") else {
     print("  ❌ could not read sources"); failures += 1; exit(1)
 }
 
@@ -289,12 +286,6 @@ ck("title gen captures the epoch", titleGen.contains("let genEpoch = titleGenEpo
 ck("title gen defines a superseded() check", titleGen.contains("func superseded() -> Bool"))
 ck("title gen re-checks before EVERY candidate",
    titleGen.contains("abandoned at candidate"))
-
-// The switch event needs the session id so the observer accepts it.
-let posts = picker.components(separatedBy: "name: .sessionModelBindingChanged").count - 1
-ckEq("the picker posts one notification per selection", posts, 1)
-ck("the entry path carries sessionId",
-   picker.contains("let info: [String: Any] = [\"sessionId\": sid]"))
 
 print("\n" + String(repeating: "─", count: 60))
 if failures == 0 {

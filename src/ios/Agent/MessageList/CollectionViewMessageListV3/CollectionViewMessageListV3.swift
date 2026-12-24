@@ -97,15 +97,12 @@ extension Notification.Name {
 struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     @ObservedObject var vm: AIChatViewModel
     var replyOnly = false
-    var inputFocused: Bool
     var onRetryMessage: ((UUID) -> Void)?
-    var onRetryLast: (() -> Void)?
     /// [T-ios-assistant-header-open-soul] Tap on the assistant avatar.
     var onOpenSoulSettings: (() -> Void)?
     var onEdit: ((UUID) -> Void)?
     var onDeleteFrom: ((UUID) -> Void)?
     var onWithdraw: ((UUID) -> Void)?
-    var onResume: (() -> Void)?
     var onStop: (() -> Void)?
     /// [T-p2-shared-workspace] Human takeover of a browser tab from a tool
     /// sheet opened in THIS list (parent or helper mirror). Pauses that vm's
@@ -131,13 +128,13 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     var composerLiveHeight: ComposerLiveHeight? = nil
     var bottomFadeClearance: CGFloat = 0
     var composerBlurHeight: CGFloat? = nil
+    var indicatorSource: ChatScrollIndicator.Source? = nil
 
     func makeUIViewController(context: Context) -> MessageListViewController {
         let vc = MessageListViewController()
         vc.usesConversationHeader = replyOnly
         vc.composerBlurHeight = composerBlurHeight
         context.coordinator.replyOnly = replyOnly
-        context.coordinator.onRetryLast = onRetryLast
         context.coordinator.onOpenSoulSettings = onOpenSoulSettings
         context.coordinator.maxContentWidth = maxContentWidth
         context.coordinator.attach(to: vc, vm: vm)
@@ -166,11 +163,9 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         coord.composerBlurHeightOffset = (composerBlurHeight ?? 0) > 0 ? 0 : nil
         coord.onRetryMessage = onRetryMessage
         coord.onOpenSoulSettings = onOpenSoulSettings
-        coord.onRetryLast = onRetryLast
         coord.onEdit = onEdit
         coord.onDeleteFrom = onDeleteFrom
         coord.onWithdraw = onWithdraw
-        coord.onResume = onResume
         coord.onStop = onStop
         coord.sheetPresenter.onBrowserTakeover = onBrowserTakeover
         coord.sheetPresenter.onTakeoverDone = onTakeoverDone
@@ -219,6 +214,15 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // room. iOS 26 returns 0 here (liquid-glass + .automatic adjustment
         // already position content), so this is a no-op there.
         let cvTop = vc.collectionView!
+        indicatorSource?.scrollView = cvTop
+        indicatorSource?.onScrub = { [weak coord] in
+            guard let coord else { return }
+            coord.cancelBottomJump()
+            coord.scrollMode = .userBrowsing
+            coord.clampAfterSessionLoad = false
+            coord.syncScrollFlags()
+        }
+        indicatorSource?.onScrubEnd = { [weak coord] in coord?.scheduleIdleSettle() }
         coord.extraTopInset = extraTopInset
         vc.topScrollEdgeExtensionHeight = extraTopInset
         if abs(cvTop.contentInset.top - coord.baseContentInsetTop) > 0.5 {
@@ -241,21 +245,10 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         if !vm.isLoadingSession && !vm.streamingUIUpdatesSuspended {
             coord.flushPendingSnapshotIfNeeded(caller: "updateUIVC-backstop")
         }
-
-        if inputFocused != coord.lastInputFocused {
-            let wasNearBottom = coord.scrollMode == .autoScrolling && coord.isNearBottom()
-            coord.lastInputFocused = inputFocused
-            if wasNearBottom {
-                let generation = coord.jumpGeneration
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak coord] in
-                    guard let coord, coord.jumpGeneration == generation else { return }
-                    coord.scrollToBottomNow()
-                }
-            }
-        }
     }
 
     static func dismantleUIViewController(_ vc: MessageListViewController, coordinator: Coordinator) {
+        vc.onViewportChange = nil
         vc.onTranscriptVisibilityChange = nil
         coordinator.transcriptVisibilityChanged(false)
     }

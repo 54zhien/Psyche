@@ -219,7 +219,6 @@ struct AIChatView: View {
     @Environment(\.accessibilityReduceTransparency) var reduceTransparencyForComposerBlur
     @Environment(\.novaNewChatAction) var novaNewChatAction
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    var composerPullUpSheetConfiguration: ComposerPullUpSheetConfiguration { .init() }
     @Environment(\.dynamicTypeSize) var chatDynamicTypeSize
     @State var inputFocused: Bool = false
     @State private var composerFocusLossRevision = 0
@@ -255,6 +254,7 @@ struct AIChatView: View {
     /// message list the moment it is made (a reference box: writing it does not
     /// re-evaluate this body). See `ComposerShrinkAbsorption`.
     @State var composerLiveHeight = ComposerLiveHeight()
+    @State var transcriptIndicator = ChatScrollIndicator.Source()
     /// [T-voice-inputbar-collapse-selfheal] Liveness signal for the composer's
     /// geometry reporting: bumped on EVERY onGeometryChange callback (including
     /// off-screen ones, which still prove the host is laying out), plus the wall
@@ -864,6 +864,11 @@ struct AIChatView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
             }
+        }
+        .overlay {
+            ChatScrollIndicator(source: transcriptIndicator)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $editingChatBot) { bot in

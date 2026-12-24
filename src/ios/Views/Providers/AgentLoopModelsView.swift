@@ -47,11 +47,10 @@ struct AgentLoopModelsSection: View {
 
     private func entryRow(_ entry: ModelEntry) -> some View {
         HStack(spacing: PsycheSpacing.smPlus) {
-            Circle()
-                .fill(PsycheProviderVisuals.tint(forProviderName: entry.model.provider).color)
-                .frame(width: 6, height: 6)
-                .frame(width: PsycheSpacing.lg)
-                .accessibilityHidden(true)
+            ProviderBrandMark(
+                brand: brand(for: entry),
+                size: 30
+            )
 
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(entry.model.displayName)
@@ -81,6 +80,13 @@ struct AgentLoopModelsSection: View {
                 .font(PsycheTypography.labelSmall)
                 .foregroundStyle(PsycheColors.textSecondary)
         }
+    }
+
+    private func brand(for entry: ModelEntry) -> ProviderBrand? {
+        if let instance = store.instance(for: entry.providerInstanceId) {
+            return ProviderBrand.resolve(instance)
+        }
+        return ProviderBrand.named(entry.model.provider)
     }
 
     // MARK: - Actions

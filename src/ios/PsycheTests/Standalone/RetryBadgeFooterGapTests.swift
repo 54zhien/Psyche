@@ -49,7 +49,7 @@ func between(_ s: String, _ a: String, _ b: String) -> String? {
 let list = messageListV3Source()
 let blockView = source("Views/Chat/AssistantBlockView.swift")
 check("the live indicator is sized like the chat avatar",
-      blockView.contains("size: BotBubbleMetrics.avatarSize, botID: botID, activity: .thinking, live: true"))
+      blockView.contains("size: BotBubbleMetrics.avatarSize, botID: botID, activity: work.phase == .idle ? .thinking : work.phase, live: true"))
 check("stream interruptions no longer add a separate row",
       !list.contains("streamInterruptBadge") && !list.contains("streamInterruptCount"))
 let shape = between(list, "struct FooterHeightShape: Equatable {", "\n        }\n") ?? ""
@@ -70,7 +70,7 @@ check("the details sheet hangs off the footer's zero-size overlay (no self-sizin
 check("the footer is handed the conversation's retry-log key",
       list.contains("retryLogKey: vm.retryLogKey"))
 check("automatic retries still report their countdown",
-      list.contains("Text(\"Retry in \\(bridge.autoRetryCountdown)s (\\(bridge.autoRetryAttempt)/\\(AIChatViewModel.retryDelays.count))\")"))
+      source("Views/Chat/AIChatView/AIChatView+InputBar.swift").contains("Text(\"Retry in \\(vm.autoRetryCountdown)s (\\(vm.autoRetryAttempt)/\\(AIChatViewModel.retryDelays.count))\")"))
 
 print(failures == 0 ? "\n✅ ALL PASSED" : "\n❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

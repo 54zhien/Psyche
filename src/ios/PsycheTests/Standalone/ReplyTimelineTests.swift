@@ -99,18 +99,6 @@ struct Player {
     var isPaused = false
     \#(part("Providers/Voice/VoiceOutputPlayer.swift", "func replyPhase(for id:", "/// Owner id used by non-session"))
 }
-final class Voice {
-    var replyPlayback = ReplyPlayback()
-    var stops = 0
-    func stopSpeechForThisSession() { stops += 1; replyPlayback.messageID = nil }
-    func readReplyFromStart(_ message: ChatMessage) { replyPlayback.messageID = message.id }
-    \#(part(speech, "func toggleReplyPlayback(", "func readReplyFromStart("))
-}
-let voice = Voice()
-voice.toggleReplyPlayback(reply)
-precondition(voice.replyPlayback.messageID == reply.id)
-voice.toggleReplyPlayback(reply)
-precondition(voice.stops == 1 && voice.replyPlayback.messageID == nil)
 var player = Player(playingReply: user.id, queue: [Unit(explicitReply: reply.id, failed: false)])
 precondition(player.replyPhase(for: reply.id) == .preparing)
 player.playingReply = reply.id

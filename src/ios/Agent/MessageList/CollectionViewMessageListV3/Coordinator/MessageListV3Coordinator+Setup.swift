@@ -33,6 +33,9 @@ extension CollectionViewMessageListV3.Coordinator {
             vc.onTranscriptVisibilityChange = { [weak self] visible in
                 self?.transcriptVisibilityChanged(visible)
             }
+            // Follow the actual viewport through keyboard and accessory changes.
+            // scrollToBottomNow preserves the reading position while browsing.
+            vc.onViewportChange = { [weak self] in self?.scrollToBottomNow() }
             self.vm = vm
             vc.loadViewIfNeeded()
             guard let collectionView = vc.collectionView else { return }

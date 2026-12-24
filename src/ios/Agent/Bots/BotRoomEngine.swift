@@ -44,6 +44,7 @@ enum BotMentionBoundary {
         0x300E, // 『
         0x3010, // 【
         0xFF08, // （
+        0xFF0C, 0x3002, 0xFF01, 0xFF1F, 0xFF1A, 0x3001, 0xFF1B, // ，。！？：、；
     ]
 
     /// Return whether an at-sign starts a standalone mention at this offset.
@@ -81,8 +82,20 @@ enum BotMentionBoundary {
         members: [BotRosterMember],
         ignoreQuoted: Bool = false
     ) -> [BotRosterMember] {
-        let rawSurface = ignoreQuoted ? BotRoomEngine.stripQuotedAndCode(text) : text
-        let surface = rawSurface.precomposedStringWithCanonicalMapping
+        let surface = ignoreQuoted ? BotRoomEngine.stripQuotedAndCode(text) : text
+        var seen = Set<String>()
+        return matches(in: surface, members: members).flatMap(\.members).filter { seen.insert($0.id).inserted }
+    }
+
+    struct Match {
+        let range: Range<String.Index>
+        let members: [BotRosterMember]
+    }
+
+    /// Keep the ranges in the original string, including decomposed user names.
+    /// The composer, transcript and router must agree on exactly which text is a tag.
+    static func matches(in surface: String, members: [BotRosterMember]) -> [Match] {
+        guard surface.contains("@") || surface.contains("＠") else { return [] }
 
         struct Candidate {
             let member: BotRosterMember
@@ -108,12 +121,11 @@ enum BotMentionBoundary {
 
         guard !sortedCandidates.isEmpty else { return [] }
 
-        var result: [BotRosterMember] = []
-        var seenIds = Set<String>()
+        var result: [Match] = []
         var searchStart = surface.startIndex
 
         while searchStart < surface.endIndex,
-              let atIndex = surface[searchStart...].firstIndex(of: "@") {
+              let atIndex = surface[searchStart...].firstIndex(where: { $0 == "@" || $0 == "＠" }) {
             searchStart = surface.index(after: atIndex)
             guard isMentionBoundary(surface, at: atIndex) else { continue }
             let afterAt = surface.index(after: atIndex)
@@ -130,14 +142,20 @@ enum BotMentionBoundary {
                         == candidate.loweredName else {
                     return false
                 }
-                return !isMentionNameContinuation(surface[endIdx...])
+                let tail = surface[endIdx...]
+                // Chinese text often follows a Latin handle without a space, e.g. @test2你好.
+                if let last = candidate.nfcName.last, last.isASCII,
+                   let next = tail.unicodeScalars.first, next.properties.isIdeographic {
+                    return true
+                }
+                return !isMentionNameContinuation(tail)
             }
 
             guard let hit else { continue }
-            let sharing = eligible.filter { $0.loweredName == hit.loweredName }
-            for entry in sharing where seenIds.insert(entry.member.id).inserted {
-                result.append(entry.member)
-            }
+            let end = surface.index(afterAt, offsetBy: hit.nfcName.count)
+            let sharing = eligible.filter { $0.loweredName == hit.loweredName }.map(\.member)
+            result.append(Match(range: atIndex..<end, members: sharing))
+            searchStart = end
         }
 
         return result
@@ -457,6 +475,12 @@ struct BotRoomQueueEntry: Equatable, Sendable {
 
 // MARK: - Room Reply, Turn End & Transcript
 
+enum BotRoomReplyDisposition: Equatable, Sendable {
+    case reply(String)
+    case pass
+    case unanswered
+}
+
 enum BotRoomTurnOutcome: Equatable, Sendable {
     case settled
     case providerFailed(stopReason: String?)
@@ -657,7 +681,8 @@ enum BotRoomEngine {
         members: [BotRosterMember],
         heldIds: Set<String>,
         defaultResponder: BotRoomDefaultResponder,
-        history: [BotRoomHistoryEntry] = []
+        history: [BotRoomHistoryEntry] = [],
+        addressedBotIds: [String]? = nil
     ) -> [BotRosterMember] {
         let turnMembers = roomTurnMembers(
             members,
@@ -670,6 +695,11 @@ enum BotRoomEngine {
             return routable
         }
 
+        // A chip identifies one member even when two members have the same display name.
+        // Never fall back to a different recipient if the selected member has left.
+        if let addressedBotIds, !addressedBotIds.isEmpty {
+            return addressedBotIds.compactMap { id in presentAvailable.first { $0.id == id } }
+        }
         let mentioned = BotMentionBoundary.extractMentionedBots(in: messageText, members: presentAvailable)
         if !mentioned.isEmpty {
             return mentioned
@@ -1146,6 +1176,15 @@ enum BotRoomEngine {
         return isPassText(last) ? "" : last
     }
 
+    /// A direct mention needs an answer or a visible indication that one was unavailable.
+    /// An intentional pass is still silent for ordinary room turns.
+    static func roomReplyDisposition(_ text: String?, explicitlyAddressed: Bool) -> BotRoomReplyDisposition {
+        let trimmed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .unanswered }
+        if isPassText(trimmed) { return explicitlyAddressed ? .unanswered : .pass }
+        return .reply(trimmed)
+    }
+
     static func roomTurnEnd(
         ok: Bool,
         stopReason: String?,
@@ -1446,7 +1485,8 @@ enum BotRoomEngine {
         finalTurnNotice: String = "",
         steerNotice: String = "",
         activityContext: String = "",
-        workingDirectory: String? = nil
+        workingDirectory: String? = nil,
+        explicitlyAddressed: Bool = false
     ) -> String {
         let safeSelfName = BotPeerRoster.peerName(selfBot.name)
         let safeRoomName = BotPeerRoster.peerName(roomName)
@@ -1496,7 +1536,9 @@ enum BotRoomEngine {
         let triggerLine = formatTranscriptLine(triggeringMessage)
         sections.append("Current message:\n\(triggerLine)")
 
-        let silenceInstruction = "Reply only if you have something useful to add; reply (pass) to stay silent."
+        let silenceInstruction = explicitlyAddressed
+            ? "The human addressed you directly. Respond to their message. If you cannot complete the request, explain what you need or what prevented it."
+            : "Reply only if you have something useful to add; reply (pass) to stay silent."
         let trimmedFinal = finalTurnNotice.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedFinal.isEmpty {
             sections.append(silenceInstruction)

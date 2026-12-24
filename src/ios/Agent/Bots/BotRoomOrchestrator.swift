@@ -16,6 +16,7 @@ final class BotRoomOrchestrator: ObservableObject {
 
     @Published private(set) var activeRoundRoomIds: Set<String> = []
     @Published private(set) var activeSpeakerByRoom: [String: String] = [:]
+    @Published private(set) var speakerPhaseByRoom: [String: BloubActivity] = [:]
 
     let memberLock = BotRoomMemberLock()
     let contextTracker = BotRoomContextTracker()
@@ -33,14 +34,65 @@ final class BotRoomOrchestrator: ObservableObject {
     /// lock for a room; the turn's `defer` releases them only if it still owns
     /// the token.
     private var activeTurnTokens: [String: UUID] = [:]
-    /// Mention-triggered responder batches queued while a round is already
-    /// running in the room. They drain inside that round's task, so Stop and a
-    /// new human message always reach them.
-    private var pendingMentionBatches: [String: [MentionResponderBatch]] = [:]
+    private var activeRuntimeByRoom: [String: (sessionId: String, prompt: String)] = [:]
+    private var submissionGates: [String: SubmissionGate] = [:]
+    private var stopVersions: [String: UUID] = [:]
+    /// Human and bot mentions share one FIFO worker per room. Only an explicit
+    /// stop cancels this work.
+    private var pendingRoomWork: [String: [RoomWork]] = [:]
 
     private struct MentionResponderBatch {
-        let targetBotIds: [String]
+        let targets: [BotRosterMember]
         let triggerMessage: BotRoomMessage
+    }
+
+    private struct HumanRoundBatch {
+        let room: BotRoom
+        let members: [BotRosterMember]
+        let steps: [BotRoomRoundStep]
+        let triggerMessage: BotRoomMessage
+        let held: [String]
+        let released: [String]
+        let completion: CheckedContinuation<RoomRoundSummary, Never>
+    }
+
+    private enum RoomWork {
+        case human(HumanRoundBatch)
+        case mention(MentionResponderBatch)
+    }
+
+    /// Serialize the short save and routing steps in submission order. The
+    /// gate is released as soon as the batch is queued, before generation.
+    @MainActor
+    private final class SubmissionGate {
+        private var finished = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func wait() async {
+            guard !finished else { return }
+            await withCheckedContinuation { waiters.append($0) }
+        }
+
+        func finish() {
+            guard !finished else { return }
+            finished = true
+            let pending = waiters
+            waiters.removeAll()
+            for waiter in pending { waiter.resume() }
+        }
+    }
+
+    private func finishSubmission(_ gate: SubmissionGate, roomId: String) {
+        gate.finish()
+        if submissionGates[roomId] === gate {
+            submissionGates.removeValue(forKey: roomId)
+        }
+    }
+
+    private func cancelOwnedRuntime(sessionId: String, prompt: String) {
+        guard let vm = ViewModelCache.shared.get(for: sessionId),
+              vm.isolatedBotTurn?.prompt.content == prompt.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        LocalSwiftBotRuntime.shared.cancel(sessionId: sessionId)
     }
 
     private init() {}
@@ -72,16 +124,30 @@ final class BotRoomOrchestrator: ObservableObject {
         roomId: String,
         text: String,
         attachments: [BotRoomAttachment] = [],
-        senderName: String = "User"
+        senderName: String = "User",
+        addressedBotIds: [String]? = nil
     ) async -> RoomRoundSummary? {
+        let isStop = BotRoomEngine.isStopCommand(text)
+        if isStop { stopRound(roomId: roomId) }
+        let stopVersion = stopVersions[roomId]
+        let previous = submissionGates[roomId]
+        let gate = SubmissionGate()
+        submissionGates[roomId] = gate
+        if let previous { await previous.wait() }
+        defer { finishSubmission(gate, roomId: roomId) }
+
         guard var room = await resolveRoom(roomId) else {
             return nil
         }
 
         let allBots = await resolvedBotList()
         let memberRoster = hydratedRoomRoster(for: room, bots: allBots)
-        let mentionedMembers = BotMentionBoundary.extractMentionedBots(in: text, members: memberRoster)
-        let mentionedBotIds = mentionedMembers.map(\.id)
+        // Resolve mentions through the same routing rules, including @everyone
+        // and selected IDs for members with identical names.
+        let mentionedBotIds = BotRoomEngine.selectResponders(
+            messageText: text, members: memberRoster, heldIds: [], defaultResponder: .none,
+            addressedBotIds: addressedBotIds
+        ).map(\.id)
 
         let now = Date()
         let humanMessage = BotRoomMessage(
@@ -124,8 +190,7 @@ final class BotRoomOrchestrator: ObservableObject {
             }
         }
 
-        if BotRoomEngine.isStopCommand(text) {
-            stopRound(roomId: roomId)
+        if isStop {
             return RoomRoundSummary(
                 roomId: roomId,
                 respondedBotIds: [],
@@ -133,6 +198,13 @@ final class BotRoomOrchestrator: ObservableObject {
                 heldBotIds: [],
                 releasedBotIds: [],
                 stopped: true
+            )
+        }
+
+        guard stopVersions[roomId] == stopVersion else {
+            return RoomRoundSummary(
+                roomId: roomId, respondedBotIds: [], passedBotIds: [],
+                heldBotIds: [], releasedBotIds: [], stopped: true
             )
         }
 
@@ -158,15 +230,16 @@ final class BotRoomOrchestrator: ObservableObject {
             members: memberRoster,
             heldIds: heldIds,
             defaultResponder: room.defaultResponder,
-            history: priorMessages.map { $0.asHistoryEntry() }
+            history: priorMessages.map { $0.asHistoryEntry() },
+            addressedBotIds: addressedBotIds
         )
         // A steer addressee narrows an unnamed human line to that member and
         // is consumed once the line has been aimed.
         if let steerId = room.steerAddressee,
            let steerMember = memberRoster.first(where: { $0.id == steerId && !$0.isPrivate && !$0.isHidden }),
            !heldIds.contains(steerId) {
-            if mentionedBotIds.isEmpty || mentionedBotIds.contains(steerId) {
-                responders = [steerMember]
+            if (addressedBotIds ?? mentionedBotIds).isEmpty || mentionedBotIds.contains(steerId) {
+                if mentionedBotIds.isEmpty { responders = [steerMember] }
                 var cleared = room
                 cleared.steerAddressee = nil
                 cleared.updatedAt = Date()
@@ -204,79 +277,21 @@ final class BotRoomOrchestrator: ObservableObject {
             )
         }
 
-        // Supersede any in-flight round in this room so speakers always execute one at a time.
-        stopRound(roomId: roomId)
-
-        let accumulator = RoundAccumulator()
-        let generation = UUID()
-        roundGenerations[roomId] = generation
-        activeRoundRoomIds.insert(roomId)
-
-        let roundTask = Task { @MainActor [weak self] in
-            guard let self else {
-                accumulator.stopped = true
-                return
-            }
-            defer {
-                self.finishRound(roomId: roomId, generation: generation)
-            }
-
-            for step in steps {
-                if Task.isCancelled {
-                    accumulator.stopped = true
-                    break
-                }
-
-                let currentBots = await self.resolvedBotList()
-                guard let bot = currentBots.first(where: { $0.id == step.botId }),
-                      !bot.isPrivate else {
-                    continue
-                }
-                let latestRoom = await self.resolveRoom(roomId) ?? room
-                if latestRoom.holds[bot.id] != nil {
-                    continue
-                }
-                if let budget = latestRoom.turnBudget {
-                    let postedByBot = accumulator.respondedBotIds.filter { $0 == bot.id }.count
-                    if postedByBot >= budget { continue }
-                }
-
-                let outcome = await self.executeRoomTurn(
-                    room: latestRoom,
-                    bot: bot,
-                    allBots: currentBots,
-                    passIndex: step.passIndex,
-                    isFinalPass: step.isFinalPass,
-                    fallbackTrigger: humanMessage
-                )
-
-                if outcome.cancelled {
-                    accumulator.stopped = true
-                    break
-                }
-                if outcome.passed {
-                    accumulator.passedBotIds.append(bot.id)
-                } else if outcome.posted {
-                    accumulator.respondedBotIds.append(bot.id)
-                }
-            }
-
-            if !accumulator.stopped {
-                await self.drainPendingMentionBatches(roomId: roomId, generation: generation)
-            }
+        guard stopVersions[roomId] == stopVersion else {
+            return RoomRoundSummary(
+                roomId: roomId, respondedBotIds: [], passedBotIds: [],
+                heldBotIds: holdChange.held, releasedBotIds: holdChange.released, stopped: true
+            )
         }
-
-        runningRounds[roomId] = roundTask
-        await roundTask.value
-
-        return RoomRoundSummary(
-            roomId: roomId,
-            respondedBotIds: accumulator.respondedBotIds,
-            passedBotIds: accumulator.passedBotIds,
-            heldBotIds: holdChange.held,
-            releasedBotIds: holdChange.released,
-            stopped: accumulator.stopped
-        )
+        return await withCheckedContinuation { completion in
+            let batch = HumanRoundBatch(
+                room: room, members: memberRoster, steps: steps, triggerMessage: humanMessage,
+                held: holdChange.held, released: holdChange.released, completion: completion
+            )
+            pendingRoomWork[roomId, default: []].append(.human(batch))
+            ensureRoomWorker(roomId: roomId)
+            finishSubmission(gate, roomId: roomId)
+        }
     }
 
     // MARK: - Bot-Initiated Room Post (`post_to_room`)
@@ -367,7 +382,7 @@ final class BotRoomOrchestrator: ObservableObject {
             if !targets.isEmpty {
                 enqueueMentionBatch(
                     roomId: roomId,
-                    targetBotIds: targets.map(\.id),
+                    targets: targets,
                     triggerMessage: message
                 )
             }
@@ -379,21 +394,28 @@ final class BotRoomOrchestrator: ObservableObject {
     // MARK: - Stop & Cancellation
 
     func stopRound(roomId: String) {
-        // Drop the generation first so the cancelled round's cleanup becomes a
-        // no-op against whatever this stop (or the next round) leaves behind.
+        // Explicit Stop owns cancellation, including work waiting in the room.
+        stopVersions[roomId] = UUID()
         roundGenerations.removeValue(forKey: roomId)
         runningRounds[roomId]?.cancel()
         runningRounds.removeValue(forKey: roomId)
-        pendingMentionBatches.removeValue(forKey: roomId)
-
-        if let speakerBotId = activeSpeakerByRoom[roomId] {
-            let runtime = LocalSwiftBotRuntime.shared
-            runtime.cancel(sessionId: "room-\(roomId)-\(speakerBotId)")
+        let pending = pendingRoomWork.removeValue(forKey: roomId) ?? []
+        for work in pending {
+            if case .human(let batch) = work {
+                batch.completion.resume(returning: RoomRoundSummary(
+                    roomId: roomId, respondedBotIds: [], passedBotIds: [],
+                    heldBotIds: batch.held, releasedBotIds: batch.released, stopped: true
+                ))
+            }
         }
-
+        if let runtime = activeRuntimeByRoom.removeValue(forKey: roomId) {
+            cancelOwnedRuntime(sessionId: runtime.sessionId, prompt: runtime.prompt)
+        }
         activeTurnTokens.removeValue(forKey: roomId)
         activeSpeakerByRoom.removeValue(forKey: roomId)
+        speakerPhaseByRoom.removeValue(forKey: roomId)
         activeRoundRoomIds.remove(roomId)
+        pendingThreadCloses.cancel(threadId: roomId)
         memberLock.releaseThread(roomId)
     }
 
@@ -403,6 +425,7 @@ final class BotRoomOrchestrator: ObservableObject {
         let posted: Bool
         let passed: Bool
         let cancelled: Bool
+        var terminal = false
     }
 
     private final class TimeoutFlag: @unchecked Sendable {
@@ -459,6 +482,18 @@ final class BotRoomOrchestrator: ObservableObject {
         return text
     }
 
+    /// A room failure is a visible message with a stable, user-facing explanation.
+    /// It never starts another bot turn.
+    private func appendRoomFeedback(
+        roomId: String, botId: String, botName: String, passIndex: Int, text: String
+    ) async {
+        guard !Task.isCancelled else { return }
+        await BotRoomStore.shared.appendMessage(BotRoomMessage(
+            roomId: roomId, senderKind: .bot, senderId: botId, senderName: botName,
+            text: text, passIndex: passIndex
+        ))
+    }
+
     private func executeRoomTurn(
         room: BotRoom,
         bot: BotProfile,
@@ -466,7 +501,8 @@ final class BotRoomOrchestrator: ObservableObject {
         passIndex: Int,
         isFinalPass: Bool,
         fallbackTrigger: BotRoomMessage,
-        enforcePostBudget: Bool = false
+        enforcePostBudget: Bool = false,
+        deferThreadClose: Bool = false
     ) async -> StepExecutionOutcome {
         guard !bot.isPrivate else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
@@ -476,21 +512,24 @@ final class BotRoomOrchestrator: ObservableObject {
         guard !room.threadClosed else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
-        if let missingMessage = BotRoomFolderPolicy.missingFolderMessage(for: room.workingDirectory ?? room.folder) {
-            await recordActivity(roomId: room.id, botId: bot.id, activity: .noSignal, note: missingMessage)
-            return StepExecutionOutcome(posted: false, passed: true, cancelled: false)
+        if BotRoomFolderPolicy.missingFolderMessage(for: room.workingDirectory ?? room.folder) != nil {
+            await appendRoomFeedback(
+                roomId: room.id, botId: bot.id, botName: bot.name, passIndex: passIndex,
+                text: AppLocalized("I couldn't respond because the room folder is unavailable.")
+            )
+            return StepExecutionOutcome(posted: !Task.isCancelled, passed: false, cancelled: Task.isCancelled, terminal: true)
         }
 
         let turnToken = UUID()
         activeTurnTokens[room.id] = turnToken
         activeSpeakerByRoom[room.id] = bot.id
+        speakerPhaseByRoom[room.id] = .thinking
         memberLock.claim(botId: bot.id, threadId: room.id)
         let releaseTurnLevel = turnLevels.dispatched(
             threadId: room.id,
             botId: bot.id,
             level: room.turnLevel ?? "default"
         )
-        var preserveFailure = false
         await recordActivity(roomId: room.id, botId: bot.id, activity: .working)
         defer {
             releaseTurnLevel()
@@ -499,17 +538,17 @@ final class BotRoomOrchestrator: ObservableObject {
             // releases them.
             if activeTurnTokens[room.id] == turnToken {
                 activeTurnTokens.removeValue(forKey: room.id)
+                activeRuntimeByRoom.removeValue(forKey: room.id)
+                speakerPhaseByRoom.removeValue(forKey: room.id)
                 memberLock.release(botId: bot.id, threadId: room.id)
                 if activeSpeakerByRoom[room.id] == bot.id {
                     activeSpeakerByRoom.removeValue(forKey: room.id)
                 }
             }
-            if !preserveFailure {
-                Task { @MainActor [weak self] in
-                    guard let self, self.activeSpeakerByRoom[room.id] != bot.id,
-                          self.activityLog.of(roomId: room.id, botId: bot.id).activity == .working else { return }
-                    await self.recordActivity(roomId: room.id, botId: bot.id, activity: .idle)
-                }
+            Task { @MainActor [weak self] in
+                guard let self, self.activeSpeakerByRoom[room.id] != bot.id,
+                      self.activityLog.of(roomId: room.id, botId: bot.id).activity == .working else { return }
+                await self.recordActivity(roomId: room.id, botId: bot.id, activity: .idle)
             }
         }
 
@@ -521,8 +560,15 @@ final class BotRoomOrchestrator: ObservableObject {
             .filter { !$0.isPrivate && !memberIdSet.contains($0.id) }
             .map { AIChatViewModel.rosterMember(for: $0) }
 
-        let recentMessages = await ChatStore.shared.listRoomMessages(roomId: room.id, limit: 40)
-        let triggerMsg = recentMessages.last ?? fallbackTrigger
+        let storedMessages = await ChatStore.shared.listRoomMessages(roomId: room.id, limit: 40)
+        // Later human messages may already be visible while this older batch
+        // waits. They belong to their own queued turn.
+        let recentMessages = storedMessages.filter {
+            $0.senderKind != .person || $0.createdAt <= fallbackTrigger.createdAt
+        }
+        let directlyAddressed = passIndex == 1 && fallbackTrigger.senderKind == .person
+            && fallbackTrigger.mentionedBotIds.contains(bot.id)
+        let triggerMsg = passIndex == 1 ? fallbackTrigger : (recentMessages.last ?? fallbackTrigger)
 
         let finalNotice = BotRoomEngine.finalTurnBlock(
             turnsPerMember: room.turnsPerMember,
@@ -539,7 +585,8 @@ final class BotRoomOrchestrator: ObservableObject {
 
         // Stage every attachment referenced by the transcript into this Bot's
         // `/var/psyche/attachments` directory so file/terminal tools can read it.
-        let transcriptMessages = recentMessages.isEmpty ? [fallbackTrigger] : recentMessages
+        let history = recentMessages.filter { $0.id != triggerMsg.id }
+        let transcriptMessages = history + [triggerMsg]
         let stagedAttachmentPaths = await BotRoomAttachmentStaging.stage(
             transcriptMessages.flatMap(\.attachments),
             sessionId: roomSession.id
@@ -548,8 +595,7 @@ final class BotRoomOrchestrator: ObservableObject {
             stagedAttachmentPaths[attachment.id]
                 ?? BotRoomAttachmentStorage.fileURL(for: attachment).path
         }
-        let historyTranscript = recentMessages
-            .dropLast(recentMessages.isEmpty ? 0 : 1)
+        let historyTranscript = history
             .map { $0.asTranscriptMessage(attachmentPathResolver: resolveAttachmentPath) }
 
         let runtime = LocalSwiftBotRuntime.shared
@@ -593,7 +639,8 @@ final class BotRoomOrchestrator: ObservableObject {
             triggeringMessage: triggerMsg.asTranscriptMessage(attachmentPathResolver: resolveAttachmentPath),
             finalTurnNotice: finalNotice,
             steerNotice: [resetNotice, steerNotice].filter { !$0.isEmpty }.joined(separator: "\n"),
-            workingDirectory: room.workingDirectory ?? room.folder
+            workingDirectory: room.workingDirectory ?? room.folder,
+            explicitlyAddressed: directlyAddressed
         )
 
         let effectiveTimeoutMinutes = BotRoomTurnTimeout.effectiveRoomTurnTimeoutMinutes(
@@ -602,75 +649,135 @@ final class BotRoomOrchestrator: ObservableObject {
         )
         let timeoutMs = BotRoomTurnTimeout.roomTurnTimeoutMs(minutes: effectiveTimeoutMinutes)
         let timeoutFlag = TimeoutFlag()
-        var timeoutTask: Task<Void, Never>?
-        if let timeoutMs {
-            timeoutTask = Task { @MainActor in
-                do {
-                    try await Task.sleep(nanoseconds: UInt64(timeoutMs) * 1_000_000)
-                    timeoutFlag.mark()
-                    runtime.cancel(sessionId: roomSession.id)
-                } catch {
-                    // Cancelled because the turn finished first.
-                }
-            }
+        guard !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
         }
-        defer { timeoutTask?.cancel() }
-
-        let stream = runtime.sendTurn(BotTurnRequest(
+        activeRuntimeByRoom[room.id] = (roomSession.id, prompt)
+        let runtimeStartedAt = Date()
+        let source = runtime.sendTurn(BotTurnRequest(
             botId: bot.id,
             sessionId: roomSession.id,
             prompt: prompt,
             initiator: .handoff
         ))
 
-        var finalText = ""
-        var failureReason: String? = nil
-        var wasCancelled = false
+        // Finish the consumer stream at the deadline even if the provider takes
+        // time to unwind after cancellation.
+        let stream = AsyncStream<BotRuntimeEvent> { continuation in
+            let relay = Task { @MainActor in
+                for await event in source {
+                    if Task.isCancelled { break }
+                    continuation.yield(event)
+                }
+                continuation.finish()
+            }
+            let timer: Task<Void, Never>? = timeoutMs.map { milliseconds in
+                Task { @MainActor in
+                    do {
+                        try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
+                        timeoutFlag.mark()
+                        self.cancelOwnedRuntime(sessionId: roomSession.id, prompt: prompt)
+                        continuation.finish()
+                    } catch {
+                        // The turn finished before its deadline.
+                    }
+                }
+            }
+            continuation.onTermination = { _ in
+                relay.cancel()
+                timer?.cancel()
+            }
+        }
 
+        // The isolated runtime currently publishes completion through its stream.
+        // Observe the same session's live blocks for tool and text phases.
+        let phaseMonitor = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.activeTurnTokens[room.id] == turnToken else { return }
+                if let vm = ViewModelCache.shared.get(for: roomSession.id),
+                   let turn = vm.isolatedBotTurn,
+                   turn.prompt.content == prompt.trimmingCharacters(in: .whitespacesAndNewlines),
+                   let answer = BotReplyBoundary.response(
+                    after: turn.prompt.id, in: vm.messages,
+                    id: { $0.id },
+                    startsAnotherTurn: { $0.role == .user && !$0.isQueued && !$0.isInternalBridge },
+                    isAssistant: { $0.role == .assistant && !$0.isInternalBridge }
+                   ) {
+                    let phase: BloubActivity
+                    if BotApprovalCenter.shared.pending.contains(where: { $0.sessionId == roomSession.id })
+                        || !UserAskCenter.shared.pendingAsks(inSession: roomSession.id).isEmpty {
+                        phase = .notify
+                    } else if let block = answer.blocks.last {
+                        phase = AIChatViewModel.portraitPhase(kind: block.kind, status: block.toolStatus,
+                                                            empty: block.content.isEmpty)
+                    } else {
+                        phase = .thinking
+                    }
+                    if self.speakerPhaseByRoom[room.id] != phase {
+                        self.speakerPhaseByRoom[room.id] = phase
+                    }
+                }
+                do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return }
+            }
+        }
+        defer { phaseMonitor.cancel() }
+
+        var finalText: String?
+        var failed = false
         for await event in stream {
             if Task.isCancelled {
-                runtime.cancel(sessionId: roomSession.id)
-                wasCancelled = true
-                break
+                cancelOwnedRuntime(sessionId: roomSession.id, prompt: prompt)
+                return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
+            }
+            guard activeTurnTokens[room.id] == turnToken else {
+                return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
             }
             switch event {
-            case .started, .textDelta, .toolActivity:
+            case .started:
                 break
+            case .textDelta(let text):
+                if !text.isEmpty { speakerPhaseByRoom[room.id] = .play }
+            case .toolActivity:
+                speakerPhaseByRoom[room.id] = .orbit
             case .completed(let text):
                 finalText = text
-            case .failed(let reason):
-                failureReason = reason
-            case .cancelled:
-                wasCancelled = true
+            case .failed, .cancelled:
+                failed = true
             }
         }
-        timeoutTask?.cancel()
-
-        guard activeTurnTokens[room.id] == turnToken else {
+        guard !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
         }
-        if timeoutFlag.fired {
-            preserveFailure = true
-            await recordActivity(
-                roomId: room.id,
-                botId: bot.id,
-                activity: .noSignal,
-                note: effectiveTimeoutMinutes.map { BotRoomTurnTimeout.timeoutMessage(botName: bot.name, minutes: $0) } ?? "Timed out"
+
+        // A tool may already have posted to this room. Do not duplicate its
+        // message or add a failure notice after the bot has delivered an answer.
+        let delivered = await ChatStore.shared.listRoomMessages(roomId: room.id, limit: 100).filter {
+            $0.senderKind == .bot && $0.senderId == bot.id && $0.createdAt >= runtimeStartedAt
+        }
+        guard !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
+        }
+        let disposition = BotRoomEngine.roomReplyDisposition(finalText, explicitlyAddressed: directlyAddressed)
+        if timeoutFlag.fired || failed || disposition == .unanswered {
+            if !delivered.isEmpty {
+                return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
+            }
+            let message = timeoutFlag.fired
+                ? AppLocalized("I couldn't finish answering before the time limit. Please try again.")
+                : AppLocalized("I couldn't answer this message. Please try again.")
+            await appendRoomFeedback(
+                roomId: room.id, botId: bot.id, botName: bot.name, passIndex: passIndex, text: message
             )
+            return StepExecutionOutcome(posted: !Task.isCancelled, passed: false, cancelled: Task.isCancelled, terminal: true)
+        }
+        if disposition == .pass {
+            return StepExecutionOutcome(posted: !delivered.isEmpty, passed: delivered.isEmpty, cancelled: false)
+        }
+        guard case .reply(let reply) = disposition else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
         }
-        if wasCancelled || Task.isCancelled {
-            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
-        }
-        if let failureReason {
-            preserveFailure = true
-            await recordActivity(roomId: room.id, botId: bot.id, activity: .noSignal, note: failureReason)
-            return StepExecutionOutcome(posted: false, passed: false, cancelled: false)
-        }
-
-        let reply = BotRoomEngine.roomTurnReply([finalText])
-        guard !reply.isEmpty else {
-            return StepExecutionOutcome(posted: false, passed: true, cancelled: false)
+        if delivered.contains(where: { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == reply }) {
+            return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
         }
 
         let now = Date().timeIntervalSince1970
@@ -702,6 +809,9 @@ final class BotRoomOrchestrator: ObservableObject {
             ignoreQuoted: true
         ).map(\.id)
 
+        guard !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
+            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
+        }
         let botMessage = BotRoomMessage(
             roomId: room.id,
             senderKind: .bot,
@@ -714,106 +824,154 @@ final class BotRoomOrchestrator: ObservableObject {
         )
         await BotRoomStore.shared.appendMessage(botMessage)
 
-        // A thread close requested by a bot takes effect at the end of its turn.
-        if let close = pendingThreadCloses.take(threadId: room.id) {
-            _ = await BotRoomStore.shared.closeRoomThread(
-                roomId: room.id,
-                byBotId: close.byBotId,
-                byBotName: close.byBotName
-            )
+        if !deferThreadClose {
+            await applyPendingThreadClose(roomId: room.id, trigger: fallbackTrigger)
         }
         return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
     }
 
-    // MARK: - Mention-Triggered Responders
+    private func applyPendingThreadClose(roomId: String, trigger: BotRoomMessage) async {
+        guard let close = pendingThreadCloses.take(threadId: roomId) else { return }
+        let lastHumanAt = await ChatStore.shared.lastHumanMessageTimestamp(roomId: roomId)
+        // A newer human message reopens the room and must still be answered.
+        guard !Task.isCancelled,
+              lastHumanAt == nil || lastHumanAt! <= trigger.createdAt.timeIntervalSince1970 else { return }
+        _ = await BotRoomStore.shared.closeRoomThread(
+            roomId: roomId, byBotId: close.byBotId, byBotName: close.byBotName
+        )
+    }
 
-    /// Queues a responder batch for bots mentioned by a `post_to_room` post.
-    /// When a round is already running in the room (including the bot turn
-    /// that made the post), the batch is drained by that round's task after
-    /// its steps finish, so it stays serialized with the room's speakers and
-    /// is cancelled by `stopRound`. With no active round, a dedicated round
-    /// task owns the batch.
+    // MARK: - Serialized Room Work
+
     private func enqueueMentionBatch(
         roomId: String,
-        targetBotIds: [String],
+        targets: [BotRosterMember],
         triggerMessage: BotRoomMessage
     ) {
-        let batch = MentionResponderBatch(targetBotIds: targetBotIds, triggerMessage: triggerMessage)
-        pendingMentionBatches[roomId, default: []].append(batch)
-        if runningRounds[roomId] != nil || roundGenerations[roomId] != nil {
-            return
-        }
+        let batch = MentionResponderBatch(targets: targets, triggerMessage: triggerMessage)
+        pendingRoomWork[roomId, default: []].append(.mention(batch))
+        ensureRoomWorker(roomId: roomId)
+    }
+
+    private func ensureRoomWorker(roomId: String) {
+        guard roundGenerations[roomId] == nil else { return }
         let generation = UUID()
         roundGenerations[roomId] = generation
         activeRoundRoomIds.insert(roomId)
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            defer {
-                self.finishRound(roomId: roomId, generation: generation)
+            defer { self.finishRound(roomId: roomId, generation: generation) }
+            while !Task.isCancelled, self.roundGenerations[roomId] == generation {
+                guard var queue = self.pendingRoomWork[roomId], !queue.isEmpty else { break }
+                let work = queue.removeFirst()
+                if queue.isEmpty {
+                    self.pendingRoomWork.removeValue(forKey: roomId)
+                } else {
+                    self.pendingRoomWork[roomId] = queue
+                }
+                switch work {
+                case .human(let batch):
+                    let summary = await self.runHumanBatch(batch)
+                    batch.completion.resume(returning: summary)
+                case .mention(let batch):
+                    await self.runMentionBatch(roomId: roomId, batch: batch)
+                }
             }
-            await self.drainPendingMentionBatches(roomId: roomId, generation: generation)
         }
         runningRounds[roomId] = task
     }
 
-    private func drainPendingMentionBatches(roomId: String, generation: UUID) async {
-        while !Task.isCancelled, roundGenerations[roomId] == generation {
-            guard var batches = pendingMentionBatches[roomId], !batches.isEmpty else { break }
-            let batch = batches.removeFirst()
-            if batches.isEmpty {
-                pendingMentionBatches.removeValue(forKey: roomId)
-            } else {
-                pendingMentionBatches[roomId] = batches
+    private func runHumanBatch(_ batch: HumanRoundBatch) async -> RoomRoundSummary {
+        let accumulator = RoundAccumulator()
+        var finishedWithoutAnswer = Set<String>()
+        // Let every member explicitly named by the human take their turn
+        // before honoring a close requested by an earlier member.
+        let deferClose = batch.triggerMessage.mentionedBotIds.count > 1
+        for step in batch.steps {
+            if finishedWithoutAnswer.contains(step.botId) { continue }
+            guard !Task.isCancelled else {
+                accumulator.stopped = true
+                break
             }
-            await runMentionBatch(roomId: roomId, batch: batch)
+            let bots = await resolvedBotList()
+            let room = await resolveRoom(batch.room.id) ?? batch.room
+            guard !Task.isCancelled else {
+                accumulator.stopped = true
+                break
+            }
+            if room.holds[step.botId] != nil || !room.memberBotIds.contains(step.botId) { continue }
+            if let budget = room.turnBudget,
+               accumulator.respondedBotIds.filter({ $0 == step.botId }).count >= budget { continue }
+            guard let bot = bots.first(where: { $0.id == step.botId }), !bot.isPrivate else {
+                if let member = batch.members.first(where: { $0.id == step.botId }), step.passIndex == 1 {
+                    await appendRoomFeedback(
+                        roomId: room.id, botId: member.id, botName: member.name, passIndex: step.passIndex,
+                        text: AppLocalized("I couldn't respond because this Bot is unavailable.")
+                    )
+                    if !Task.isCancelled { accumulator.respondedBotIds.append(step.botId) }
+                }
+                continue
+            }
+            let outcome = await executeRoomTurn(
+                room: room, bot: bot, allBots: bots, passIndex: step.passIndex,
+                isFinalPass: step.isFinalPass, fallbackTrigger: batch.triggerMessage,
+                deferThreadClose: deferClose
+            )
+            if outcome.terminal { finishedWithoutAnswer.insert(bot.id) }
+            if outcome.cancelled {
+                accumulator.stopped = true
+                break
+            }
+            if outcome.passed {
+                accumulator.passedBotIds.append(bot.id)
+            } else if outcome.posted {
+                accumulator.respondedBotIds.append(bot.id)
+            }
         }
+        if deferClose, !Task.isCancelled {
+            await applyPendingThreadClose(roomId: batch.room.id, trigger: batch.triggerMessage)
+        }
+        return RoomRoundSummary(
+            roomId: batch.room.id, respondedBotIds: accumulator.respondedBotIds,
+            passedBotIds: accumulator.passedBotIds, heldBotIds: batch.held,
+            releasedBotIds: batch.released, stopped: accumulator.stopped || Task.isCancelled
+        )
     }
 
     private func runMentionBatch(roomId: String, batch: MentionResponderBatch) async {
-        for targetId in batch.targetBotIds {
-            guard !Task.isCancelled else { break }
-            guard let room = await resolveRoom(roomId) else {
-                break
-            }
-            if room.holds[targetId] != nil {
-                continue
-            }
+        for target in batch.targets {
+            let targetId = target.id
+            guard !Task.isCancelled, let room = await resolveRoom(roomId) else { break }
+            if room.holds[targetId] != nil { continue }
             let now = Date().timeIntervalSince1970
             if let trippedAt = room.postBudget.trippedAt,
-               now - trippedAt < BotRoomEngine.breakerCooldownSec {
-                break
-            }
-
+               now - trippedAt < BotRoomEngine.breakerCooldownSec { break }
             let allBots = await resolvedBotList()
+            guard !Task.isCancelled else { break }
             guard let targetBot = allBots.first(where: { $0.id == targetId }),
                   !targetBot.isPrivate else {
+                await appendRoomFeedback(
+                    roomId: roomId, botId: targetId, botName: target.name, passIndex: 1,
+                    text: AppLocalized("I couldn't respond because this Bot is unavailable.")
+                )
                 continue
             }
-
             let outcome = await executeRoomTurn(
-                room: room,
-                bot: targetBot,
-                allBots: allBots,
-                passIndex: 1,
-                isFinalPass: false,
-                fallbackTrigger: batch.triggerMessage,
-                enforcePostBudget: true
+                room: room, bot: targetBot, allBots: allBots, passIndex: 1, isFinalPass: false,
+                fallbackTrigger: batch.triggerMessage, enforcePostBudget: true
             )
-            if outcome.cancelled {
-                break
-            }
+            if outcome.cancelled { break }
         }
     }
 
-    /// Releases the room's round state only if `generation` still owns it —
-    /// a superseded round must not clobber the round that replaced it.
     private func finishRound(roomId: String, generation: UUID) {
         guard roundGenerations[roomId] == generation else { return }
         roundGenerations.removeValue(forKey: roomId)
         runningRounds.removeValue(forKey: roomId)
-        pendingMentionBatches.removeValue(forKey: roomId)
         activeTurnTokens.removeValue(forKey: roomId)
+        activeRuntimeByRoom.removeValue(forKey: roomId)
         activeSpeakerByRoom.removeValue(forKey: roomId)
+        speakerPhaseByRoom.removeValue(forKey: roomId)
         activeRoundRoomIds.remove(roomId)
         memberLock.releaseThread(roomId)
     }

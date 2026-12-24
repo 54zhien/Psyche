@@ -141,6 +141,29 @@ private struct HomeStarTile<Avatar: View>: View {
 
 /// Include the editable appearance in SwiftUI's inputs so an unchanged ID
 /// still invalidates both the cached still image and the live portrait.
+private struct HomeMotionAvatar: View {
+    let bot: BotProfile
+    let status: HomeFilterKind
+    let size: CGFloat
+    let roomID: String?
+    let ringWidth: CGFloat
+    @ObservedObject var work: BotWorkMotion
+    @ObservedObject private var rooms = BotRoomOrchestrator.shared
+
+    private var activity: BloubActivity {
+        if status == .needsReply { return .notify }
+        if let room = rooms.portraitMotion(botID: bot.id, roomID: roomID) { return room }
+        if work.phase != .idle && work.phase != .egg { return work.phase }
+        return status.portraitActivity
+    }
+
+    var body: some View {
+        BloubAvatar(name: bot.name, size: size, ringWidth: ringWidth, activity: activity,
+                    live: roomID == nil || activity != .idle,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+    }
+}
+
 struct HomeBotPortrait: View {
     let bot: BotProfile
     let status: HomeFilterKind
@@ -148,9 +171,8 @@ struct HomeBotPortrait: View {
     @ObservedObject private var badges = SessionBadgeStore.shared
 
     var body: some View {
-        BloubAvatar(name: bot.name, size: size,
-                    activity: status.portraitActivity, live: status == .working || status == .needsReply,
-                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+        HomeMotionAvatar(bot: bot, status: status, size: size, roomID: nil,
+                         ringWidth: 0, work: BotWorkMotion.home(for: bot))
             .overlay(alignment: .topLeading) {
                 if let id = bot.activeSessionId, badges.hasUnread(for: id) {
                     Circle().fill(Color.blue)
@@ -202,10 +224,9 @@ struct HomeRoomAvatarView: View {
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, bot in
                 let status = statusForBot(bot)
-                BloubAvatar(name: bot.name, size: side,
-                            ringWidth: count > 1 ? HomeDockMetrics.avatarRingWidth(for: side) : 0,
-                            activity: status.portraitActivity, live: status == .working,
-                            shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                HomeMotionAvatar(bot: bot, status: status, size: side, roomID: room.id,
+                                 ringWidth: count > 1 ? HomeDockMetrics.avatarRingWidth(for: side) : 0,
+                                 work: BotWorkMotion.home(for: bot))
                     .offset(offset(i, count: count))
             }
             if count > 4 {

@@ -143,6 +143,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         neighbors: neighbors,
                         botName: botName.isEmpty ? "Psyche" : botName,
                         botID: botID,
+                        work: vm.portraitMotion,
                         playback: vm.replyPlayback,
                         onOpenSoulSettings: openSettings
                     )
@@ -184,27 +185,22 @@ extension CollectionViewMessageListV3.Coordinator {
                         message: message,
                         bridge: bridge,
                         maxWidth: width,
-                        vm: vm,
                         retryLogKey: vm.retryLogKey,
-                        botID: vm.activeBotProfile?.id
+                        botID: vm.activeBotProfile?.id,
+                        work: vm.portraitMotion
                     )
                     .environmentObject(vm)
                     .environment(\.chatSearchHighlights, vm.chatSearch.highlights)
                 }.minSize(width: 0, height: 0).margins(.all, 0)
                 cell.applyContentConfiguration(config)
-                // Stop here. The generic row fallback would replace the
-                // snapshot's action strip with a 4pt empty-footer estimate.
+                // Footer height depends on live state, not the message content key.
                 cell.contentKey = nil
                 let footer = ReplyFooterLayout(
-                    showsActions: bridge.showsReplyActions,
-                    prominent: message.error != nil || bridge.canResume
+                    prominent: (message.error != nil && !bridge.recoveryInComposer)
                         || (bridge.isActiveMessage && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)),
                     showsUsage: bridge.showUsage
                 )
                 viewController?.messageListLayout.setEstimatedHeight(footer.estimate, at: indexPath.item)
-                if let fixed = footer.fixedHeight, let cv = viewController?.collectionView {
-                    cell.seedMeasuredHeight(fixed, width: cv.bounds.width)
-                }
                 return
             }
 
