@@ -5,18 +5,9 @@ private let logger = AppLogger(category: "Backup")
 
 /// Builds a `.psychebak` package (docs/backup-restore-design.md §2, §9 stage 1).
 ///
-/// Current scope: export only, **unencrypted**. The Providers category now
-/// carries credentials (§3.3, stage 3a) as base64 in `secrets.json` — base64 is
-/// an encoding, not protection, so until §5's AES-GCM layer lands a package is
-/// a plaintext copy of the user's API keys. `manifest.categories.providers`
-/// reports `encrypted: false` alongside `includesCredentials: true` so that is
-/// stated rather than implied, and a package can never claim to hold keys it
-/// doesn't (or to protect keys it doesn't).
-///
-/// Shape: stage everything into a temp directory, then zip that directory once.
-/// Staging (rather than streaming straight into an archive) is what the
-/// existing iCloud backup and session-export paths already do, and it means a
-/// failure part-way leaves no half-written package at the destination.
+/// New exports put credentials and free-form request configuration inside
+/// the encrypted secrets member. Plain copies omit these fields. User-authored
+/// chats and files can still contain personal data.
 actor BackupExporter {
 
     struct Options {

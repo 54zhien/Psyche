@@ -126,6 +126,7 @@ enum RoomStoreChecks {
         let a = BotProfile(id: "a", name: "Peer", approvalMode: .full)
         let b = BotProfile(id: "b", name: "Peer", approvalMode: .full)
         let first = RoomSyncDocument(room: room, profiles: [a,b], messages: [m], editedAt: 1)
+        precondition(first.members.map(\.id) == ["b", "a"])
         let later = BotRoomMessage(roomId: room.id, senderKind: .person, senderId: "user", senderName: "U", text: "New")
         let second = RoomSyncDocument(room: changed, profiles: [a], messages: [later], editedAt: 2)
         let combined = try first.merged(with: second)
@@ -145,6 +146,11 @@ enum RoomStoreChecks {
         do { try peer.receiveRoomDocument(combined, replacing: snapshot); fatalError("stale merge") }
         catch RoomSyncDocument.Conflict.changedLocally {}
         precondition(peer.getRoom(room.id) != nil)
+        precondition(peer.roomBackupInventory()?.rooms == 1)
+        file.relativePath = room.id + "/test.txt"
+        precondition(peer.appendRoomMessage(BotRoomMessage(roomId: room.id, senderKind: .person,
+            senderId: "user", senderName: "U", text: "", attachments: [file])))
+        precondition(peer.roomBackupInventory()?.attachments == 1)
         let again = try combined.merged(with: first)
         precondition(again == combined)
         let duplicate = BotRoomMessage(id: m.id, roomId: room.id, senderKind: .person,

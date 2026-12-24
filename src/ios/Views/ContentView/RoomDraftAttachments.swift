@@ -523,9 +523,11 @@ final class RoomDraftAttachmentStore: ObservableObject {
     }
 
     /// Downsample/encode the camera capture on the main actor (must match the
-    /// main chat's JPEG path) and append it as a ready draft once written.
+    /// main chat’s JPEG path). Reserve a chip before the asynchronous file write.
     func addCameraPhoto(_ image: UIImage, originalDate: Date = Date()) {
+        let id = UUID()
         guard let data = AIChatViewModel.downsampledCameraJPEG(image) else {
+            attachments.append(RoomDraftAttachmentImporter.failedPlaceholder(id: id, kind: .image, fileName: "photo.jpg"))
             PsycheToast.show(
                 AppLocalized("Couldn't add the photo."),
                 duration: 2.2,
@@ -533,21 +535,24 @@ final class RoomDraftAttachmentStore: ObservableObject {
             )
             return
         }
+        attachments.append(InputAttachment.loadingPlaceholder(id: id, kind: .image))
         Task { @MainActor [weak self] in
             let stored = await RoomDraftAttachmentImporter.storeImageData(
                 data,
                 fileExtension: "jpg",
                 originalDate: originalDate
             )
-            guard let self else {
+            guard let self, let index = self.attachments.firstIndex(where: { $0.id == id }) else {
                 if let stored {
                     RoomDraftAttachmentImporter.removeDraftFile(at: stored.cacheURL)
                 }
                 return
             }
             if let stored {
-                self.attachments.append(stored)
+                self.attachments[index] = stored
             } else {
+                self.attachments[index] = RoomDraftAttachmentImporter.failedPlaceholder(
+                    id: id, kind: .image, fileName: "photo.jpg")
                 PsycheToast.show(
                     AppLocalized("Couldn't add the photo."),
                     duration: 2.2,

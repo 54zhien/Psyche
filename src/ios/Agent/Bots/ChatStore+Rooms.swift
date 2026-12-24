@@ -368,6 +368,22 @@ extension ChatStore {
         }
     }
 
+    /// Counts references without loading message text or opening attachment files.
+    func roomBackupInventory() -> (rooms: Int, attachments: Int)? {
+        ensureRoomMessageAttachmentsColumn()
+        let sql = """
+            SELECT (SELECT count(*) FROM bot_rooms),
+                   coalesce(sum(json_array_length(m.attachments_json)), 0)
+            FROM bot_room_messages m JOIN bot_rooms r ON r.id = m.room_id
+            WHERE m.attachments_json != '[]'
+            """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return (Int(sqlite3_column_int64(stmt, 0)), Int(sqlite3_column_int64(stmt, 1)))
+    }
+
     func insertRoomHistory(_ message: BotRoomMessage) -> Bool {
         ensureRoomMessageAttachmentsColumn()
         guard !message.id.isEmpty, let mentionedJSON = Self.encodeRoomJSON(message.mentionedBotIds),

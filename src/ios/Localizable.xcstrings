@@ -1,6 +1,29 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Group chats: %lld · Attachment references: %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group chats: %lld · Attachment references: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群聊 %lld 个 · 关联附件 %lld 个"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群聊 %lld 個 · 關聯附件 %lld 個"
+          }
+        }
+      }
+    },
     "API keys and tokens are stored in Keychain. They can be included in encrypted backups you choose to export." : {
       "extractionState" : "manual",
       "localizations" : {

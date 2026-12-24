@@ -1209,7 +1209,8 @@ extension BackupImporter {
             await BotStore.shared.reload()
         }
         if categories.contains(.chats) {
-            // One batch signal is enough to refresh everything chat-related.
+            await BotRoomStore.shared.reload()
+            // Refresh single chats as well.
             await MainActor.run {
                 NotificationCenter.default.post(name: .cloudSyncDidFetchChanges, object: nil)
             }

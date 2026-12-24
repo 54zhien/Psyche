@@ -658,6 +658,7 @@ struct ContentView: View {
                     // Guard against rapid bg→fg→bg: if scenePhase already
                     // changed back, skip the stale .active work.
                     guard scenePhase == .active else { return }
+                    RoomCloudSync.shared.schedule()
                     // [T-ios-bg-nav-push-watchdog] Commit any push that arrived
                     // while backgrounded. Runs here — after the `Task.yield()`
                     // that keeps .active work off the synchronous callback — so

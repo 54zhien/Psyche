@@ -47,17 +47,7 @@ struct BackupSettingsView: View {
     /// deliberately excluded instead of silently missing.
     static let noFilesTag = -1
 
-    /// [T-backup-credentials-without-encryption] Categories whose export puts
-    /// real credentials in the package, and therefore the ones whose selection
-    /// makes the unencrypted warning worth showing.
-    ///
-    /// `.mcpServers` belongs here for a reason that is easy to miss:
-    /// `mcp_servers.json` is copied verbatim, so any custom header the user
-    /// authored — an `Authorization: Bearer …` among them — travels in the
-    /// clear whether or not `.providers` was selected.
-    static let credentialCarryingCategories: Set<BackupCategory> = [
-        .providers, .environmentVariables, .mcpServers,
-    ]
+    @State private var roomInventory: (rooms: Int, attachments: Int)?
 
     /// Full migrations include credentials and always require encryption.
     /// A copy without credentials is an explicit choice.
@@ -131,6 +121,7 @@ struct BackupSettingsView: View {
             if let result { resultSection(result) }
         }
         .scrollDismissesKeyboard(.immediately)
+        .task { roomInventory = await ChatStore.shared.roomBackupInventory() }
         .modifier(StandaloneTitle(title: AppLocalized("Backup"),
                                  active: !embedded))
         .onAppear {
@@ -251,7 +242,11 @@ struct BackupSettingsView: View {
                 }
             }
             .settingsNovaFooter()
-            if selected.contains(.bots) || selected.contains(.chats) {
+            if selected.contains(.chats) {
+                if let totals = roomInventory {
+                    Text(AppLocalized("Group chats: \(totals.rooms) · Attachment references: \(totals.attachments)"))
+                        .settingsNovaFooter()
+                }
                 Text("Chats includes shared room history and attachments. Restore Bots as well to recover room members.")
                     .settingsNovaFooter()
             }
@@ -427,11 +422,6 @@ struct BackupSettingsView: View {
 
     // MARK: - Validation
 
-    /// A passphrase is now unconditionally required.
-    ///
-    /// §3.3 made it conditional on credentials being included; credentials are
-    /// no longer optional, so the condition collapsed. The exporter enforces
-    /// this too — this only stops the user reaching a button that would fail.
     /// Whether anywhere outside this app's sandbox has been configured to
     /// receive the backup.
     ///
@@ -445,10 +435,6 @@ struct BackupSettingsView: View {
     }
 
     private var passphraseValid: Bool {
-        // A passphrase is required ONLY when encryption is on. With it off the
-        // package simply ships without credentials, which is a legitimate
-        // choice — blocking it made "Start Backup" permanently un-tappable for
-        // anyone who left encryption off (the default).
         guard isEncrypted else { return true }
         return !passphrase.isEmpty && passphrase == confirmPassphrase
     }

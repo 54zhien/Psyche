@@ -38,7 +38,13 @@ struct RoomSyncDocument: Codable, Equatable, Sendable {
         self.room = value
         self.editedAt = editedAt
         self.messages = messages
-        self.members = profiles.filter { !$0.isPrivate && room.memberBotIds.contains($0.id) }.map {
+        // Names and load order are not identities. Only accept a unique profile
+        // for each roster ID and preserve the order chosen by the room owner.
+        let byID = Dictionary(grouping: profiles, by: \.id)
+        self.members = room.memberBotIds.compactMap { id -> BotProfile? in
+            guard let matches = byID[id], matches.count == 1, let bot = matches.first, !bot.isPrivate else { return nil }
+            return bot
+        }.map {
             Member(id: $0.id, name: $0.name, role: $0.roleSummary, color: $0.flatColor,
                    shape: $0.flatShape, expression: $0.flatExpression)
         }
