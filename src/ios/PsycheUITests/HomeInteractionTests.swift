@@ -3,6 +3,22 @@ import XCTest
 final class HomeInteractionTests: XCTestCase {
     #if HOME_FIXTURE
     @MainActor
+    func testPendingAccessKeepsTheUnsentDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkSendFocus", "-pendingAccess"]
+        app.launch()
+        let field = app.descendants(matching: .any).matching(identifier: "chat.draft").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Pending")
+        app.buttons["chat.submit"].tap()
+        let draft = app.staticTexts["chat.pendingAccessDraft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.label, "Pending")
+        XCTAssertEqual(field.value as? String, "Pending")
+    }
+
+    @MainActor
     func testHistoryOpensTheMatchedMessage() throws {
         let app = XCUIApplication()
         app.launch()
