@@ -25,6 +25,11 @@ on:
         required: false
         default: false
         type: boolean
+      intel_runner:
+        description: "Use the macOS 26 Intel pool when Apple Silicon capacity is unavailable"
+        required: false
+        default: false
+        type: boolean
       aojit_mode:
         description: "AOJIT native ARM64 image set (core=8 key modules, full=23 modules, off=stub)"
         required: false
@@ -53,7 +58,7 @@ jobs:
     name: Exercise home controls on iPhone
     permissions:
       contents: read
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_runner && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -91,7 +96,7 @@ jobs:
 
   build-ios:
     name: Build Psyche iOS (Xcode 26)
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_runner && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 90
 
     steps:
