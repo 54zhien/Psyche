@@ -40,27 +40,69 @@ struct ConversationBottomFade: View {
     }
 }
 
-struct ConversationJumpVisibility: ViewModifier {
+/// Give UIKit a real, fixed-size hit target above the scrolling view. The
+/// fade only changes the button, never the alignment frame or its padding.
+struct ConversationJumpButton: UIViewRepresentable {
     let visible: Bool
+    let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var interactionEnabled = false
 
-    func body(content: Content) -> some View {
-        content
-            .opacity(visible ? 1 : 0)
-            .allowsHitTesting(visible || interactionEnabled)
-            .accessibilityHidden(!visible && !interactionEnabled)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visible)
-            .task(id: visible) {
-                if visible || reduceMotion {
-                    interactionEnabled = visible
-                } else {
-                    // Keep the fading button tappable until it has disappeared.
-                    try? await Task.sleep(nanoseconds: 210_000_000)
-                    guard !Task.isCancelled else { return }
-                    interactionEnabled = false
-                }
+    final class Control: UIButton {
+        var action: (() -> Void)?
+        var showing = false
+
+        func setShowing(_ visible: Bool, animated: Bool) {
+            guard showing != visible else { return }
+            showing = visible
+            if visible {
+                isHidden = false
+                isAccessibilityElement = true
+                isUserInteractionEnabled = true
             }
+            // Stay above UIKit's hit-test alpha cutoff until the fade ends.
+            UIView.animate(withDuration: animated ? 0.20 : 0, delay: 0,
+                           options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]) {
+                self.alpha = visible ? 1 : 0.02
+            } completion: { [weak self] finished in
+                guard let self, finished, !self.showing else { return }
+                self.isHidden = true
+                self.isAccessibilityElement = false
+                self.isUserInteractionEnabled = false
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Control {
+        let button = Control(frame: .zero)
+        var style: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            style = .glass()
+        } else {
+            style = .filled()
+            style.baseBackgroundColor = .secondarySystemBackground
+        }
+        style.contentInsets = .zero
+        style.cornerStyle = .capsule
+        style.baseForegroundColor = .label
+        style.image = PsycheIcon.arrowDown.uiImage(pointSize: 22) ?? UIImage(systemName: "arrow.down")
+        button.configuration = style
+        button.accessibilityLabel = AppLocalized("Jump to latest message")
+        button.accessibilityIdentifier = "chat.jumpToLatest"
+        button.alpha = 0.02
+        button.isHidden = true
+        button.isAccessibilityElement = false
+        button.isUserInteractionEnabled = false
+        button.addAction(UIAction { [weak button] _ in button?.action?() }, for: .primaryActionTriggered)
+        return button
+    }
+
+    func updateUIView(_ button: Control, context: Context) {
+        button.action = action
+        button.setShowing(visible, animated: !reduceMotion)
+    }
+
+    static func dismantleUIView(_ button: Control, coordinator: ()) {
+        button.action = nil
     }
 }
 

@@ -157,23 +157,14 @@ extension AIChatView {
             }
         }
         .overlay(alignment: .bottom) {
-            ZStack {
-                Button {
-                    dismissChatKeyboard()
-                    vm.forceScrollToBottom.send()
-                } label: {
-                    PsycheIconView(.arrowDown, size: 22)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                        .frame(width: 44, height: 44)
-                        .modifier(FloatingCircleButtonSurface())
-                }
-                .accessibilityLabel(Text("Jump to latest message"))
-                .accessibilityIdentifier("chat.jumpToLatest")
+            ConversationJumpButton(visible: showsJumpToLatest) {
+                dismissChatKeyboard()
+                vm.forceScrollToBottom.send()
             }
+            .frame(width: 44, height: 44)
             .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
             .padding(.horizontal, composerSideInset)
             .padding(.bottom, jumpButtonInset)
-            .modifier(ConversationJumpVisibility(visible: showsJumpToLatest))
         }
         .overlay(alignment: .bottom) {
             BrowserDownloadFloatingButton(sessionId: vm.sessionId ?? "") {

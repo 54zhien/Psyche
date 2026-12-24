@@ -80,14 +80,10 @@ private struct ConversationScrollFixture: View {
             .allowsHitTesting(false)
         }
         .overlay(alignment: .bottomTrailing) {
-            Button(action: jumpToBottom) {
-                Image(systemName: "arrow.down")
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityIdentifier("chat.jumpToLatest")
-            .padding(.trailing, 16)
-            .padding(.bottom, 72)
-            .modifier(ConversationJumpVisibility(visible: away))
+            ConversationJumpButton(visible: away, action: jumpToBottom)
+                .frame(width: 44, height: 44)
+                .padding(.trailing, 16)
+                .padding(.bottom, 72)
         }
         .onReceive(Timer.publish(every: 1 / 60, on: .main, in: .common).autoconnect()) { _ in
             guard let startOffset, let scroll = indicator.scrollView else { return }

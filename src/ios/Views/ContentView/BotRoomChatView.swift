@@ -254,19 +254,12 @@ struct BotRoomChatView: View {
         let raised = keyboard.isVisible || composerAttachmentPanel.keyboardReservation > 0
             || composerAttachmentPanel.keyboardExpected
         let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: compact, raised: raised)
-        return Button(action: jumpToLatestRoomMessage) {
-            PsycheIconView(.arrowDown, size: 22)
-                .foregroundStyle(PsycheColors.textPrimary)
-                .frame(width: 44, height: 44)
-                .modifier(FloatingCircleButtonSurface())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Scroll to bottom"))
-        .accessibilityIdentifier("chat.jumpToLatest")
-        .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity, alignment: .trailing)
-        .padding(.horizontal, insets.leading)
-        .padding(.bottom, roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation + 8)
-        .modifier(ConversationJumpVisibility(visible: awayFromBottom && !roomRows.isEmpty))
+        return ConversationJumpButton(visible: awayFromBottom && !roomRows.isEmpty,
+                                      action: jumpToLatestRoomMessage)
+            .frame(width: 44, height: 44)
+            .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity, alignment: .trailing)
+            .padding(.horizontal, insets.leading)
+            .padding(.bottom, roomBottomOverlayHeight + composerAttachmentPanel.keyboardReservation + 8)
     }
 
     var body: some View {

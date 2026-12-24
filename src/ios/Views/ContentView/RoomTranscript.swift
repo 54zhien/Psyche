@@ -55,7 +55,16 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
         func apply(_ next: RoomTranscript) {
             let previous = model
             model = next
-            if previous != nil, previous?.jump != next.jump { startJump() }
+            let wantsJump = previous != nil && previous?.jump != next.jump
+            // On send, the jump and insertion arrive in the same update.
+            // Measure the new rows before computing the travel distance.
+            if wantsJump { position.showHistoryTarget() }
+            defer {
+                if wantsJump {
+                    layoutIfNeeded()
+                    startJump()
+                }
+            }
             let insets = UIEdgeInsets(top: next.top, left: 0, bottom: next.bottom, right: 0)
             if contentInset != insets { contentInset = insets }
             let old = previous?.rows ?? []
