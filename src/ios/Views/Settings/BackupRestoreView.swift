@@ -892,78 +892,78 @@ struct FolderPackageListView: View {
             // a header Section, which gave chrome the same inset-card shape as
             // the content.
             Section {
-            if loading {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Looking for backups…").foregroundStyle(.secondary)
-                }
+                if loading {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Looking for backups…").foregroundStyle(.secondary)
+                    }
                     .settingsNovaListCardRow()
-            } else if packages.isEmpty {
-                // Distinguishes "nothing there" from "couldn't reach it" — an
-                // offline share contributes no rows, and the user needs to
-                // know that is a connectivity problem, not an empty NAS.
-                // Hand-rolled rather than ContentUnavailableView: the
-                // deployment target is iOS 16 and that is iOS 17+.
-                VStack(spacing: 10) {
-                    PsycheIconView(systemName: "externaldrive.badge.questionmark")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.secondary)
-                    Text("No .psychebak files in this folder.")
-                        .font(.headline)
-                    Text("If it's on a server, open it once in the Files app to reconnect, then pull down to refresh.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 32)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
-            .listSectionSeparator(.hidden)
-
-            ForEach(packages) { pkg in
-                Button {
-                    // Pop back to the restore screen: the summary it is about
-                    // to show is up there, and leaving the user on a list they
-                    // have finished with would hide the result of their tap.
-                    dismiss()
-                    onPicked(pkg.url)
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(pkg.url.lastPathComponent)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(.primary)
-                        Text("\(ByteCountFormatter.string(fromByteCount: pkg.size, countStyle: .file)) · \(pkg.modified.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption)
+                } else if packages.isEmpty {
+                    // Distinguishes "nothing there" from "couldn't reach it" — an
+                    // offline share contributes no rows, and the user needs to
+                    // know that is a connectivity problem, not an empty NAS.
+                    // Hand-rolled rather than ContentUnavailableView: the
+                    // deployment target is iOS 16 and that is iOS 17+.
+                    VStack(spacing: 10) {
+                        PsycheIconView(systemName: "externaldrive.badge.questionmark")
+                            .font(.system(size: 40))
                             .foregroundStyle(.secondary)
+                        Text("No .psychebak files in this folder.")
+                            .font(.headline)
+                        Text("If it's on a server, open it once in the Files app to reconnect, then pull down to refresh.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
-                // [T-restore-list-swipe-delete] Same gesture and safeguards as
-                // the destination detail screen: reveal, then a named
-                // confirmation; no full swipe, since the file is really gone.
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) {
-                        pendingDelete = pkg
-                    } label: {
-                        PsycheLabel(AppLocalized("Delete"), icon: .trash)
-                    }
-                }
-                    .settingsNovaListCardRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
-            }
 
-            if let errorText {
-                Text(errorText)
-                    .foregroundStyle(PsycheColors.statusErrorText)
-                    .settingsSectionFooter()
-            }
+                ForEach(packages) { pkg in
+                    Button {
+                        // Pop back to the restore screen: the summary it is about
+                        // to show is up there, and leaving the user on a list they
+                        // have finished with would hide the result of their tap.
+                        dismiss()
+                        onPicked(pkg.url)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(pkg.url.lastPathComponent)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .foregroundStyle(.primary)
+                            Text("\(ByteCountFormatter.string(fromByteCount: pkg.size, countStyle: .file)) · \(pkg.modified.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    // [T-restore-list-swipe-delete] Same gesture and safeguards as
+                    // the destination detail screen: reveal, then a named
+                    // confirmation; no full swipe, since the file is really gone.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            pendingDelete = pkg
+                        } label: {
+                            PsycheLabel(AppLocalized("Delete"), icon: .trash)
+                        }
+                    }
+                    .settingsNovaListCardRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
+                }
+
+                if let errorText {
+                    Text(errorText)
+                        .foregroundStyle(PsycheColors.statusErrorText)
+                        .settingsSectionFooter()
+                }
             } footer: {
                 if !packages.isEmpty {
                     Text("Showing .psychebak files in this folder.")
                         .settingsSectionFooter()
                 }
             }
+            .listSectionSeparator(.hidden)
         }
         .listStyle(.plain)
         .settingsGroupedCanvas()

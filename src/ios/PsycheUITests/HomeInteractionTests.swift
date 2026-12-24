@@ -46,6 +46,8 @@ final class HomeInteractionTests: XCTestCase {
         search.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         search.typeText("Alpha")
+        XCTAssertEqual(search.value as? String, "Alpha")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
         XCTAssertTrue(history.waitForExistence(timeout: 6))
         XCTAssertTrue(alpha.exists)
         XCTAssertFalse(beta.exists || star.exists || empty.exists)

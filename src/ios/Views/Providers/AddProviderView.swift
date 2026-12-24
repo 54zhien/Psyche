@@ -787,63 +787,63 @@ struct AddProviderView: View {
     private var apiKeySection: some View {
         Group {
             Section {
-                    HStack {
-                        if showApiKeyPlaintext {
-                            TextField(keyPlaceholder, text: $apiKeyInput)
-                                .font(PsycheTypography.code)
-                                // [T-provider-label-keyboard] Same opt-out as the
-                                // SecureField below — the plaintext branch is the
-                                // SAME field, so leaving it undeclared would let
-                                // AutoFill re-attach the moment the user taps the
-                                // eye toggle.
-                                .textContentType(.oneTimeCode)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        } else {
-                            SecureField(keyPlaceholder, text: $apiKeyInput)
-                                // [T-provider-label-keyboard] Opt the credential
-                                // field OUT of AutoFill's password association.
-                                //
-                                // An undeclared SecureField carries `.password`
-                                // semantics, which makes iOS treat the enclosing
-                                // form as a login form and go looking for the
-                                // matching USERNAME field. It picks the nearest
-                                // preceding text field — here that is "Label" —
-                                // and hangs the "密码 / Password" AutoFill bar on
-                                // it, which is what the user sees and reports as
-                                // "the Label field opens a password keyboard".
-                                //
-                                // The earlier attempt at this fixed the wrong end:
-                                // `.textContentType(.none)` on the Label field does
-                                // NOT opt out of being chosen as the username half
-                                // of a pair — the association is driven by the
-                                // password field, so the declaration has to go
-                                // here. `.oneTimeCode` is the reliable "this is a
-                                // credential, but not a saveable account password"
-                                // marker: it suppresses the strong-password /
-                                // save-to-Keychain flow and the username pairing,
-                                // while SecureField keeps doing the masking.
-                                .textContentType(.oneTimeCode)
-                        }
-                        Button {
-                            showApiKeyPlaintext.toggle()
-                        } label: {
-                            PsycheIconView(systemName: showApiKeyPlaintext ? "eye.slash" : "eye", size: 17)
-                                .foregroundStyle(PsycheColors.iconSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(showApiKeyPlaintext ? AppLocalized("Hide") : AppLocalized("Show"))
+                HStack {
+                    if showApiKeyPlaintext {
+                        TextField(keyPlaceholder, text: $apiKeyInput)
+                            .font(PsycheTypography.code)
+                            // [T-provider-label-keyboard] Same opt-out as the
+                            // SecureField below — the plaintext branch is the
+                            // SAME field, so leaving it undeclared would let
+                            // AutoFill re-attach the moment the user taps the
+                            // eye toggle.
+                            .textContentType(.oneTimeCode)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } else {
+                        SecureField(keyPlaceholder, text: $apiKeyInput)
+                            // [T-provider-label-keyboard] Opt the credential
+                            // field OUT of AutoFill's password association.
+                            //
+                            // An undeclared SecureField carries `.password`
+                            // semantics, which makes iOS treat the enclosing
+                            // form as a login form and go looking for the
+                            // matching USERNAME field. It picks the nearest
+                            // preceding text field — here that is "Label" —
+                            // and hangs the "密码 / Password" AutoFill bar on
+                            // it, which is what the user sees and reports as
+                            // "the Label field opens a password keyboard".
+                            //
+                            // The earlier attempt at this fixed the wrong end:
+                            // `.textContentType(.none)` on the Label field does
+                            // NOT opt out of being chosen as the username half
+                            // of a pair — the association is driven by the
+                            // password field, so the declaration has to go
+                            // here. `.oneTimeCode` is the reliable "this is a
+                            // credential, but not a saveable account password"
+                            // marker: it suppresses the strong-password /
+                            // save-to-Keychain flow and the username pairing,
+                            // while SecureField keeps doing the masking.
+                            .textContentType(.oneTimeCode)
                     }
-                    .settingsNovaListCardRow()
-                } header: {
-                    Text("API Key")
-                        .psycheSectionHeaderText()
+                    Button {
+                        showApiKeyPlaintext.toggle()
+                    } label: {
+                        PsycheIconView(systemName: showApiKeyPlaintext ? "eye.slash" : "eye", size: 17)
+                            .foregroundStyle(PsycheColors.iconSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showApiKeyPlaintext ? AppLocalized("Hide") : AppLocalized("Show"))
                 }
+                .settingsNovaListCardRow()
+            } header: {
+                Text("API Key")
+                    .psycheSectionHeaderText()
+            }
+            .listSectionSeparator(.hidden)
 
             if selectedType != .antigravity {
                 customBaseURLSection
             }
-            .listSectionSeparator(.hidden)
 
             // API Format picker for OpenAI provider (hidden for voice-only templates)
             if !enteredViaVoiceTemplate, selectedType == .openAI || selectedType == .openAIResponses {

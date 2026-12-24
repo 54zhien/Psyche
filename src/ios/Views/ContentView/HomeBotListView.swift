@@ -320,58 +320,69 @@ private struct HomeBotListScrollBody: View {
             snapshot: snapshot, filter: activeHomeFilter,
             search: isSearching ? searchQuery : nil, timestamp: botTimestamp
         )
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let persistenceError = botStore.lastPersistenceError {
-                    persistenceWarningBanner(persistenceError)
-                }
-                if !isSearching && result.isEmpty && activeHomeFilter == nil {
-                    if didInitialLoad { noBotsEmptyCard }
-                } else {
-                    if !result.stars.isEmpty {
-                        HomeStarStrip(
-                            items: result.stars,
-                            motion: avatarMotion,
-                            memberBots: memberBots,
-                            statusForBot: { snapshot.status(for: $0) },
-                            onOpenBot: onOpenBot, onEditBot: onEditBot,
-                            onToggleBotPin: onTogglePin, onDeleteBot: onDeleteBot,
-                            onOpenRoom: onOpenRoom, onRoomSettings: onRoomSettings,
-                            onDeleteRoom: onDeleteRoom, onToggleRoomPin: onToggleRoomPin
-                        )
-                        .zIndex(1)
+        // Keep UIScrollView (and the keyboard it interacts with) mounted
+        // across the first character. Replacing the scroll view here
+        // resigns the dock's first responder in the middle of input.
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let persistenceError = botStore.lastPersistenceError {
+                        persistenceWarningBanner(persistenceError)
                     }
-                    if result.rows.isEmpty, activeHomeFilter != nil, !isSearching {
-                        Text("Nothing here yet")
-                            .foregroundStyle(PsycheColors.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 32)
-                            .accessibilityIdentifier("home.filter.empty")
-                    }
-                    ForEach(result.rows) { item in
-                        switch item {
-                        case .bot(let bot):
-                            botRow(bot, status: snapshot.status(for: bot), highlightQuery: isSearching ? searchQuery : nil)
-                        case .room(let room):
-                            roomRow(room, snapshot: snapshot, highlightQuery: isSearching ? searchQuery : nil)
+                    if !isSearching && result.isEmpty && activeHomeFilter == nil {
+                        if didInitialLoad { noBotsEmptyCard }
+                    } else {
+                        if !result.stars.isEmpty {
+                            HomeStarStrip(
+                                items: result.stars,
+                                motion: avatarMotion,
+                                memberBots: memberBots,
+                                statusForBot: { snapshot.status(for: $0) },
+                                onOpenBot: onOpenBot, onEditBot: onEditBot,
+                                onToggleBotPin: onTogglePin, onDeleteBot: onDeleteBot,
+                                onOpenRoom: onOpenRoom, onRoomSettings: onRoomSettings,
+                                onDeleteRoom: onDeleteRoom, onToggleRoomPin: onToggleRoomPin
+                            )
+                            .zIndex(1)
+                        }
+                        if result.rows.isEmpty, activeHomeFilter != nil, !isSearching {
+                            Text("Nothing here yet")
+                                .foregroundStyle(PsycheColors.textSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
+                                .accessibilityIdentifier("home.filter.empty")
+                        }
+                        ForEach(result.rows) { item in
+                            switch item {
+                            case .bot(let bot):
+                                botRow(bot, status: snapshot.status(for: bot), highlightQuery: isSearching ? searchQuery : nil)
+                            case .room(let room):
+                                roomRow(room, snapshot: snapshot, highlightQuery: isSearching ? searchQuery : nil)
+                            }
                         }
                     }
+                    if isSearching {
+                        HomeHistoryResults(query: searchQuery, hasNameMatches: !result.rows.isEmpty,
+                                           onOpenSession: onOpenSession, onOpenRoom: onOpenRoom)
+                    }
                 }
-                if isSearching {
-                    HomeHistoryResults(query: searchQuery, hasNameMatches: !result.rows.isEmpty,
-                                       onOpenSession: onOpenSession, onOpenRoom: onOpenRoom)
-                }
+                .padding(.top, topInset)
+                .padding(.bottom, bottomInset)
+                .id("home.roster.start")
+                // Store writes complete asynchronously. Animate the observed change,
+                // keeping streaming previews and status changes out of this transaction.
+                .animation(PsycheMotion.resolved(.spring(response: 0.36, dampingFraction: 0.86),
+                                                 reduceMotion: reduceMotion), value: result.stars.map(\.id))
             }
-            .padding(.top, topInset)
-            .padding(.bottom, bottomInset)
-            // Store writes complete asynchronously. Animate the observed change,
-            // keeping streaming previews and status changes out of this transaction.
-            .animation(PsycheMotion.resolved(.spring(response: 0.36, dampingFraction: 0.86),
-                                             reduceMotion: reduceMotion), value: result.stars.map(\.id))
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(isSearching ? .never : .interactively)
+            .onChange(of: searchQuery) { _ in
+                reader.scrollTo("home.roster.start", anchor: .top)
+            }
+            .onChange(of: activeHomeFilter) { _ in
+                reader.scrollTo("home.roster.start", anchor: .top)
+            }
         }
-        .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .id(isSearching)
         .onReceive(NotificationCenter.default.publisher(for: .botRoutinesDidChange).receive(on: RunLoop.main)) { _ in
             routineRevision &+= 1
         }
