@@ -1,5 +1,8 @@
 // Compile together with Views/DesignSystem/PsycheChatBubble.swift.
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 @main
 enum ChatBubbleLayoutChecks {
