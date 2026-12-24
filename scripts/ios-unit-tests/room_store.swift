@@ -3,6 +3,8 @@
 import Foundation
 import SQLite3
 
+func AppLocalized(_ value: String) -> String { value }
+
 struct AppLogger {
     let category: String
     func error(_ text: String) { print(text) }
@@ -45,6 +47,7 @@ final class ChatStore {
     func getBot(_ id: String) -> BotProfile? {
         ["a","b"].contains(id) ? BotProfile(id: id, name: "Peer") : nil
     }
+    func upsertBot(_ profile: BotProfile) -> Bool { fatalError("Unexpected member insertion") }
     func allSessionIds() -> [String] { [] }
     func getSession(_ id: String) -> ChatSession? { nil }
     func deleteSession(_ id: String) { fatalError("unexpected session") }
@@ -54,6 +57,23 @@ final class ChatStore {
 @main
 enum RoomStoreChecks {
     static func main() throws {
+        let scope = BackupCredentialScope(categories: [.environmentVariables], includeCredentials: true)
+        precondition(scope.environment && !scope.mcp && !scope.providers)
+        precondition(BackupCredentialScope.requiresPassphrase(categories: [.providers], includeCredentials: true))
+        precondition(!BackupCredentialScope.requiresPassphrase(categories: Set(BackupCategory.backupable), includeCredentials: false))
+        let scrubbed = try BackupCredentialScope.redactedMCP(["mcpServers": ["demo": [
+            "url": "secret-endpoint", "env": ["TOKEN": "secret-token"], "headers": ["X-Key": "secret-key"],
+            "args": ["secret-argument"], "futureTransportField": "secret", "enabled": true
+        ]]])
+        let data = try BackupCredentialScope.canonicalJSON(scrubbed)
+        precondition(String(decoding: data, as: UTF8.self) == #"{"mcpServers":{"demo":{"enabled":false}}}"#)
+        var file = BotRoomAttachment(kind: .file, fileName: "doc", mimeType: "text/plain", relativePath: "r/a.txt", fileSize: 1)
+        precondition(BackupRoomArchive.attachmentPath(roomId: "r", attachment: file) == "rooms/r/a.txt")
+        for path in ["r/../f", "other/a", "/etc", "r/.", "r/a\\b"] {
+            file.relativePath = path
+            precondition(BackupRoomArchive.attachmentPath(roomId: "r", attachment: file) == nil)
+        }
+        print("Backup credential scope, redaction and room paths passed.")
         let schema = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
         let store = ChatStore(schema: schema)
         let room = BotRoom(name: "Research", memberBotIds: ["b", "a"])
@@ -103,6 +123,35 @@ enum RoomStoreChecks {
         precondition(!store.upsertRoom(room))
         precondition(!store.appendRoomMessage(m))
         precondition(store.roomDeliveries().isEmpty)
+        let a = BotProfile(id: "a", name: "Peer", approvalMode: .full)
+        let b = BotProfile(id: "b", name: "Peer", approvalMode: .full)
+        let first = RoomSyncDocument(room: room, profiles: [a,b], messages: [m], editedAt: 1)
+        let later = BotRoomMessage(roomId: room.id, senderKind: .person, senderId: "user", senderName: "U", text: "New")
+        let second = RoomSyncDocument(room: changed, profiles: [a], messages: [later], editedAt: 2)
+        let combined = try first.merged(with: second)
+        precondition(combined.room.memberBotIds == ["a"])
+        precondition(combined.messages.map(\.id) == [m.id, later.id])
+        precondition(combined.members.first?.profile.approvalMode == .ask)
+        let peer = ChatStore(schema: schema)
+        try peer.receiveRoomDocument(combined, replacing: nil)
+        let snapshot = try peer.roomDocument(room.id)!
+        precondition(snapshot.messages.count == 2 && snapshot.room.memberBotIds == ["a"])
+        peer.markRoomSynced(room.id, version: "v1")
+        precondition(peer.roomCloudVersion(room.id) == "v1")
+        let offline = BotRoomMessage(roomId: room.id, senderKind: .person, senderId: "user", senderName: "U", text: "Offline")
+        precondition(peer.appendRoomMessage(offline))
+        do { try peer.applyCloudDeletion(room.id, expected: snapshot); fatalError("stale deletion") }
+        catch RoomSyncDocument.Conflict.changedLocally {}
+        do { try peer.receiveRoomDocument(combined, replacing: snapshot); fatalError("stale merge") }
+        catch RoomSyncDocument.Conflict.changedLocally {}
+        precondition(peer.getRoom(room.id) != nil)
+        let again = try combined.merged(with: first)
+        precondition(again == combined)
+        let duplicate = BotRoomMessage(id: m.id, roomId: room.id, senderKind: .person,
+            senderId: "user", senderName: "U", text: "different")
+        let conflicting = RoomSyncDocument(room: room, profiles: [a,b], messages: [duplicate], editedAt: 1)
+        do { _ = try combined.merged(with: conflicting); fatalError("conflicting IDs must fail closed") }
+        catch RoomSyncDocument.Conflict.inconsistentHistory {}
         print("Room SQLite, delivery recovery, search pagination and restore checks passed.")
     }
 }

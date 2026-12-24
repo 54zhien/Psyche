@@ -1578,7 +1578,7 @@ struct BotRoomSettingsSheet: View {
         updated.turnsPerMember = turnsPerMember
         updated.holds = updated.holds.filter { updated.memberBotIds.contains($0.key) }
 
-        let result = await botRoomStore.updateRoom(updated)
+        let result = await botRoomStore.updateRoom(updated, expectedMembers: room.memberBotIds)
         switch result {
         case .success:
             dismiss()

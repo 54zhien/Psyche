@@ -55,6 +55,20 @@ extension ChatStore {
         return true
     }
 
+    // Roster check and session creation must share a single actor turn.
+    func liveRoomSession(botId: String, roomId: String, roomName: String, modelId: String) -> ChatSession? {
+        guard !Task.isCancelled, canRunRoomTurn(roomId: roomId, botId: botId) else { return nil }
+        let worker = ensureBotRoomSession(botId: botId, roomId: roomId, roomName: roomName, modelId: modelId)
+        guard let stored = getSession(worker.id), stored.source == "room", stored.botId == botId else { return nil }
+        return stored
+    }
+
+    func recordLiveRoomActivity(roomId: String, entry: BotRoomActivityEntry) -> BotRoom? {
+        guard var current = getRoom(roomId), current.memberBotIds.contains(entry.botId) else { return nil }
+        current.recordActivity(entry)
+        return upsertRoom(current) ? current : nil
+    }
+
     func claimRoomDelivery(messageId: String, botId: String) -> Bool {
         roomWrite("""
             UPDATE bot_room_deliveries SET state = 'running'
@@ -105,15 +119,22 @@ extension ChatStore {
         return upsertRoom(room)
     }
 
-    func saveRoomEdit(_ room: BotRoom, expectedMembers: [String]) -> Bool {
+    func saveRoomEdit(_ room: BotRoom, expectedMembers: [String], userEdit: Bool = true) -> Bool {
         guard let current = getRoom(room.id), current.memberBotIds == expectedMembers else { return false }
-        return upsertRoom(room)
+        return roomTransaction {
+            upsertRoom(room) && (!userEdit || stampRoomEdit(room.id))
+        }
+    }
+
+    @discardableResult
+    func stampRoomEdit(_ id: String, at date: Double = Date().timeIntervalSince1970) -> Bool {
+        roomWrite("INSERT OR REPLACE INTO bot_room_edits (room_id,edited_at) VALUES (?,?)", [id, String(date)])
     }
 
     func commitRoomPost(_ message: BotRoomMessage, in room: BotRoom, targets: [String],
                         allowingMain: Bool = false) -> Bool {
         roomTransaction {
-            guard var current = getRoom(room.id), current.memberBotIds == room.memberBotIds else { return false }
+            guard !Task.isCancelled, var current = getRoom(room.id), current.memberBotIds == room.memberBotIds else { return false }
             current.threadClosed = false
             current.threadClosedByBotId = nil
             current.threadClosedByName = nil
@@ -134,6 +155,8 @@ extension ChatStore {
         guard var room = getRoom(roomId) else { return nil }
         room.deliveries = []
         room.activities = []
+        room.pointed = nil
+        room.steerAddressee = nil
         return (room, listRoomMessages(roomId: roomId, limit: Int(Int32.max)))
     }
 
@@ -150,8 +173,12 @@ extension ChatStore {
                 var restored = room
                 restored.activities = []
                 restored.deliveries = []
+                restored.steerAddressee = nil
+                restored.pointed = nil
+                restored.postBudget = .empty
                 guard roomWrite("DELETE FROM bot_room_deletions WHERE room_id = ?", [room.id]),
-                      upsertRoom(restored) else { return false }
+                      roomWrite("DELETE FROM bot_room_cloud_state WHERE room_id = ?", [room.id]),
+                      upsertRoom(restored), stampRoomEdit(room.id) else { return false }
             }
             for message in messages {
                 if let existing = roomTrigger(roomId: room.id, messageId: message.id) {

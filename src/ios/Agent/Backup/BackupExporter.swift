@@ -506,7 +506,63 @@ actor BackupExporter {
             BackupExportJournal.finish(backupId: marker.backupId)
             return nil
         }
+        guard stagingIsCompleteAtCategoryBoundaries(staging) else {
+            logger.info("[Backup] interrupted category or missing staged blob; starting fresh")
+            BackupExportJournal.finish(backupId: marker.backupId)
+            return nil
+        }
         return marker
+    }
+
+    /// A category is the unit of resume. Partial JSONL shards, index rows or
+    /// streamed blobs cannot be adopted safely, since rerunning the category
+    /// would leave duplicate records or references to a temporary ZIP.
+    private static func stagingIsCompleteAtCategoryBoundaries(_ staging: URL) -> Bool {
+        let fm = FileManager.default
+        let dataDir = staging.appendingPathComponent("data")
+        let names: [(String, BackupCategory)] = [
+            ("sessions", .chats), ("messages", .chats), ("folders", .chats),
+            ("compact_markers", .chats), ("rooms", .chats), ("room_messages", .chats),
+            ("bots", .bots), ("skills", .skills), ("memory", .memory),
+            ("provider_config", .providers), ("thinking_rules", .providers),
+            ("sub_agents", .providers), ("mcp_servers", .mcpServers),
+            ("env_vars", .environmentVariables), ("voice_correction", .voiceCorrections)
+        ]
+        if let files = fm.enumerator(at: dataDir, includingPropertiesForKeys: [.isRegularFileKey]) {
+            for case let file as URL in files {
+                guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+                guard let category = names.first(where: {
+                    file.lastPathComponent == $0.0 + ".jsonl" ||
+                    file.lastPathComponent.hasPrefix($0.0 + "-") ||
+                    file.lastPathComponent == $0.0 + ".json" ||
+                    (file.deletingLastPathComponent().lastPathComponent == "memory" && $0.1 == .memory)
+                })?.1, BackupExportJournal.completedStat(category, in: staging) != nil else { return false }
+            }
+        }
+        let indexURL = staging.appendingPathComponent("files.index.jsonl")
+        var hashes = Set<String>()
+        if fm.fileExists(atPath: indexURL.path) {
+            guard let data = try? Data(contentsOf: indexURL) else { return false }
+            for line in data.split(separator: 0x0A) {
+                guard let entry = try? JSONDecoder().decode(BackupFileIndexEntry.self, from: Data(line)),
+                      let category = BackupCategory(rawValue: entry.category),
+                      BackupExportJournal.completedStat(category, in: staging) != nil else { return false }
+                if let hash = entry.sha256 {
+                    guard BackupRoomArchive.isDigest(hash),
+                          fm.fileExists(atPath: staging.appendingPathComponent(BackupBlobStore.packagePath(for: hash)).path)
+                    else { return false }
+                    hashes.insert(hash)
+                }
+            }
+        }
+        if let blobs = fm.enumerator(at: staging.appendingPathComponent("blobs"),
+                                     includingPropertiesForKeys: [.isRegularFileKey]) {
+            for case let file as URL in blobs {
+                if (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+                   !hashes.contains(file.lastPathComponent) { return false }
+            }
+        }
+        return true
     }
 
     /// True when any `.enc` member already exists under `staging` (the
@@ -634,8 +690,8 @@ actor BackupExporter {
             try folders.write(BackupRecordEnvelope(t: "FolderV2", d: folder))
         }
 
-        let roomWriter = BackupJSONLWriter(directory: dataDir, baseName: "rooms")
-        let roomMessages = BackupJSONLWriter(directory: dataDir, baseName: "room_messages")
+        let roomWriter = BackupJSONLWriter(directory: dataDir, baseName: "rooms", preciseDates: true)
+        let roomMessages = BackupJSONLWriter(directory: dataDir, baseName: "room_messages", preciseDates: true)
         defer { try? roomWriter.close(); try? roomMessages.close() }
         var attachmentPaths = Set<String>()
         for listed in rooms where listed.createdAt <= snapshotAt {
@@ -924,12 +980,13 @@ actor BackupExporter {
             if fm.fileExists(atPath: stagedURL.path) {
                 let original = try Data(contentsOf: MCPStore.syncFileURL)
                 guard let raw = try JSONSerialization.jsonObject(with: original) as? [String: Any],
+                      let servers = raw["mcpServers"] as? [String: Any],
                       let staged = try JSONSerialization.jsonObject(with: Data(contentsOf: stagedURL)) as? [String: Any],
                       try BackupCredentialScope.canonicalJSON(BackupCredentialScope.redactedMCP(raw))
                         == BackupCredentialScope.canonicalJSON(staged) else {
                     throw BackupError.writeFailed("MCP configuration changed during backup. Start a new backup.", underlying: nil)
                 }
-                mcpData = original
+                mcpData = try BackupCredentialScope.canonicalJSON(["mcpServers": servers])
             }
         }
         var envNames = Set<String>()
@@ -1528,33 +1585,4 @@ actor BackupExporter {
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
     }()
-}
-
-/// Room attachment paths are scoped to their owning room, even when a
-/// package contains a malicious or damaged relative path.
-enum BackupRoomArchive {
-    static func validRoomId(_ id: String) -> Bool {
-        !id.isEmpty && id.unicodeScalars.count <= 96 &&
-            id.unicodeScalars.allSatisfy {
-                CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_"
-            }
-    }
-
-    static func attachmentPath(roomId: String, attachment: BotRoomAttachment) -> String? {
-        guard validRoomId(roomId) else { return nil }
-        let parts = attachment.relativePath.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 2, String(parts[0]) == roomId else { return nil }
-        let name = String(parts[1])
-        guard !name.isEmpty, name != ".", name != "..", !name.contains(".."),
-              name.unicodeScalars.allSatisfy({
-                  CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" || $0 == "."
-              }) else { return nil }
-        return "rooms/\(roomId)/\(name)"
-    }
-
-    static func isDigest(_ value: String) -> Bool {
-        value.utf8.count == 64 && value.utf8.allSatisfy {
-            (48...57).contains($0) || (97...102).contains($0)
-        }
-    }
 }

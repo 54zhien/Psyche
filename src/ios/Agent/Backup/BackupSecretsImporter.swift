@@ -151,6 +151,13 @@ enum BackupSecretsImporter {
                     value, instanceId: p.instanceId, account: "oauth-gcp-project")
                 wrote = true
             }
+            if let b64 = p.oauthBaseURL, let value = decode(b64),
+               ProviderKeychainHelper.loadOAuthString(
+                   instanceId: p.instanceId, account: "oauth-base-url") == nil {
+                ProviderKeychainHelper.saveOAuthString(
+                    value, instanceId: p.instanceId, account: "oauth-base-url")
+                wrote = true
+            }
             // The structured OAuth blob is stored under a per-provider-type
             // Codable. It is written back as raw JSON under the same Keychain
             // account, so the importer doesn't have to switch on every provider
@@ -172,19 +179,24 @@ enum BackupSecretsImporter {
         guard let secrets = read(from: root) else { return nil }
         var result = Result()
         for m in secrets.mcpOAuth where serverIds.contains(m.serverId) {
-            if MCPOAuthController.tokens(server: m.serverId) == nil,
-               let raw = Data(base64Encoded: m.token),
-               let tokens = try? JSONDecoder().decode(
-                   MCPOAuthController.StoredTokens.self, from: raw) {
-                MCPOAuthController.restoreTokens(tokens, server: m.serverId)
-                result.mcpOAuthRestored += 1
-            } else {
-                result.mcpOAuthSkippedExisting += 1
+            var wrote = false
+            if let encoded = m.token {
+                if MCPOAuthController.tokens(server: m.serverId) == nil,
+                   let raw = Data(base64Encoded: encoded),
+                   let tokens = try? JSONDecoder().decode(
+                       MCPOAuthController.StoredTokens.self, from: raw) {
+                    MCPOAuthController.restoreTokens(tokens, server: m.serverId)
+                    wrote = true
+                } else {
+                    result.mcpOAuthSkippedExisting += 1
+                }
             }
             if let b64 = m.clientSecret, let secret = decode(b64),
                MCPOAuthController.clientSecret(server: m.serverId) == nil {
                 MCPOAuthController.setClientSecret(secret, server: m.serverId)
+                wrote = true
             }
+            if wrote { result.mcpOAuthRestored += 1 }
         }
 
         return result

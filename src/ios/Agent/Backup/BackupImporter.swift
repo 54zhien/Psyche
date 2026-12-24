@@ -205,8 +205,8 @@ actor BackupImporter {
         progress?(AppLocalized("Preparing…"))
         try preflight(manifest: manifest, options: options)
 
-        let wanted = options.categories
-            ?? Set(manifest.categories.keys.compactMap(BackupCategory.init(rawValue:)))
+        let available = Set(manifest.categories.keys.compactMap(BackupCategory.init(rawValue:)))
+        let wanted = options.categories.map { $0.intersection(available) } ?? available
 
         // Index the package's file tree once; every file-carrying category
         // filters this rather than re-reading the index per category.

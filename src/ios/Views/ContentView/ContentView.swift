@@ -167,6 +167,7 @@ struct ContentView: View {
     @State var homeDockClearance: CGFloat = 0
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
+    @State var historySessionTarget: HistorySessionTarget?
     /// The visible compact conversation, either the Nova root or a pushed chat.
     @State var currentStackSessionId: String?
     /// Outgoing pushed destination used to suspend its VM during a stack change.
@@ -570,6 +571,7 @@ struct ContentView: View {
             if let top {
                 novaChatAppeared(top, isPushed: true)
             } else if navigationPath.isEmpty {
+                historySessionTarget = nil
                 AIChatViewModel.activeSessionId = nil
                 AlwaysOnController.shared.chatSelectionChanged(to: nil)
                 currentStackSessionId = nil

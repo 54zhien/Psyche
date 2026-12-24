@@ -28,12 +28,9 @@ struct BackupSettingsView: View {
     /// §3.4 per-file cap, in MB. Persisted so the choice survives leaving the
     /// screen — it is a preference, not a per-run decision.
     ///
-    /// Default 100 MB rather than §3.4's "unlimited": an unlimited backup of a
-    /// chat history with large attachments can run to many GB, which is slow to
-    /// produce and awkward to move around. A file over the cap is NOT silently
-    /// dropped — it leaves a tombstone the restore surfaces — so the trade-off
-    /// is visible rather than lossy-and-quiet.
-    @AppStorage("backup.maxFileSizeMB") private var maxFileSizeMB: Int = 100
+    /// Full migrations include files of every size by default. A chosen cap
+    /// records excluded files so the restore can report them.
+    @AppStorage("backup.maxFileSizeMB") private var maxFileSizeMB: Int = 0
 
     /// Sentinel for "no cap" (§3.4's `maxFileBytes == nil`).
     static let unlimitedTag = 0

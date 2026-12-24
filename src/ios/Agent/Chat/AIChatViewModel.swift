@@ -738,6 +738,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
 
     @Published var messages: [ChatMessage] = []
     var pendingHistoryMessageId: String?
+    var historyNavigationReady = false
     var highlightedHistoryMessageId: UUID?
     @Published var historyTargetMissing = false
     let historyNavigationSignal = PassthroughSubject<Void, Never>()

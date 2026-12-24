@@ -69,7 +69,10 @@ extension AIChatViewModel {
         defer {
             isLoadingSession = false
             hasCompletedInitialLoad = true
-            if pendingHistoryMessageId != nil { historyNavigationSignal.send() }
+            if pendingHistoryMessageId != nil {
+                historyNavigationReady = true
+                historyNavigationSignal.send()
+            }
         }
 
         // Loop detector state is per-runtime; reload of a session clears it.

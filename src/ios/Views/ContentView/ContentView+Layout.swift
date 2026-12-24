@@ -2,11 +2,15 @@ import SwiftUI
 
 enum HomeNavRoute: Hashable {
     case room(String)
-    case historySession(session: String, message: String)
     case historyRoom(room: String, message: String)
     case newRoom
     case inbox
     case settings
+}
+
+struct HistorySessionTarget: Equatable {
+    let session: String
+    let message: String
 }
 
 enum HomeFilterKind: String, CaseIterable, Identifiable {
@@ -60,6 +64,7 @@ extension ContentView {
 
     private func pushedSessionChat(_ id: String) -> some View {
         sessionChat(id)
+            .id(historySessionTarget?.session == id ? id + ":" + (historySessionTarget?.message ?? "") : id)
             .environment(\.novaNewChatAction, { startNewNovaChat() })
             .onAppear {
                 novaChatAppeared(id, isPushed: true)
@@ -85,9 +90,6 @@ extension ContentView {
             }
         case .room(let roomId):
             BotRoomChatView(roomId: roomId)
-        case .historySession(let session, let message):
-            AIChatView(sessionId: session, historyMessageId: message)
-                .id(session + ":" + message)
         case .historyRoom(let room, let message):
             BotRoomChatView(roomId: room, historyMessageId: message)
                 .id(room + ":" + message)
@@ -117,7 +119,8 @@ extension ContentView {
             // the existing StateObject stays mounted. Pass the real ID so a
             // later appearance can recover the same VM from the cache.
             AIChatView(sessionId: persistedSessionId(for: id),
-                       draftId: Self.isNewSessionId(id) ? id : nil)
+                       draftId: Self.isNewSessionId(id) ? id : nil,
+                       historyMessageId: historySessionTarget?.session == id ? historySessionTarget?.message : nil)
         }
     }
 }

@@ -278,8 +278,9 @@ extension BackupImporter {
         -> (created: Set<String>, imported: Int, skipped: Int, unreadable: Int,
             files: Int, bytes: Int64, missing: Int) {
         let dataDir = root.appendingPathComponent("data", isDirectory: true)
-        let rooms = readJSONL(dataDir, base: "rooms", as: BotRoom.self)
-        let messages = Dictionary(grouping: readJSONL(dataDir, base: "room_messages", as: BotRoomMessage.self),
+        let rooms = readJSONL(dataDir, base: "rooms", as: BotRoom.self, preciseDates: true)
+        let messages = Dictionary(grouping: readJSONL(dataDir, base: "room_messages", as: BotRoomMessage.self,
+                                                       preciseDates: true),
                                   by: \.roomId)
         let store = ChatStore.shared
         let fm = FileManager.default
@@ -846,21 +847,30 @@ extension BackupImporter {
         }
         var localServers = local["mcpServers"] as? [String: Any] ?? [:]
         var inserted = Set<String>()
+        var matching = Set<String>()
         for (id, server) in servers {
-            guard localServers[id] == nil else { report.skipped += 1; continue }
+            if let existing = localServers[id] {
+                if try BackupCredentialScope.canonicalJSON(existing) == BackupCredentialScope.canonicalJSON(server) {
+                    matching.insert(id)
+                }
+                report.skipped += 1
+                continue
+            }
             localServers[id] = server
             inserted.insert(id)
             report.imported += 1
         }
-        guard !inserted.isEmpty else { return report }
-        local["mcpServers"] = localServers
-        try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try BackupCredentialScope.canonicalJSON(local).write(to: dst, options: .atomic)
+        if !inserted.isEmpty {
+            local["mcpServers"] = localServers
+            try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try BackupCredentialScope.canonicalJSON(local).write(to: dst, options: .atomic)
+        }
         // The store caches servers in memory; scanExternalChanges reloads from
         // disk, stamps updatedAt and marks each changed server dirty.
+        let credentialIds = inserted.union(matching)
         let creds = await MainActor.run {
             MCPStore.shared.scanExternalChanges()
-            return BackupSecretsImporter.restoreMCP(from: root, serverIds: inserted)
+            return BackupSecretsImporter.restoreMCP(from: root, serverIds: credentialIds)
         }
         report.credentialsRestored = creds?.mcpOAuthRestored ?? 0
         report.credentialsKept = creds?.mcpOAuthSkippedExisting ?? 0
@@ -1152,14 +1162,15 @@ extension BackupImporter {
     }
 
     /// Read every shard of a JSONL stream, unwrapping the `t`/`v`/`d` envelope.
-    func readJSONL<T: Codable>(_ dir: URL, base: String, as type: T.Type) -> [T] {
+    func readJSONL<T: Codable>(_ dir: URL, base: String, as type: T.Type,
+                               preciseDates: Bool = false) -> [T] {
         let fm = FileManager.default
         let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
             .filter { $0 == "\(base).jsonl" || ($0.hasPrefix("\(base)-") && $0.hasSuffix(".jsonl")) }
             .sorted()
 
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = preciseDates ? .secondsSince1970 : .iso8601
         var out: [T] = []
         for name in names {
             guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { continue }

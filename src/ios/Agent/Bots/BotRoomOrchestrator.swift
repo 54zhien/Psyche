@@ -34,6 +34,7 @@ final class BotRoomOrchestrator: ObservableObject {
     /// lock for a room; the turn's `defer` releases them only if it still owns
     /// the token.
     private var activeTurnTokens: [String: UUID] = [:]
+    private var toolPostsByTurn: [UUID: [BotRoomMessage]] = [:]
     private var activeRuntimeByRoom: [String: (sessionId: String, prompt: String)] = [:]
     private var submissionGates: [String: SubmissionGate] = [:]
     private var stopVersions: [String: UUID] = [:]
@@ -238,9 +239,15 @@ final class BotRoomOrchestrator: ObservableObject {
         roomId: String,
         fromBot: BotProfile,
         text: String,
-        triggerResponders: Bool = true
+        triggerResponders: Bool = true,
+        sourceSessionId: String? = nil
     ) async -> (ok: Bool, message: String, messageId: String?) {
         let version = stopVersions[roomId]
+        let sameWorker = sourceSessionId == BotRoom.sessionId(roomId: roomId, botId: fromBot.id)
+        let turn = sameWorker ? activeTurnTokens[roomId] : nil
+        if sameWorker && (turn == nil || activeSpeakerByRoom[roomId] != fromBot.id) {
+            return (false, "This room turn has ended.", nil)
+        }
         if fromBot.isPrivate {
             return (false, "Private Bots cannot post to group rooms.", nil)
         }
@@ -313,8 +320,12 @@ final class BotRoomOrchestrator: ObservableObject {
             triggerResponders && $0.id != fromBot.id && room.holds[$0.id] == nil && !$0.isPrivate && !$0.isHidden
         }
         guard version == stopVersions[roomId], !Task.isCancelled,
-              await ChatStore.shared.commitRoomPost(message, in: room, targets: targets.map(\.id), allowingMain: true)
+              !sameWorker || activeTurnTokens[roomId] == turn,
+              await ChatStore.shared.commitRoomPost(message, in: room, targets: targets.map(\.id), allowingMain: !sameWorker)
         else { return (false, "Could not save the room message.", nil) }
+        if let turn, activeTurnTokens[roomId] == turn {
+            toolPostsByTurn[turn, default: []].append(message)
+        }
         if !targets.isEmpty, version == stopVersions[roomId] {
             enqueueMentionBatch(roomId: roomId, targets: targets, triggerMessage: message)
         } else if !targets.isEmpty {
@@ -452,6 +463,7 @@ final class BotRoomOrchestrator: ObservableObject {
         await recordActivity(roomId: room.id, botId: bot.id, activity: .working)
         defer {
             releaseTurnLevel()
+            toolPostsByTurn.removeValue(forKey: turnToken)
             // A stopped turn can unwind after a newer turn has already claimed
             // the room's speaker slot and member lock — only the current owner
             // releases them.
@@ -498,12 +510,11 @@ final class BotRoomOrchestrator: ObservableObject {
         guard !Task.isCancelled, await ChatStore.shared.canRunRoomTurn(roomId: room.id, botId: bot.id) else {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
         }
-        let roomSession = await ChatStore.shared.ensureBotRoomSession(
-            botId: bot.id,
-            roomId: room.id,
-            roomName: room.name,
-            modelId: modelId
-        )
+        guard let roomSession = await ChatStore.shared.liveRoomSession(
+            botId: bot.id, roomId: room.id, roomName: room.name, modelId: modelId
+        ) else {
+            return failure(AppLocalized("Couldn’t save the group chat. Check its members and try again."))
+        }
 
         // Stage every attachment referenced by the transcript into this Bot's
         // `/var/psyche/attachments` directory so file/terminal tools can read it.
@@ -582,7 +593,6 @@ final class BotRoomOrchestrator: ObservableObject {
             return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
         }
         activeRuntimeByRoom[room.id] = (roomSession.id, prompt)
-        let runtimeStartedAt = Date()
         let source = runtime.sendTurn(BotTurnRequest(
             botId: bot.id,
             sessionId: roomSession.id,
@@ -680,12 +690,8 @@ final class BotRoomOrchestrator: ObservableObject {
 
         // A tool may already have posted to this room. Do not duplicate its
         // message or add a failure notice after the bot has delivered an answer.
-        let delivered = await ChatStore.shared.listRoomMessages(roomId: room.id, limit: 100).filter {
-            $0.senderKind == .bot && $0.senderId == bot.id && $0.createdAt >= runtimeStartedAt
-        }
-        guard !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
-            return StepExecutionOutcome(posted: false, passed: false, cancelled: true)
-        }
+        // A scheduled routine from this Bot is unrelated to this turn.
+        let delivered = toolPostsByTurn[turnToken] ?? []
         let disposition = BotRoomEngine.roomReplyDisposition(finalText, explicitlyAddressed: directlyAddressed)
         if timeoutFlag.fired || failed || disposition == .unanswered {
             if !delivered.isEmpty {

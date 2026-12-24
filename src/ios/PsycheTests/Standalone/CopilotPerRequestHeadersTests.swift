@@ -200,7 +200,9 @@ check("it reads CopilotTokenStorage",
 // The `default:` is what silently swallowed Copilot — the compiler could not
 // flag the missing case. Enumerating the remainder restores that protection.
 check("the switch no longer ends in a catch-all default",
-      backup.contains("case .antigravity, .openAIResponses, .openRouter, .unsupported:"))
+      backup.contains("case .antigravity:")
+      && backup.contains("case .openAI, .openAIResponses:")
+      && backup.contains("case .openRouter, .unsupported:"))
 
 // MARK: - 8. Single-flight defer ordering
 

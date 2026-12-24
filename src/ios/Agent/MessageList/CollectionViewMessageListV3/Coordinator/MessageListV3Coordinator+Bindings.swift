@@ -283,7 +283,8 @@ extension CollectionViewMessageListV3.Coordinator {
                         self.hasPendingSnapshot = false
                         self.applySnapshot(messages: msgs, caller: "bind3-sessionLoad")
                     }
-                    if isFirstLoad {
+                    if isFirstLoad, self.vm?.pendingHistoryMessageId == nil,
+                       self.vm?.highlightedHistoryMessageId == nil {
                         // First load: scroll to bottom and clamp.
                         // 8s window (was 2s) so async video thumbnail
                         // generation can complete and the cell-height

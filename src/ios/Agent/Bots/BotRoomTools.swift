@@ -312,7 +312,8 @@ extension AIChatViewModel {
             roomId: targetRoom.id,
             fromBot: selfBot,
             text: message,
-            triggerResponders: triggerResponders
+            triggerResponders: triggerResponders,
+            sourceSessionId: sessionId
         )
 
         if outcome.ok {

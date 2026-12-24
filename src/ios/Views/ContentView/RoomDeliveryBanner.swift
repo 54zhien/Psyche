@@ -49,7 +49,7 @@ struct RoomDeliveryBanner: View {
             .alert("Review room task", isPresented: Binding(
                 get: { selected != nil }, set: { if !$0 { selected = nil } }
             ), presenting: selected) { item in
-                Button(item.state == .unstarted ? "Continue" : "Retry") {
+                Button(item.state == .unstarted ? AppLocalized("Continue") : AppLocalized("Retry")) {
                     Task { await BotRoomOrchestrator.shared.retry(item) }
                 }
                 Button("Dismiss", role: .destructive) {

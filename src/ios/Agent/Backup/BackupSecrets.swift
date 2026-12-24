@@ -4,11 +4,8 @@ private let logger = AppLogger(category: "Backup")
 
 /// The credential section of a backup package (docs/backup-restore-design.md §5.4).
 ///
-/// **Stage 3a scope: the values are base64-encoded, NOT encrypted.** §5's
-/// AES-256-GCM/Argon2id layer is a later step, so a package produced now
-/// contains credentials that anyone can decode with a base64 tool. The manifest
-/// reports `encrypted: false` and `includesCredentials: true` so this is stated
-/// rather than implied — see `BackupExporter.exportProviders`.
+/// The base64 strings below encode the fields for compatibility with older
+/// readers. New exports include the whole member only under backup encryption.
 ///
 /// Field names and encoding are NOT invented here. They match the existing
 /// cross-platform provider-share format on both ends:
@@ -67,10 +64,11 @@ struct BackupSecrets: Codable {
         var oauthToken: String?
         var oauthEmail: String?
         var oauthGcpProject: String?
+        var oauthBaseURL: String?
 
         var isEmpty: Bool {
             apiKey == nil && manualOAuthToken == nil && oauthToken == nil
-                && oauthEmail == nil && oauthGcpProject == nil
+                && oauthEmail == nil && oauthGcpProject == nil && oauthBaseURL == nil
         }
     }
 
@@ -85,7 +83,7 @@ struct BackupSecrets: Codable {
     struct MCPOAuthSecret: Codable {
         let serverId: String
         /// base64 of the JSON token blob.
-        let token: String
+        var token: String?
         /// base64 of the client secret, when one was issued.
         var clientSecret: String?
     }
@@ -132,7 +130,7 @@ enum BackupSecretsCollector {
             if let blob = oauthTokenBlob(for: instance) {
                 secret.oauthToken = blob.base64EncodedString()
             }
-            if instance.providerType == .gemini {
+            if instance.providerType == .gemini || instance.providerType == .antigravity {
                 if let email = ProviderKeychainHelper.loadOAuthString(
                     instanceId: instance.id, account: "oauth-email") {
                     secret.oauthEmail = b64(email)
@@ -140,6 +138,10 @@ enum BackupSecretsCollector {
                 if let project = ProviderKeychainHelper.loadOAuthString(
                     instanceId: instance.id, account: "oauth-gcp-project") {
                     secret.oauthGcpProject = b64(project)
+                }
+                if let base = ProviderKeychainHelper.loadOAuthString(
+                    instanceId: instance.id, account: "oauth-base-url") {
+                    secret.oauthBaseURL = b64(base)
                 }
             }
 
@@ -157,15 +159,16 @@ enum BackupSecretsCollector {
 
         // MCPServerConfig.id IS the servers.json key / server name — the same
         // string MCPOAuthController keys its Keychain accounts by.
-        for server in scope.mcp ? MCPStore.shared.servers : [] where mcpIds.contains(server.id) {
-            guard let tokens = MCPOAuthController.tokens(server: server.id),
-                  let data = try? JSONEncoder().encode(tokens) else { continue }
-            var item = BackupSecrets.MCPOAuthSecret(
-                serverId: server.id, token: data.base64EncodedString())
-            if let cs = MCPOAuthController.clientSecret(server: server.id), !cs.isEmpty {
+        for id in scope.mcp ? mcpIds : [] {
+            var item = BackupSecrets.MCPOAuthSecret(serverId: id)
+            if let tokens = MCPOAuthController.tokens(server: id),
+               let data = try? JSONEncoder().encode(tokens) {
+                item.token = data.base64EncodedString()
+            }
+            if let cs = MCPOAuthController.clientSecret(server: id), !cs.isEmpty {
                 item.clientSecret = b64(cs)
             }
-            out.mcpOAuth.append(item)
+            if item.token != nil || item.clientSecret != nil { out.mcpOAuth.append(item) }
         }
 
         logger.info("[Backup] secrets collected providers=\(out.providers.count) envVars=\(out.envVars.count) mcpOAuth=\(out.mcpOAuth.count)")
@@ -179,7 +182,7 @@ enum BackupSecretsCollector {
         case .anthropic:
             return ProviderKeychainHelper.loadOAuthToken(instanceId: id, as: ClaudeTokenStorage.self)
                 .flatMap { try? JSONEncoder().encode($0) }
-        case .openAI:
+        case .openAI, .openAIResponses:
             return ProviderKeychainHelper.loadOAuthToken(instanceId: id, as: CodexTokenStorage.self)
                 .flatMap { try? JSONEncoder().encode($0) }
         case .gemini:
@@ -205,7 +208,10 @@ enum BackupSecretsCollector {
             // hand, the same way.
             return ProviderKeychainHelper.loadOAuthToken(instanceId: id, as: CopilotTokenStorage.self)
                 .flatMap { try? JSONEncoder().encode($0) }
-        case .antigravity, .openAIResponses, .openRouter, .unsupported:
+        case .antigravity:
+            return ProviderKeychainHelper.loadOAuthToken(instanceId: id, as: AntigravityTokenStorage.self)
+                .flatMap { try? JSONEncoder().encode($0) }
+        case .openRouter, .unsupported:
             return nil
         }
     }
@@ -215,20 +221,7 @@ enum BackupSecretsCollector {
     }
 }
 
-/// Defines which credential stores a backup may read or restore.
-struct BackupCredentialScope {
-    let categories: Set<BackupCategory>
-    let includeCredentials: Bool
-
-    var providers: Bool { includeCredentials && categories.contains(.providers) }
-    var environment: Bool { includeCredentials && categories.contains(.environmentVariables) }
-    var mcp: Bool { includeCredentials && categories.contains(.mcpServers) }
-
-    static func requiresPassphrase(categories: Set<BackupCategory>, includeCredentials: Bool) -> Bool {
-        let scope = Self(categories: categories, includeCredentials: includeCredentials)
-        return scope.providers || scope.environment || scope.mcp
-    }
-
+extension BackupCredentialScope {
     /// Free-form endpoints, headers and bodies can contain credentials under
     /// arbitrary names. Keep them out of the ordinary configuration file.
     static func redactedProviderConfig(_ source: ProviderConfig) -> ProviderConfig {
@@ -247,30 +240,6 @@ struct BackupCredentialScope {
             return clean
         }
         return config
-    }
-
-    /// Allowlist bookkeeping fields. Unknown transport fields may contain
-    /// credentials too. A stripped server remains disabled until configured.
-    static func redactedMCP(_ source: [String: Any]) throws -> [String: Any] {
-        guard let servers = source["mcpServers"] as? [String: Any] else {
-            throw BackupError.writeFailed("Invalid MCP configuration", underlying: nil)
-        }
-        var clean: [String: [String: Any]] = [:]
-        for (id, value) in servers {
-            guard let entry = value as? [String: Any] else {
-                throw BackupError.writeFailed("Invalid MCP server", underlying: nil)
-            }
-            var metadata: [String: Any] = ["enabled": false]
-            for key in ["note", "createdAt", "updatedAt", "startupTimeoutSeconds"] {
-                if let value = entry[key] { metadata[key] = value }
-            }
-            clean[id] = metadata
-        }
-        return ["mcpServers": clean]
-    }
-
-    static func canonicalJSON(_ value: Any) throws -> Data {
-        try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
     }
 
     static func providerData(_ config: ProviderConfig) throws -> Data {

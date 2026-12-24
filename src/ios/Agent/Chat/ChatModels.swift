@@ -3,6 +3,17 @@ import Foundation
 import SwiftUI
 import UIKit
 
+enum HistoryMessageResolution: Equatable {
+    case waiting
+    case missing
+    case found(UUID)
+
+    static func resolve(_ target: String, rows: [(UUID, Set<String>)], loaded: Bool) -> Self {
+        if let row = rows.first(where: { $0.1.contains(target) }) { return .found(row.0) }
+        return loaded ? .missing : .waiting
+    }
+}
+
 // MARK: - Models
 
 /// Structured metadata for a user-attached file (image, document, etc.).

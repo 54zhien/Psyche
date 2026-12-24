@@ -77,7 +77,7 @@ struct AIDataSharingConsentView: View {
                                 .foregroundStyle(PsycheColors.textPrimary)
 
                             VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
-                                dataItem("API keys and tokens are stored only in the iOS Keychain on your device and are never sent to us")
+                                dataItem("API keys and tokens are stored in Keychain. They can be included in encrypted backups you choose to export.")
                                 dataItem("Data is sent only to the specific provider you choose for each conversation")
                                 dataItem("You can remove any provider and its credentials at any time from Settings")
                                 dataItem("No data is shared with Psyche or any other party beyond the provider you select")

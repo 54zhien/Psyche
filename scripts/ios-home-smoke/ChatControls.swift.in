@@ -18,7 +18,7 @@ final class BotRoomStore: ObservableObject {
     static let shared = BotRoomStore()
     @Published var rooms = [BotRoom(name: "Project", topic: "Design team", memberBotIds: ["a", "b"], defaultResponder: .member(botId: "a"))]
     func room(id: String) -> BotRoom? { rooms.first { $0.id == id } }
-    func updateRoom(_ room: BotRoom) async -> Result<BotRoom, Error> {
+    func updateRoom(_ room: BotRoom, expectedMembers: [String]? = nil) async -> Result<BotRoom, Error> {
         await MainActor.run { rooms = [room] }
         return .success(room)
     }

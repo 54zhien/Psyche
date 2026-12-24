@@ -54,7 +54,8 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
             let insets = UIEdgeInsets(top: next.top, left: 0, bottom: next.bottom, right: 0)
             if contentInset != insets { contentInset = insets }
             let old = previous?.rows ?? []
-            guard old != next.rows || previous?.style != next.style else { return }
+            guard old != next.rows || previous?.style != next.style
+                    || previous?.historyTarget != next.historyTarget else { return }
             let ids = next.rows.map(\.id)
             let oldIDs = old.map(\.id)
             let anchor = indexPathsForVisibleRows?.min().flatMap { path -> (Row.ID, CGFloat)? in

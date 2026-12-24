@@ -52,4 +52,37 @@ final class BackupCredentialScopeTests: XCTestCase {
         XCTAssertFalse(BackupCredentialScope.requiresPassphrase(categories: [.providers], includeCredentials: false))
         XCTAssertFalse(BackupCredentialScope.requiresPassphrase(categories: [.chats], includeCredentials: true))
     }
+
+    func testExporterRejectsUnencryptedCredentialExports() async {
+        for category in [BackupCategory.providers, .mcpServers, .environmentVariables] {
+            do {
+                _ = try await BackupExporter().export(options: .init(categories: [category]))
+                XCTFail("An unencrypted credential export must be refused")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("passphrase"))
+            }
+        }
+    }
+
+    @MainActor
+    func testLegacySecretsAndMismatchedProviderConfiguration() throws {
+        let legacy = Data(#"{"v":1,"envVars":[{"name":"TOKEN","value":"YQ=="}]}"#.utf8)
+        let decoded = try JSONDecoder().decode(BackupSecrets.self, from: legacy)
+        XCTAssertNil(decoded.providerConfig)
+        XCTAssertEqual(decoded.envVars.first?.name, "TOKEN")
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var original = ProviderConfig.empty
+        original.instances = [ProviderInstance(label: "A", providerType: .openAI,
+                                               credentialType: .apiKey, customBaseURL: "https://example.org")]
+        var secrets = BackupSecrets()
+        secrets.providerConfig = try BackupCredentialScope.providerData(original).base64EncodedString()
+        try JSONEncoder().encode(secrets).write(to: root.appendingPathComponent("secrets.json"))
+        let clean = BackupCredentialScope.redactedProviderConfig(original)
+        let restored = try BackupSecretsImporter.providerConfig(from: root, publicConfig: clean)
+        XCTAssertEqual(restored.instances.first?.customBaseURL, "https://example.org")
+        XCTAssertThrowsError(try BackupSecretsImporter.providerConfig(from: root, publicConfig: .empty))
+    }
 }

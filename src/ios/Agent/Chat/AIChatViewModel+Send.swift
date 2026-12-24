@@ -585,6 +585,7 @@ extension AIChatViewModel {
             if let persistedId = await self.persistAgentMessage(userMessage, pastedParts: pastedStoredParts),
                let i = self.agentHistory.firstIndex(where: { $0.anchorId == userMessage.anchorId }) {
                 self.agentHistory[i].dbMessageId = persistedId
+                userMsg.historySourceIds.insert(persistedId)
             }
 
             // Wait for kernel to finish booting

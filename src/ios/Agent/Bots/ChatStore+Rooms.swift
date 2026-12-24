@@ -284,6 +284,7 @@ extension ChatStore {
         sqlite3_finalize(delStmt)
 
         for roomId in affectedRoomIds {
+            stampRoomEdit(roomId)
             guard var room = getRoom(roomId) else { continue }
             var changed = false
             if room.holds.removeValue(forKey: botId) != nil {
@@ -346,7 +347,7 @@ extension ChatStore {
     @discardableResult
     func appendRoomMessage(_ message: BotRoomMessage, pending: [String] = [],
                            allowMainPost: Bool = false) -> Bool {
-        guard let room = getRoom(message.roomId) else { return false }
+        guard !Task.isCancelled, let room = getRoom(message.roomId) else { return false }
         if message.senderKind == .bot {
             guard let bot = getBot(message.senderId), !bot.isPrivate,
                   room.memberBotIds.contains(bot.id) || (allowMainPost && bot.isMain) else { return false }
@@ -389,7 +390,7 @@ extension ChatStore {
             bindText(stmt, index: 5, value: message.senderName)
             bindText(stmt, index: 6, value: message.text)
             bindText(stmt, index: 7, value: mentionedJSON)
-            sqlite3_bind_int(stmt, 8, Int32(message.passIndex))
+            sqlite3_bind_int64(stmt, 8, Int64(message.passIndex))
             sqlite3_bind_double(stmt, 9, ts)
             bindText(stmt, index: 10, value: attachmentsJSON)
             guard sqlite3_step(stmt) == SQLITE_DONE else { return false }

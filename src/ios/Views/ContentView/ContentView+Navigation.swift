@@ -339,6 +339,7 @@ extension ContentView {
     /// Push or replace the displayed conversation onto the unified NavigationStack.
     func switchToSession(_ id: String, animated: Bool = false,
                          file: String = #fileID, line: Int = #line) {
+        historySessionTarget = nil
         searchFocused = false
         let animate = Self.shouldAnimateSessionPush(
             requested: animated,
@@ -355,7 +356,8 @@ extension ContentView {
 
     func openHistorySession(_ session: String, message: String) {
         searchFocused = false
-        commitNavigationPath(NavigationPath([HomeNavRoute.historySession(session: session, message: message)]),
+        historySessionTarget = HistorySessionTarget(session: session, message: message)
+        commitNavigationPath(NavigationPath([session]),
                              animated: navigationPath.isEmpty, target: session)
     }
 

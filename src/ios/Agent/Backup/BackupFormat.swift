@@ -497,3 +497,74 @@ enum BackupError: LocalizedError {
         }
     }
 }
+
+/// Defines which credential stores a backup may read or restore.
+struct BackupCredentialScope {
+    let categories: Set<BackupCategory>
+    let includeCredentials: Bool
+
+    var providers: Bool { includeCredentials && categories.contains(.providers) }
+    var environment: Bool { includeCredentials && categories.contains(.environmentVariables) }
+    var mcp: Bool { includeCredentials && categories.contains(.mcpServers) }
+
+    static func requiresPassphrase(categories: Set<BackupCategory>, includeCredentials: Bool) -> Bool {
+        let scope = Self(categories: categories, includeCredentials: includeCredentials)
+        return scope.providers || scope.environment || scope.mcp
+    }
+
+    /// Allowlist bookkeeping fields. Unknown transport fields may contain
+    /// credentials too. A stripped server remains disabled until configured.
+    static func redactedMCP(_ source: [String: Any]) throws -> [String: Any] {
+        guard let servers = source["mcpServers"] as? [String: Any] else {
+            throw BackupError.writeFailed("Invalid MCP configuration", underlying: nil)
+        }
+        var clean: [String: [String: Any]] = [:]
+        for (id, value) in servers {
+            guard let entry = value as? [String: Any] else {
+                throw BackupError.writeFailed("Invalid MCP server", underlying: nil)
+            }
+            var metadata: [String: Any] = ["enabled": false]
+            for key in ["note", "createdAt", "updatedAt", "startupTimeoutSeconds"] {
+                if let value = entry[key] { metadata[key] = value }
+            }
+            clean[id] = metadata
+        }
+        return ["mcpServers": clean]
+    }
+
+    static func canonicalJSON(_ value: Any) throws -> Data {
+        guard JSONSerialization.isValidJSONObject(value) else {
+            throw BackupError.writeFailed("Invalid configuration JSON", underlying: nil)
+        }
+        return try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+    }
+}
+
+/// Room attachment paths are scoped to their owning room, even when a
+/// package contains a malicious or damaged relative path.
+enum BackupRoomArchive {
+    static func validRoomId(_ id: String) -> Bool {
+        !id.isEmpty && id.unicodeScalars.count <= 96 &&
+            id.unicodeScalars.allSatisfy {
+                CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_"
+            }
+    }
+
+    static func attachmentPath(roomId: String, attachment: BotRoomAttachment) -> String? {
+        guard validRoomId(roomId) else { return nil }
+        let parts = attachment.relativePath.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, String(parts[0]) == roomId else { return nil }
+        let name = String(parts[1])
+        guard !name.isEmpty, name != ".", name != "..", !name.contains(".."),
+              name.unicodeScalars.allSatisfy({
+                  CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" || $0 == "."
+              }) else { return nil }
+        return "rooms/\(roomId)/\(name)"
+    }
+
+    static func isDigest(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy {
+            (48...57).contains($0) || (97...102).contains($0)
+        }
+    }
+}

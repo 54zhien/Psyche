@@ -1601,6 +1601,7 @@ extension AIChatViewModel {
                 if let persistedId = await persistAgentMessage(assistantMessage, tokenUsage: turnUsage, thoughtSignatures: sigMap, streamInterruptCount: interruptCount, modelEntryId: activeEntryId),
                    assistantAgentIdx < agentHistory.count {
                     agentHistory[assistantAgentIdx].dbMessageId = persistedId
+                    if msgIdx < messages.count { messages[msgIdx].historySourceIds.insert(persistedId) }
                     // [T-error-persist-ios] Persist this turn's error state AFTER the
                     // row exists + dbMessageId is assigned, keyed by that id, so the
                     // indicator survives reload. Write UNCONDITIONALLY (incl. nil) so a
@@ -1754,6 +1755,7 @@ extension AIChatViewModel {
             // the id is deterministic and compact lookups rely on it.
             if let raw = deferredAssistantRaw, assistantAgentIdx < agentHistory.count {
                 agentHistory[assistantAgentIdx].dbMessageId = raw.id
+                if msgIdx < messages.count { messages[msgIdx].historySourceIds.insert(raw.id) }
             }
             // Flush any remaining unspoken text (streaming TTS already spoke most sentences)
             do {

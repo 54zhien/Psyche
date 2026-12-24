@@ -211,7 +211,9 @@ final class BotRoomStoreTests: XCTestCase {
     }
 
     func testRoomHistoryPageIncludesTargetAndKeepsEqualTimestampOrder() async throws {
-        let room = BotRoom(id: "history-room", name: "History", memberBotIds: [])
+        let member = BotProfile(id: "history-bot", name: "History Bot")
+        _ = await store.upsertBot(member)
+        let room = BotRoom(id: "history-room", name: "History", memberBotIds: [member.id])
         _ = await store.upsertRoom(room)
         let date = Date(timeIntervalSince1970: 1_760_000_000)
         for index in 0..<205 {

@@ -569,11 +569,17 @@ struct AIChatView: View {
     private func handleViewAppear() {
         if let historyMessageId, !didRequestHistoryNavigation {
             didRequestHistoryNavigation = true
+            vm.highlightedHistoryMessageId = nil
             vm.pendingHistoryMessageId = historyMessageId
+            vm.historyNavigationReady = vm.isProcessing
             vm.historyTargetMissing = false
             if vm.isProcessing {
                 DispatchQueue.main.async { vm.historyNavigationSignal.send() }
             }
+        } else if historyMessageId == nil {
+            vm.pendingHistoryMessageId = nil
+            vm.historyNavigationReady = false
+            vm.highlightedHistoryMessageId = nil
         }
         wireComposerActions()
         // [Psyche#433] Back on screen with a page popped off it: this

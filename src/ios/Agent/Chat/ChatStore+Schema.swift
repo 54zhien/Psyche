@@ -483,6 +483,16 @@ extension ChatStore {
                 attachments_json        TEXT NOT NULL DEFAULT '[]'
             )
         """)
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_edits (
+                room_id TEXT PRIMARY KEY, edited_at REAL NOT NULL
+            )
+        """)
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_cloud_state (
+                room_id TEXT PRIMARY KEY, last_version TEXT NOT NULL
+            )
+        """)
         // A delayed update must not be able to re-create a deleted conversation.
         exec("""
             CREATE TABLE IF NOT EXISTS bot_room_deletions (
@@ -494,6 +504,7 @@ extension ChatStore {
             BEGIN
                 INSERT OR REPLACE INTO bot_room_deletions VALUES (OLD.id, strftime('%s','now'));
                 DELETE FROM bot_room_deliveries WHERE room_id = OLD.id;
+                DELETE FROM bot_room_edits WHERE room_id = OLD.id;
             END
         """)
         exec("""

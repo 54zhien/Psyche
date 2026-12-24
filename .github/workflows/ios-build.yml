@@ -165,8 +165,8 @@ jobs:
           set -euo pipefail
           python3 -I scripts/ios-unit-tests/room_reliability.py
           python3 -I scripts/ios-unit-tests/room_reliability.py --schema "$RUNNER_TEMP/rooms.sql"
-          xcrun swiftc -parse-as-library src/ios/Agent/Bots/{BotModels,BotPeerRoster,BotRoomEngine,BotRoomModels,ChatStore+Rooms,ChatStore+RoomDeliveries,ChatStore+RoomHistory}.swift \
-            scripts/ios-unit-tests/room_store.swift -lsqlite3 -o "$RUNNER_TEMP/check-rooms"
+          xcrun swiftc -parse-as-library src/ios/Agent/Bots/{BotModels,BotPeerRoster,BotRoomEngine,BotRoomModels,RoomSyncDocument,ChatStore+RoomCloud,ChatStore+Rooms,ChatStore+RoomDeliveries,ChatStore+RoomHistory}.swift \
+            src/ios/Agent/Backup/BackupFormat.swift scripts/ios-unit-tests/room_store.swift -lsqlite3 -o "$RUNNER_TEMP/check-rooms"
           "$RUNNER_TEMP/check-rooms" "$RUNNER_TEMP/rooms.sql"
 
       - name: Verify BackupBotRecord wire format

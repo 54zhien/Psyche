@@ -3,6 +3,22 @@ import XCTest
 final class HomeInteractionTests: XCTestCase {
     #if HOME_FIXTURE
     @MainActor
+    func testHistoryOpensTheMatchedMessage() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let search = app.textFields["home.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("Alpha")
+        let history = app.buttons["home.history.message"]
+        XCTAssertTrue(history.waitForExistence(timeout: 6))
+        history.tap()
+        let opened = app.staticTexts["home.history.opened"]
+        XCTAssertTrue(opened.waitForExistence(timeout: 4))
+        XCTAssertEqual(opened.label, "message")
+    }
+
+    @MainActor
     func testConsecutiveSendsKeepKeyboardFocus() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-checkSendFocus"]
