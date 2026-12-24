@@ -81,7 +81,8 @@ extension CollectionViewMessageListV3.Coordinator {
 
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate {
-                settleAfterInteraction(scrollView)
+                if isInteracting(scrollView) { scheduleIdleSettle() }
+                else { settleAfterInteraction(scrollView) }
             }
         }
 
@@ -119,8 +120,11 @@ extension CollectionViewMessageListV3.Coordinator {
                 #endif
                 decelStartTime = 0
             }
+            let generation = jumpGeneration
             DispatchQueue.main.async { [weak self] in
-                self?.settleAfterInteraction(scrollView)
+                guard let self, self.jumpGeneration == generation else { return }
+                if self.isInteracting(scrollView) { self.scheduleIdleSettle() }
+                else { self.settleAfterInteraction(scrollView) }
             }
         }
 
@@ -181,8 +185,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 b: scrollView.contentSize.height,
                 pos: scrollView.isDecelerating ? "decel" : (scrollView.isTracking ? "drag" : "idle"),
                 offset: scrollView.contentOffset.y)
-            #endif
-            #if DEBUG
             vm?.contentOffsetYSignal.send(offsetY)
             #endif
             if !isFlushing && !isAnimatingScrollToBottom { syncScrollFlags() }
@@ -217,15 +219,9 @@ extension CollectionViewMessageListV3.Coordinator {
                   let cv = viewController?.collectionView, cv === scrollView else { return }
             // A stale deceleration callback can arrive after another drag or
             // jump started. Never invalidate a layout under the new gesture.
-            guard !cv.isDecelerating, !cv.isDragging, !isAnimatingScrollToBottom else { return }
-            if cv.isTracking {
-                let generation = jumpGeneration
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak cv] in
-                    guard let self, self.jumpGeneration == generation, let cv else { return }
-                    self.settleAfterInteraction(cv)
-                }
-                return
-            }
+            guard !transcriptHidden, !isInteracting(cv), !isAnimatingScrollToBottom else { return }
+            idleSettleTimer?.invalidate()
+            idleSettleTimer = nil
             if isWithinBottom(reacquireAutoScrollThreshold) {
                 scrollMode = .autoScrolling
             }
@@ -287,7 +283,7 @@ extension CollectionViewMessageListV3.Coordinator {
             }
 
             if pendingJumpToBottom {
-                jumpToLatest()
+                commitBottomJump(in: cv)
             } else if scrollMode == .autoScrolling {
                 scrollToBottomNow()
             } else {

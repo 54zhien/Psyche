@@ -30,6 +30,9 @@ extension CollectionViewMessageListV3.Coordinator {
 
         func attach(to vc: MessageListViewController, vm: AIChatViewModel) {
             self.viewController = vc
+            vc.onTranscriptVisibilityChange = { [weak self] visible in
+                self?.transcriptVisibilityChanged(visible)
+            }
             self.vm = vm
             vc.loadViewIfNeeded()
             guard let collectionView = vc.collectionView else { return }

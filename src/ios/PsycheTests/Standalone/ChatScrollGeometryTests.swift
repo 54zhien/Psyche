@@ -52,9 +52,115 @@ let first = ChatScrollGeometry.firstVisible(count: 100_000, minY: 3_999_997) { i
 precondition(first == 99_999 && probes <= 17, "late history must not scan every earlier row")
 print("Passed chat range, keyboard resize, bounce, hysteresis, anchoring and binary row lookup")
 """#
+// Drive the real jump, interruption and post-gesture methods with a minimal
+// scroll view. Feed explicit timer/delegate events instead of sleeping.
+guard let geometryStart = scroll.range(of: "func geometry(_ cv:"),
+      let geometryEnd = scroll.range(of: "/// [T-voice-viewport-context]"),
+      let jumpStart = scroll.range(of: "func cancelBottomJump()"),
+      let settleStart = delegate.range(of: "func settleAfterInteraction(") else {
+    fatalError("missing scroll actions")
+}
+let actions = #"""
+enum UIAccessibility { static let isReduceMotionEnabled = false }
+enum UIView { static func performWithoutAnimation(_ apply: () -> Void) { apply() } }
+final class UICollectionView {
+    let adjustedContentInset: (top: CGFloat, bottom: CGFloat) = (96, 100)
+    var bounds = CGRect(x: 0, y: 0, width: 380, height: 800)
+    var contentSize = CGSize(width: 380, height: 5000)
+    var contentOffset = CGPoint.zero
+    var isTracking = false, isDragging = false, isDecelerating = false
+    var layer: UICollectionView { self }
+    var visibleCells: [Int] = [], indexPathsForVisibleItems: [Int] = []
+    func removeAnimation(forKey: String) {}
+    func setContentOffset(_ value: CGPoint, animated: Bool) { contentOffset = value }
+    func layoutIfNeeded() {}
+}
+typealias UIScrollView = UICollectionView
+final class Layout {
+    var deferSelfSizing = false, suppressContentOffsetAdjustment = false
+    let deferredHeightCount = 0, frame = CGRect.zero
+    func applyDeferredHeights() {}
+    func invalidateLayout() {}
+    func layoutAttributesForItem(at: Int) -> Layout? { nil }
+}
+final class Host {
+    var collectionView: UICollectionView? = UICollectionView()
+    var messageListLayout: Layout? = Layout()
+    var isNearBottom = false
+    func setStreamingUIUpdatesSuspended(_ paused: Bool) {}
+    func consumeDeferredCorrectionIfNeeded() {}
+}
+final class Coordinator {
+    let viewController: Host? = Host()
+    var vm: Host? { viewController }
+    enum Mode { case autoScrolling, userBrowsing }
+    var scrollMode = Mode.userBrowsing
+    var pendingScrollWork: DispatchWorkItem?, idleSettleTimer: Timer?
+    var transcriptHidden = false, isAnimatingScrollToBottom = false, pendingJumpToBottom = false
+    var isFlushing = false, hasPendingSnapshot = false, jumpGeneration = 0
+    let reacquireAutoScrollThreshold: CGFloat = 4
+    static func forEachMarkdownTextView(in: Int, _ visit: (Host) -> Void) {}
+    func flushPendingSnapshotIfNeeded(caller: String) {}
+    func absorbPendingComposerShrink(caller: String) {}
+    func updateBottomInset() {}
+    func scheduleCoalescedScroll() {}
+    \#(scroll[geometryStart.lowerBound..<geometryEnd.lowerBound])
+    \#(scroll[jumpStart.lowerBound...])
+extension Coordinator {
+    \#(delegate[settleStart.lowerBound...])
+
+let action = Coordinator()
+let cv = action.viewController!.collectionView!
+cv.isTracking = true
+action.jumpToLatest()
+precondition(action.pendingJumpToBottom && cv.contentOffset.y == 0)
+let waiting = action.idleSettleTimer!
+cv.isTracking = false // no drag or deceleration callback
+waiting.fire()
+precondition(cv.contentOffset.y == 4300 && action.vm!.isNearBottom)
+precondition(!action.pendingJumpToBottom && action.idleSettleTimer == nil)
+cv.contentOffset.y = 3200
+action.jumpToLatest()
+precondition(action.isAnimatingScrollToBottom)
+cv.contentSize.height += 50
+action.finishBottomAnimation()
+precondition(cv.contentOffset.y == 4350, "target changed during animation")
+cv.contentOffset.y = 80
+cv.isDecelerating = true
+action.viewController!.messageListLayout!.deferSelfSizing = true
+action.jumpToLatest()
+cv.isDecelerating = false // UIKit cancelled momentum, no didEndDecelerating
+action.idleSettleTimer!.fire()
+precondition(cv.contentOffset.y == 4350 && action.viewController!.messageListLayout!.deferSelfSizing == false)
+cv.contentOffset.y = 100
+cv.isDragging = true
+action.jumpToLatest()
+action.idleSettleTimer!.fire()
+precondition(cv.contentOffset.y == 100 && action.idleSettleTimer == nil, "no polling while dragging")
+cv.isDragging = false
+action.settleAfterInteraction(cv)
+precondition(cv.contentOffset.y == 4350)
+cv.contentOffset.y = 125
+cv.isTracking = true
+action.jumpToLatest()
+let interrupted = action.idleSettleTimer!
+action.cancelBottomJump()
+cv.isTracking = false
+interrupted.fire()
+precondition(cv.contentOffset.y == 125 && !action.pendingJumpToBottom)
+cv.isTracking = true
+action.jumpToLatest()
+let leaving = action.idleSettleTimer!
+action.transcriptVisibilityChanged(false)
+cv.isTracking = false
+leaving.fire()
+action.jumpToLatest()
+precondition(cv.contentOffset.y == 125 && action.idleSettleTimer == nil)
+print("Passed jump, interrupted tracking, cancelled momentum, drag, page exit and changing target")
+"""#
 let file = FileManager.default.temporaryDirectory.appendingPathComponent("ScrollGeometry-\(UUID()).swift")
 defer { try? FileManager.default.removeItem(at: file) }
-try ("import Foundation\n" + implementation + "\n" + scenario).write(to: file, atomically: true, encoding: .utf8)
+try ("import Foundation\n" + implementation + "\n" + scenario + "\n" + actions).write(to: file, atomically: true, encoding: .utf8)
 let process = Process()
 process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
 process.arguments = ["swift", file.path]

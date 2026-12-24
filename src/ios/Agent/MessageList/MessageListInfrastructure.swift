@@ -1079,6 +1079,7 @@ final class NoAnimationCollectionView: UICollectionView {
 
 final class MessageListViewController: UIViewController {
     var usesConversationHeader = false
+    var onTranscriptVisibilityChange: ((Bool) -> Void)?
     var collectionView: UICollectionView!
     var messageListLayout: MessageListLayout!
     // An optional height distinguishes the conversation from helper transcripts.
@@ -1161,8 +1162,14 @@ final class MessageListViewController: UIViewController {
         }
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        onTranscriptVisibilityChange?(false)
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        onTranscriptVisibilityChange?(true)
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
             prepareScrollEdgeEffectForAppearance()
         }

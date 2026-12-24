@@ -154,7 +154,7 @@ extension CollectionViewMessageListV3.Coordinator {
             return "off=\(String(format: "%.0f", cv.contentOffset.y)) cs=\(String(format: "%.0f", cv.contentSize.height)) bh=\(String(format: "%.0f", cv.bounds.height)) adjBot=\(String(format: "%.0f", cv.adjustedContentInset.bottom)) maxOff=\(String(format: "%.0f", maxOff)) diff=\(String(format: "%.0f", diff))"
         }
 
-        /// Base contentInset.top (without sub-viewport overflow compensation).
+        /// Base contentInset.top before system safe-area adjustments.
         /// iOS 26+ relies on system; older iOS uses an 8pt manual padding.
         var baseContentInsetTop: CGFloat {
             if #available(iOS 26, *) { return extraTopInset } else { return 8 + extraTopInset }
@@ -251,12 +251,14 @@ extension CollectionViewMessageListV3.Coordinator {
             jumpGeneration &+= 1
             isAnimatingScrollToBottom = false
             pendingJumpToBottom = false
+            idleSettleTimer?.invalidate()
+            idleSettleTimer = nil
             pendingScrollWork?.cancel()
             viewController?.collectionView?.layer.removeAnimation(forKey: "composerShrinkGlide")
         }
 
         func scrollToBottomNow(animated: Bool = false) {
-            guard let cv = viewController?.collectionView, cv.bounds.height > 0,
+            guard !transcriptHidden, let cv = viewController?.collectionView, cv.bounds.height > 0,
                   scrollMode == .autoScrolling, !isInteracting(cv),
                   !isAnimatingScrollToBottom else { return }
             absorbPendingComposerShrink(caller: "scrollToBottom")
@@ -290,27 +292,60 @@ extension CollectionViewMessageListV3.Coordinator {
             syncScrollFlags()
         }
 
+        func transcriptVisibilityChanged(_ visible: Bool) {
+            transcriptHidden = !visible
+            if !visible {
+                let stopAnimation = isAnimatingScrollToBottom
+                cancelBottomJump()
+                if stopAnimation, let cv = viewController?.collectionView, !isInteracting(cv) {
+                    cv.setContentOffset(cv.contentOffset, animated: false)
+                }
+            } else if viewController?.messageListLayout?.deferSelfSizing == true {
+                // A cancelled pop may have interrupted the drag-end callback.
+                scheduleIdleSettle()
+            }
+        }
+
+        // A touch may end without a drag. Cancelling momentum can also omit
+        // didEndDecelerating. One default-mode timer waits out touch tracking,
+        // then hands off to the normal settle path. It never polls or moves a
+        // list that is still dragging/decelerating; UIKit finishes those.
+        func scheduleIdleSettle() {
+            guard !transcriptHidden else { return }
+            idleSettleTimer?.invalidate()
+            let generation = jumpGeneration
+            let timer = Timer(timeInterval: 0.12, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.jumpGeneration == generation, !self.transcriptHidden,
+                          let cv = self.viewController?.collectionView else { return }
+                    self.idleSettleTimer = nil
+                    self.settleAfterInteraction(cv)
+                }
+            }
+            idleSettleTimer = timer
+            RunLoop.main.add(timer, forMode: .default)
+        }
+
         func jumpToLatest() {
-            guard let cv = viewController?.collectionView else { return }
-            if cv.isTracking || cv.isDragging {
-                pendingJumpToBottom = true
-                return
-            }
-            pendingJumpToBottom = false
-            jumpGeneration &+= 1
-            pendingScrollWork?.cancel()
+            guard !transcriptHidden, let cv = viewController?.collectionView else { return }
             let interrupted = isAnimatingScrollToBottom || cv.isDecelerating
-            isAnimatingScrollToBottom = false
-            if interrupted { cv.setContentOffset(cv.contentOffset, animated: false) }
-            if cv.isDecelerating {
-                pendingJumpToBottom = true
-                return
+            cancelBottomJump()
+            if interrupted && !cv.isTracking && !cv.isDragging {
+                cv.setContentOffset(cv.contentOffset, animated: false)
             }
-            // A tap can interrupt deceleration before UIKit's didEnd callback.
-            // Commit pending measurements while the list is still unpinned.
-            if viewController?.messageListLayout?.deferSelfSizing == true {
+            pendingJumpToBottom = true
+            if isInteracting(cv) {
+                scheduleIdleSettle()
+            } else if viewController?.messageListLayout?.deferSelfSizing == true {
                 settleAfterInteraction(cv)
+            } else {
+                commitBottomJump(in: cv)
             }
+        }
+
+        func commitBottomJump(in cv: UICollectionView) {
+            guard pendingJumpToBottom, !transcriptHidden, !isInteracting(cv) else { return }
+            pendingJumpToBottom = false
             vm?.setStreamingUIUpdatesSuspended(false)
             cv.layoutIfNeeded()
             scrollMode = .autoScrolling

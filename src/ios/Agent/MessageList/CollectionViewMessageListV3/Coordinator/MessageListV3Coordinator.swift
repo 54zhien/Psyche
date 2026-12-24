@@ -100,6 +100,8 @@ extension CollectionViewMessageListV3 {
         }
         var jumpGeneration = 0
         var pendingJumpToBottom = false
+        var idleSettleTimer: Timer?
+        var transcriptHidden = false
 
         // === O(1) Lookup Indices ===
         var messageIndex: [UUID: Int] = [:]

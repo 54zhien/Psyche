@@ -13,7 +13,7 @@ tests.mkdir(exist_ok=True)
 shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
 for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
              "ContentView/HomeRoster", "ContentView/HomeBotRows", "ContentView/HomeStarStrip",
-             "DesignSystem/PsycheTokens", "DesignSystem/PsycheTypography",
+             "DesignSystem/PsycheSettingsComponents", "DesignSystem/PsycheTokens", "DesignSystem/PsycheTypography",
              "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
              "ContentView/Sheets/BotThinkingControl", "DesignSystem/PsycheChatBubble",
              "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics",
@@ -74,13 +74,23 @@ room = (views / "ContentView/BotRoomChatView.swift").read_text()
 source += room[room.index("struct BotRoomSettingsSheet:"):]
 cards = (views / "DesignSystem/PsycheSettingsNovaComponents.swift").read_text()
 source += cards[:cards.index("private struct PsycheSettingsShowsLeadingIconsKey")]
-source += cards[cards.index("struct PsycheSettingsNovaSection"):cards.index("struct PsycheSettingsNovaDivider")]
+source += cards[cards.index("struct PsycheSettingsCardGroup"):cards.index("struct PsycheSettingsNovaDivider")]
 settings = (views / "Settings/SettingsSheet.swift").read_text()
 source += "\nextension View {\n"
-for name in ("settingsNovaHeading", "settingsNovaFooter"):
-    start = settings.index("    func " + name + "()")
+for name in ("settingsNovaHeading", "settingsNovaFooter", "settingsNovaControlRow", "settingsNovaCardRow"):
+    start = settings.index("    func " + name + "(")
     source += settings[start:settings.index("\n    }", start)] + "\n    }\n"
 source += "}\n"
+source += settings[settings.index("struct SettingsNovaDisclosure"):settings.index("struct SettingsNovaRowMenu")]
+network = (ios / "Shared/NetworkMonitor.swift").read_text()
+source += network[:network.index("// END ContainerDnsSettings")]
+rootfs = (views / "Rootfs/RootfsManagementView.swift").read_text()
+source += rootfs[rootfs.index("struct ContainerNetworkSection"):rootfs.index("    private func apply()")]
+source += """
+    private func apply() {}
+    private func refreshInUse() { inUse = ["198.18.0.4"] }
+}
+"""
 source += home[home.index("private struct HomeBottomSearchDock"):]
 source += "\n" + surfaces[surfaces.index("struct PsychePressableButtonStyle"):surfaces.index("struct PsycheListIconBadge")]
 source += "\n" + surfaces[surfaces.index("struct PsycheLiquidGlassContainer"):]

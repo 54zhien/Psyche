@@ -159,9 +159,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // instance for the same session, the coordinator kept driving the OLD
         // one: every isNearBottom write landed on a VM nothing was observing,
         // while the overlay's VM stayed at its initial isNearBottom=true — the
-        // floating ↑/↓ buttons never appeared again for the whole session
-        // (device ring trace: coordinator vm read false at every sync while
-        // the buttons stayed hidden at diff≈2700pt from the bottom).
+        // jump button then stayed hidden even after scrolling back through history.
         coord.replyOnly = replyOnly
         coord.rebindViewModelIfNeeded(vm)
         vc.composerBlurHeight = composerBlurHeight
@@ -248,11 +246,18 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             let wasNearBottom = coord.scrollMode == .autoScrolling && coord.isNearBottom()
             coord.lastInputFocused = inputFocused
             if wasNearBottom {
+                let generation = coord.jumpGeneration
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak coord] in
-                    coord?.scrollToBottomNow()
+                    guard let coord, coord.jumpGeneration == generation else { return }
+                    coord.scrollToBottomNow()
                 }
             }
         }
+    }
+
+    static func dismantleUIViewController(_ vc: MessageListViewController, coordinator: Coordinator) {
+        vc.onTranscriptVisibilityChange = nil
+        coordinator.transcriptVisibilityChanged(false)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }

@@ -8,7 +8,7 @@
 //
 //   [1] the shipping ModelListParsing block (OpenAIModelsAPI.swift): the
 //       shapes gateways send, entry ids, the provider's own error message
-//   [2] the shipping ModelRefreshOutcome block (ProviderConfigStore.swift):
+//   [2] the shipping ModelRefreshOutcome block (ModelRefreshSupport.swift):
 //       which list replaces a failed / empty provider list, the log line
 //   [3] one refresh end to end over both blocks: success with removals, 401,
 //       an error object in a 200, an unknown shape, an empty list (the old
@@ -50,13 +50,16 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 
 let api = source("Providers/OpenAI/OpenAIModelsAPI.swift")
 let store = ["ProviderConfig.swift","ProviderConfigStore.swift","ProviderConfigStore+Instances.swift","ProviderConfigStore+Entries.swift","ProviderConfigStore+Selections.swift","ProviderConfigStore+BulkUpdate.swift","ProviderConfigStore+ShadowVoice.swift","ProviderConfigStore+ModelRefresh.swift","ProviderConfigStore+ThinkingRules.swift","ModelRefreshSupport.swift","ProviderKeychainHelper.swift"].map { source("Providers/" + $0) }.joined(separator: "\n")
+let support = source("Providers/ModelRefreshSupport.swift")
 guard let parsing = between(api, "// BEGIN ModelListParsing", "// END ModelListParsing"),
-      let outcomeBlock = between(store, "// BEGIN ModelRefreshOutcome", "// END ModelRefreshOutcome") else {
+      let start = support.range(of: "// BEGIN ModelRefreshOutcome") else {
     print("❌ ModelListParsing / ModelRefreshOutcome block not found"); exit(1)
 }
 
+let outcomeBlock = String(support[start.upperBound...])
 let harness = #"""
 import Foundation
+import CoreFoundation
 """# + parsing + outcomeBlock + #"""
 
 var fails = 0
@@ -179,7 +182,7 @@ try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: t
 defer { try? FileManager.default.removeItem(at: tmp) }
 let src = tmp.appendingPathComponent("main.swift"), bin = tmp.appendingPathComponent("h").path
 try? harness.write(to: src, atomically: true, encoding: .utf8)
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", src.path, "-o", bin])
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc", src.path, "-o", bin])
 check("both blocks compile standalone", cc == 0)
 if cc != 0 { print(ccOut) } else {
     let (status, out) = run(bin, [])

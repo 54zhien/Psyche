@@ -4,6 +4,9 @@ import SwiftUI
 
 @main
 struct FixtureApp: App {
+    init() {
+        UserDefaults.standard.register(defaults: [ContainerDnsSettings.modeKey: "custom"])
+    }
     var body: some Scene {
         WindowGroup {
             if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
@@ -75,7 +78,20 @@ private struct Fixture: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             home.navigationDestination(for: HomeNavRoute.self) { _ in
-                List { Text("Models") }.modifier(HomeSettingsChrome())
+                ScrollView {
+                    VStack(spacing: 22) {
+                        ContainerNetworkSection()
+                        PsycheSettingsCardGroup(title: Text("Actions")) {
+                            HStack(spacing: PsycheSpacing.md) {
+                                SettingsLeadingIcon(systemImage: "arrow.clockwise")
+                                Text("Reset Rootfs")
+                            }
+                            .settingsNovaCardRow()
+                        }
+                    }
+                    .padding(PsycheSpacing.lg)
+                }
+                .modifier(HomeSettingsChrome())
             }
         }
     }

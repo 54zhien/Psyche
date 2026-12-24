@@ -468,7 +468,8 @@ check("libish is AOT-only (reconfigure)", buildIsh.contains("-Db_ndebug=\"$MESON
 check("images archive built by build_ish.sh", buildIsh.contains("bash \"$SCRIPT_DIR/build_aot.sh\""))
 check("empty archive when no images (link never breaks)", buildAot.contains("void ish_aot_none(void) {}"))
 check("archive force-loaded in both configurations",
-      pbx.components(separatedBy: "\"-force_load\",\n\t\t\t\t\t\"$(SRCROOT)/../../deps/libs/libish_aot.a\",").count - 1 == 2)
+      pbx.components(separatedBy: "ISH_LIBS_DIR = \"$(SRCROOT)/../../deps/libs\";").count - 1 == 2
+      && pbx.components(separatedBy: "\"-force_load\",\n\t\t\t\t\t\"$(ISH_LIBS_DIR)/libish_aot.a\",").count - 1 == 2)
 check(".S images kept out of git", gitignore.contains("deps/aot/*.S"))
 
 print("")
