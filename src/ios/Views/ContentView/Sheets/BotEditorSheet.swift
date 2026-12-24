@@ -375,6 +375,7 @@ struct BotEditorSheet: View {
                         .frame(minHeight: 48)
                         .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(Text("Model"))
                 }
                 .frame(minHeight: 56)

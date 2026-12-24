@@ -44,7 +44,7 @@ func chatViewSource() -> String {
     let rest = (FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
         .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "AIChatView.swift" }
         .sorted { $0.path < $1.path }
-    return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+    return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n").replacingOccurrences(of: "\r\n", with: "\n")
 }
 
 var failures = 0
@@ -58,7 +58,7 @@ func note(_ l: String) { print("  ℹ️  \(l)") }
 func source(_ rel: String) -> String {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    return (try? String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8).replacingOccurrences(of: "\r\n", with: "\n")) ?? ""
 }
 func json(_ obj: Any) -> String {
     let d = try! JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
@@ -288,8 +288,8 @@ do {
         check("agent Responses path gates it the same way", agent.contains(tierCall))
         check("xAI priority reads the SAME setting and adds isXAI",
               op.contains("isXAI && SpeedTierSettings.xaiServiceTier(stored: SpeedTierSettings.storedTier()) != nil"))
-        check("the UI gate checks xAI before the gpt guard", (view.range(of: "if instance.providerType == .xAI { return true }")?.lowerBound ?? view.endIndex)
-              < (view.range(of: "guard modelId.lowercased().contains(\"gpt\") else { return false }")?.lowerBound ?? view.startIndex))
+        check("the UI gate checks xAI before the gpt guard", (view.range(of: "if instance.providerType == .xAI {")?.lowerBound ?? view.endIndex)
+              < (view.range(of: "guard responses, modelId.lowercased().contains(\"gpt\")")?.lowerBound ?? view.startIndex))
         check("cache_control gate is host AND anthropic/ prefix", op.contains("isOpenRouter && model.id.lowercased().hasPrefix(\"anthropic/\")"))
         check("…and writes an ephemeral breakpoint", op.contains("body[\"cache_control\"] = [\"type\": \"ephemeral\"]"))
         check("isOpenRouter is a host check, not useOpenRouterCompat", op.contains("return base.contains(\"openrouter.ai\")"))

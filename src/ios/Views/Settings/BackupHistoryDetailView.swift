@@ -94,7 +94,7 @@ struct BackupHistoryDetailView: View {
             Button(role: .destructive) {
                 BackupRunController.shared.stop()
             } label: {
-                PsycheLabel("Stop Backup", icon: .stopCircle, iconSize: 16)
+                PsycheLabel("Stop Backup", icon: .stopCircle)
             }
 
             // Opt-in, default OFF, and per-run rather than a stored setting —
@@ -114,7 +114,7 @@ struct BackupHistoryDetailView: View {
                     BackupScreenAwake.set(on)
                 }
             )) {
-                PsycheLabel("Keep Screen Awake", icon: .sun, iconSize: 16)
+                PsycheLabel("Keep Screen Awake", icon: .sun)
             }
         } footer: {
             Text("Stopping keeps what has been backed up so far, and this run can be resumed later. Deleting the record discards it.")

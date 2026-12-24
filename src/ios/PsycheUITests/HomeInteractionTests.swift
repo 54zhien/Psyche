@@ -1,6 +1,41 @@
 import XCTest
 
 final class HomeInteractionTests: XCTestCase {
+    #if HOME_FIXTURE
+    @MainActor
+    func testGroupedChatColumnsAndModelTiers() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkChatControls"]
+        app.launch()
+        let first = app.descendants(matching: .any).matching(identifier: "incoming.first").firstMatch
+        let last = app.descendants(matching: .any).matching(identifier: "incoming.last").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(last.exists)
+        XCTAssertEqual(first.frame.minX, last.frame.minX, accuracy: 1)
+        XCTAssertEqual(first.frame.width, last.frame.width, accuracy: 1)
+        let reply = app.descendants(matching: .any).matching(identifier: "outgoing.first").firstMatch
+        let tail = app.descendants(matching: .any).matching(identifier: "outgoing.last").firstMatch
+        XCTAssertTrue(reply.exists && tail.exists)
+        XCTAssertEqual(reply.frame.maxX, tail.frame.maxX, accuracy: 1)
+
+        let high = app.buttons["bot.thinking.high"]
+        let medium = app.buttons["bot.thinking.medium"]
+        let ultra = app.buttons["bot.thinking.ultra"]
+        XCTAssertFalse(medium.exists || ultra.exists)
+        high.tap()
+        XCTAssertTrue(high.isSelected)
+        app.buttons["change.model"].tap()
+        XCTAssertTrue(ultra.waitForExistence(timeout: 4))
+        XCTAssertTrue(medium.exists)
+        ultra.tap()
+        XCTAssertTrue(ultra.isSelected)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Grouped messages and model-specific thinking levels"
+        image.lifetime = .keepAlways
+        add(image)
+    }
+    #endif
+
     @MainActor
     func testSearchFollowsKeyboardAndSettingsOpensAfterDismissal() throws {
         let app = XCUIApplication()

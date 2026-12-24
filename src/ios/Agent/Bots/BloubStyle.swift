@@ -19,14 +19,17 @@ struct BloubStyle: Equatable {
     }
 
     // Same contrast thresholds and sRGB linearisation as Bloub Playground.
-    static func paper(for hex: String, dark: Bool) -> UIColor {
+    static func luminance(of hex: String) -> Double {
         let rgb = UInt32(hex.dropFirst(), radix: 16) ?? 0x8b5cf6
         func channel(_ shift: Int) -> Double {
             let x = Double((rgb >> shift) & 255) / 255
             return x <= 0.04045 ? x/12.92 : pow((x + 0.055)/1.055, 2.4)
         }
-        let luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
-        return color(luminance > (dark ? 0.12 : 0.4) ? "#222431" : "#F1F3FE")
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    static func paper(for hex: String, dark: Bool) -> UIColor {
+        color(luminance(of: hex) > (dark ? 0.12 : 0.4) ? "#222431" : "#F1F3FE")
     }
 
     let shape: BotAvatarShape

@@ -65,7 +65,7 @@ struct ConfigAuditView: View {
                                 revert(entry)
                             } label: {
                                 HStack(spacing: 4) {
-                                    PsycheIconView(.restore, size: 16)
+                                    PsycheIconView(.restore, size: PsycheIconMetrics.menu)
                                         .accessibilityHidden(true)
                                     Text("Revert")
                                 }

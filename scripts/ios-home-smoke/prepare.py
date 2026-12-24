@@ -12,10 +12,17 @@ tests = out / "Tests"
 tests.mkdir(exist_ok=True)
 shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
 for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
+             "ContentView/Sheets/BotThinkingControl", "DesignSystem/PsycheChatBubble",
              "DesignSystem/PsycheColors", "DesignSystem/PsycheMotion", "DesignSystem/PsycheIconMetrics",
              "DesignSystem/PsycheIcons", "DesignSystem/PsycheKeylineIcons"]:
     shutil.copy(views / (part + ".swift"), app)
 
+for name in ["BotModels", "BloubAvatar", "BloubFlatCore", "BloubMotionView", "BloubPortrait", "BloubStyle"]:
+    shutil.copy(ios / "Agent/Bots" / (name + ".swift"), app)
+types = (ios / "Providers/LLMTypes.swift").read_text()
+levels = types[types.index("enum ThinkingLevel:"):types.index("extension LLMModel {", types.index("enum ThinkingLevel:"))]
+chat = Path(__file__).with_name("ChatControls.swift.in").read_text()
+(app / "ChatControls.swift").write_text(chat + "\n" + levels)
 shutil.copytree(ios / "Assets.xcassets", app / "Assets.xcassets", dirs_exist_ok=True)
 
 home = (views / "ContentView/HomeBotListView.swift").read_text()

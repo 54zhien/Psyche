@@ -21,30 +21,40 @@ struct HomeStarStrip: View {
             let gap = HomeDockMetrics.starTileSpacing
             let capacity = max(1, Int((proxy.size.width - 20 + gap) / (HomeDockMetrics.starTileWidth + gap)))
             let count = (items.count + capacity - 1) / capacity
-            if count <= 1 {
-                tiles(items[...])
-            } else {
-                VStack(spacing: 4) {
-                    TabView(selection: $page) {
-                        ForEach(0..<count, id: \.self) { index in
-                            tiles(items.dropFirst(index * capacity).prefix(capacity)).tag(index)
+            let ids = items.map(\.id)
+            Group {
+                if count <= 1 {
+                    tiles(items[...])
+                } else {
+                    VStack(spacing: 4) {
+                        TabView(selection: $page) {
+                            ForEach(0..<count, id: \.self) { index in
+                                tiles(items.dropFirst(index * capacity).prefix(capacity)).tag(index)
+                            }
                         }
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    HStack(spacing: 5) {
-                        ForEach(0..<count, id: \.self) { index in
-                            Circle()
-                                .fill(index == page ? PsycheColors.textPrimary : PsycheColors.borderDefault)
-                                .frame(width: 5, height: 5)
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+                        HStack(spacing: 5) {
+                            ForEach(0..<count, id: \.self) { index in
+                                Circle()
+                                    .fill(index == page ? PsycheColors.textPrimary : PsycheColors.borderDefault)
+                                    .frame(width: 5, height: 5)
+                            }
                         }
+                        .accessibilityHidden(true)
                     }
-                    .accessibilityHidden(true)
                 }
-                .onChange(of: count) { total in page = min(page, total - 1) }
+            }
+            .onChange(of: count) { total in page = min(page, max(0, total - 1)) }
+            .onChange(of: ids) { [previous = ids] current in
+                let existing = Set(previous)
+                if let added = current.firstIndex(where: { !existing.contains($0) }) {
+                    page = added / capacity
+                } else {
+                    page = min(page, max(0, count - 1))
+                }
             }
         }
         .frame(height: HomeDockMetrics.starAvatarSize + labelHeight + 24)
-        .onChange(of: items.map(\.id)) { _ in page = 0 }
     }
 
     private func tiles(_ items: ArraySlice<HomeChatItem>) -> some View {
@@ -197,8 +207,13 @@ struct HomeRoomAvatarView: View {
     }
 
     private var fallbackAvatar: some View {
-        Text(room.icon.isEmpty ? "💬" : room.icon)
-            .font(.system(size: size * 0.48))
+        Group {
+            if room.icon.isEmpty {
+                PsycheIconView(.group, size: size * 0.48)
+            } else {
+                Text(verbatim: room.icon).font(.system(size: size * 0.48))
+            }
+        }
             .frame(width: size, height: size)
             .background(Circle().fill(PsycheColors.bgListIcon))
             .clipShape(Circle())

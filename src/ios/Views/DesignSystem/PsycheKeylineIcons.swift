@@ -69,7 +69,7 @@ enum PsycheKeylineIcons {
         "bell.fill": "bell",
         "bolt": "zap",
         "bolt.badge.checkmark": "zap",
-        "bolt.fill": "zap",
+        "bolt.fill": "zap-filled",
         "bolt.horizontal": "zap",
         "bolt.horizontal.circle": "zap",
         "bolt.horizontal.fill": "zap",

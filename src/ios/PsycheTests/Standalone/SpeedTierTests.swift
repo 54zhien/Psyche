@@ -31,7 +31,7 @@ func chatViewSource() -> String {
     let rest = (FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
         .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "AIChatView.swift" }
         .sorted { $0.path < $1.path }
-    return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+    return ([main] + rest).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n").replacingOccurrences(of: "\r\n", with: "\n")
 }
 
 var failures = 0
@@ -42,7 +42,7 @@ func check(_ label: String, _ ok: Bool) {
 let ios = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func source(_ rel: String) -> String {
-    (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8)) ?? ""
+    (try? String(contentsOf: ios.appendingPathComponent(rel), encoding: .utf8).replacingOccurrences(of: "\r\n", with: "\n")) ?? ""
 }
 
 let harness = #"""
@@ -131,7 +131,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(decoding: data, as: UTF8.self))
 }
 let bin = tmp.appendingPathComponent("t").path
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc"] + files.map { tmp.appendingPathComponent($0.0).path } + ["-o", bin])
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc"] + files.map { tmp.appendingPathComponent($0.0).path } + ["-o", bin])
 check("shipping SpeedTier.swift compiles standalone", cc == 0)
 if cc != 0 { print(ccOut) }
 let (rc, output) = cc == 0 ? run(bin, []) : (-1, "")
@@ -214,7 +214,7 @@ check("no request builder reads the old Bool directly any more",
 let tierCall = "SpeedTierSettings.responsesServiceTier(\n            stored: SpeedTierSettings.storedTier(), modelId: model.id)"
 check("both Responses builders take service_tier from the tier", op.contains(tierCall) && agent.contains(tierCall))
 func codeOnly(_ src: String) -> String {
-    src.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+    src.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n").replacingOccurrences(of: "\r\n", with: "\n")
 }
 let xaiSites = (try? NSRegularExpression(pattern: #"sendsPriorityServiceTier \{\s*body\["service_tier"\] = "priority""#))
     .map { $0.numberOfMatches(in: op + agent, range: NSRange((op + agent).startIndex..., in: op + agent)) } ?? 0
@@ -247,24 +247,24 @@ let modelsApi = source("Providers/OpenAI/OpenAIModelsAPI.swift")
 check("discovery records catalogue Ultrafast declarations on every success",
       modelsApi.contains("SpeedTierSettings.recordCatalogUltrafast(modelIds: ultrafastIds)")
       && modelsApi.contains("SpeedTierSettings.catalogDeclaresUltrafast($0)"))
-check("UI: Ultrafast offered only on top of Fast, never for xAI, via the whitelist",
-      view.contains("guard activeModelSupportsFastMode else { return false }")
-      && view.contains("instance.providerType != .xAI else { return false }")
-      && view.contains("return SpeedTierSettings.supportsUltrafast(modelId: modelId)"))
-check("UI shows Fast when Ultrafast is chosen but not offered (matches the request)",
-      view.contains("if stored == .ultrafast, !activeModelSupportsUltrafast { return .fast }"))
+check("the menu resolves one model and excludes xAI from Ultrafast",
+      view.contains("let speed = speedControl")
+      && view.contains("if instance.providerType == .xAI {")
+      && view.contains("SpeedControl(offered: true, ultra: false, tier: stored == .standard ? .standard : .fast)")
+      && view.contains("let ultra = SpeedTierSettings.supportsUltrafast(modelId: modelId)"))
+check("UI shows Fast when Ultrafast is chosen but unsupported",
+      view.contains("stored == .ultrafast && !ultra ? .fast : stored"))
 check("UIKit: the old single switch when Ultrafast is not offered",
       view.contains("if key.showFastModeToggle && !key.showUltrafast {")
       && view.contains("coordinator.parent.setSpeedTier(fastOn ? .standard : .fast)"))
 check("UIKit: otherwise a single-selection Speed submenu with the tier as subtitle",
       view.contains("options: .singleSelection") && view.contains("speedMenu.subtitle = key.speedTier.title"))
-check("SwiftUI fallback mirrors both shapes",
-      view.contains("if showFastModeToggle && !showUltrafast {") && view.contains("set: { setSpeedTier($0 ? .fast : .standard) }")
-      && view.contains("Text(verbatim: speedTier.title)"))
-check("rebuild keys carry the tier and the offer (toolbar host, SwiftUI ==, UIKit Key)",
-      view.contains("diffs.append(\"speedTier\")") && view.contains("&& lhs.speedTier == rhs.speedTier")
-      && view.components(separatedBy: "let showUltrafast: Bool").count - 1 == 4)
-// [T-codex-speed-icons] Native SF Symbols instead of emoji prefixes.
+check("the menu rebuild key includes the tier and availability",
+      view.contains("speedTier: speed.tier")
+      && view.contains("showUltrafast: speed.ultra")
+      && view.contains("speedTier: speedTier,")
+      && view.contains("showUltrafast: showUltrafast,")
+      && view.contains("guard context.coordinator.lastKey != key else { return }"))
 func block(_ s: String, from a: String, to b: String) -> String {
     guard let r1 = s.range(of: a), let r2 = s.range(of: b, range: r1.upperBound..<s.endIndex) else { return "" }
     return String(s[r1.lowerBound..<r2.upperBound])
@@ -277,23 +277,18 @@ check("titles are text only (no emoji; the icon is the SF Symbol)",
 check("tier symbols: speedometer / outline bolt / filled bolt",
       tierExt.contains("case .standard: return \"speedometer\"") && tierExt.contains("case .fast: return \"bolt\"")
       && tierExt.contains("case .ultrafast: return \"bolt.fill\""))
-check("Speed entry uses speedometer (UIKit + SwiftUI)",
+check("the speed submenu uses Keyline icons and a single selection",
       tierExt.contains("static let entrySymbol = \"speedometer\"")
-      && view.contains("image: PsycheIcon.uiImage(for: SpeedTier.entrySymbol, pointSize: menuIconPointSize),")
-      && view.contains("PsycheIconView(systemName: SpeedTier.entrySymbol, size: 18)"))
-check("each tier row carries its symbol (UIKit + SwiftUI); selection is the system checkmark",
-      view.contains("UIAction(title: tier.title,\n                         image: PsycheIcon.uiImage(for: tier.symbol, pointSize: menuIconPointSize),\n                         state: key.speedTier == tier ? .on : .off)")
-      && view.contains("PsycheLabel(tier.title, systemName: tier.symbol).tag(tier)"))
-check("the plain Fast switch (models without Ultrafast) uses the same outline bolt, UIKit + SwiftUI",
-      view.contains("PsycheLabel(AppLocalized(\"Enable Fast Mode\"), systemName: SpeedTier.fast.symbol)")
-      && view.contains("UIAction(title: AppLocalized(\"Enable Fast Mode\"),\n                                              image: PsycheIcon.uiImage(for: SpeedTier.fast.symbol, pointSize: menuIconPointSize),")
-      && !view.contains("Label(AppLocalized(\"Enable Fast Mode\"), systemImage: \"bolt.fill\")"))
-check("badge: one monochrome glyph (outline = Fast, filled = Ultrafast), no double bolt, labelled",
-      view.contains("if let symbol = displayedSpeedTier.badgeSymbol {")
-      && view.contains(".accessibilityLabel(Text(verbatim: displayedSpeedTier.title))")
+      && view.contains("PsycheIcon.uiImage(for: SpeedTier.entrySymbol, pointSize: menuIconPointSize)")
+      && view.contains("PsycheIcon.uiImage(for: tier.symbol, pointSize: menuIconPointSize)")
+      && view.contains("state: key.speedTier == tier ? .on : .off"))
+check("the single Fast switch uses the same outline icon",
+      view.contains("PsycheIcon.uiImage(for: SpeedTier.fast.symbol, pointSize: menuIconPointSize)"))
+check("the title shows a labelled badge for nonstandard speeds",
+      view.contains("if let symbol = key.speed.badgeSymbol {")
+      && view.contains(".accessibilityLabel(Text(verbatim: key.speed.title))")
       && tierExt.contains("self == .standard ? nil : symbol")
-      && !view.contains("HStack(spacing: -1) {\n                                Image(systemName: \"bolt.fill\")")
-      && view.contains("speedBadge: displayedSpeedTier"))
+      && view.contains("navTitleKey(speed: speed.tier)"))
 
 let catalogData = (try? Data(contentsOf: ios.appendingPathComponent("Localizable.xcstrings"))) ?? Data()
 let strings = ((try? JSONSerialization.jsonObject(with: catalogData)) as? [String: Any])?["strings"] as? [String: Any] ?? [:]

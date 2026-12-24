@@ -413,10 +413,8 @@ struct AIChatView: View {
     @State var transcriptHeight: CGFloat = 0
     /// Tracks how much of recognizedText has already been appended to inputText.
     @State var lastRecognizedLength: Int = 0
-    /// Intent-based auto-scroll: stays true until the user actively scrolls up
-    @State private var topSafeAreaInset: CGFloat = 59
     /// [T-scheduled-banner] [T-error-banner-under-navbar] Measured height of
-    /// everything in `topBanners` together — what the list must start below.
+    /// the page header and `topBanners` together — what the list must start below.
     @State var topBannersHeight: CGFloat = 0
     @Environment(\.horizontalSizeClass) var hSizeClass
 
@@ -868,13 +866,13 @@ struct AIChatView: View {
             }
         }
         .environment(\.chatSessionId, vm.sessionId)
-        .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))
+        .modifier(NavBarStyleModifier())
         // The controls belong to this page. UIKit moves the page and its header
         // together during an interactive pop, including a cancelled gesture.
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 chatNavigationBar { dismiss() }
-                topBanners
+                if !titleIsVisuallyLocked { topBanners }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }

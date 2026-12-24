@@ -5,7 +5,13 @@ import SwiftUI
 @main
 struct FixtureApp: App {
     var body: some Scene {
-        WindowGroup { Fixture() }
+        WindowGroup {
+            if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
+                ChatControlsFixture()
+            } else {
+                Fixture()
+            }
+        }
     }
 }
 

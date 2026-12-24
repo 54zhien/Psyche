@@ -115,7 +115,7 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
     p.waitUntilExit()
     return (p.terminationStatus, String(decoding: data, as: UTF8.self))
 }
-let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", supportFile.path, mainFile.path, "-o", bin.path])
+let (cc, ccOut) = run("/usr/bin/env", ["swiftc", supportFile.path, mainFile.path, "-o", bin.path])
 check("shipping SessionDeletionSupport.swift compiles standalone", cc == 0)
 if cc != 0 { print(ccOut); exit(1) }
 let (rc, outText) = run(bin.path, [])
@@ -163,7 +163,9 @@ check("delete goes through the sidebar's teardown + store funnel",
       view.contains("await ContentView.tearDownForDeletion(Set(ids))") && view.contains("for id in ids { await ChatStore.shared.deleteSession(id) }"))
 check("the sidebar hears about it and closes a deleted open conversation",
       content.contains(".onReceive(NotificationCenter.default.publisher(for: .sessionsDeletedElsewhere), perform: handleSessionsDeletedElsewhere)")
-      && content.contains("if !isWideLayout, let current = currentStackSessionId, ids.contains(current) {"))
+      && content.contains("closeSessionsIfDeleted(ids)")
+      && content.contains("if let current = currentStackSessionId, ids.contains(current) {")
+      && content.contains("navigationPath = NavigationPath()"))
 check("multi-select: Select toggle, bottom bar with Clear Files / Delete",
       view.contains("isSelecting ? AppLocalized(\"Done\") : AppLocalized(\"Select\")")
       && view.contains("confirm(.clearFiles, Array(selection))") && view.contains("confirm(.delete, Array(selection))"))

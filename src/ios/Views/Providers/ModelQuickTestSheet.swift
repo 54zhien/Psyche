@@ -469,7 +469,7 @@ private struct TestCard: View {
             Button {
                 onPlay(data)
             } label: {
-                PsycheLabel("Play", icon: .playCircleFilled, iconSize: 16)
+                PsycheLabel("Play", icon: .playCircleFilled)
                     .font(PsycheTypography.labelLarge)
             }
             .buttonStyle(PsychePrimaryCapsuleButtonStyle())

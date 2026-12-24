@@ -9,6 +9,7 @@ struct BotThinkingControl: View {
     @Binding var selection: ThinkingLevel?
     @Namespace private var highlight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.layoutDirection) private var direction
 
     private var selected: ThinkingLevel? {
@@ -17,7 +18,9 @@ struct BotThinkingControl: View {
     }
 
     private var tint: Color {
-        color == "#F1EFE9" || color == "#0A0A0C" ? PsycheColors.textPrimary : Color(uiColor: BloubStyle.color(color))
+        let luminance = BloubStyle.luminance(of: color)
+        let tooFaint = scheme == .dark ? luminance < 0.12 : luminance > 0.62
+        return tooFaint ? PsycheColors.textPrimary : Color(uiColor: BloubStyle.color(color))
     }
 
     var body: some View {
@@ -43,6 +46,7 @@ struct BotThinkingControl: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(Text("Thinking Level"))
                 .accessibilityValue(Text(verbatim: selected?.displayName ?? AppLocalized("Default")))
             }

@@ -25,10 +25,14 @@ extension AIChatView {
             .equatable()
             .frame(maxWidth: .infinity)
 
-            trailingMenuButton(speed: speed)
-                .frame(width: 44, height: 44)
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
-                .accessibilityIdentifier("chat.menu")
+            if key.titleLocked {
+                Color.clear.frame(width: 44, height: 44).allowsHitTesting(false)
+            } else {
+                trailingMenuButton(speed: speed)
+                    .frame(width: 44, height: 44)
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                    .accessibilityIdentifier("chat.menu")
+            }
         }
         .padding(.horizontal, 16)
         .frame(height: 56)
@@ -181,7 +185,7 @@ extension AIChatView {
     /// observed via `@ObservedObject lockStore` so toggles to the lock
     /// state push a re-render of the toolbar synchronously with the gate.
     var titleIsVisuallyLocked: Bool {
-        guard let sid = vm.sessionId, !sid.isEmpty else { return false }
+        guard let sid = vm.sessionId ?? sessionId, !sid.isEmpty else { return false }
         return lockStore.isVisuallyLocked(sid)
     }
 

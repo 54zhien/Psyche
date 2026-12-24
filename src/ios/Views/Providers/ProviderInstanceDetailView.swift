@@ -990,7 +990,7 @@ struct ProviderInstanceDetailView: View {
                 Button {
                     showAddCustomModel = true
                 } label: {
-                    PsycheLabel("Add Custom Model", icon: .plusCircle, iconSize: 15)
+                    PsycheLabel("Add Custom Model", icon: .plusCircle)
                         .font(PsycheTypography.labelLarge)
                 }
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())

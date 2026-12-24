@@ -12,7 +12,7 @@ enum KeylineCatalogChecks {
                                         .navMcp, .navMemory, .thinking, .navTerminal, .navEnvironment]
         precondition(Set(navigation.map { mapping[$0.systemName] }).count == navigation.count)
         for (left, right) in [("doc.on.clipboard", "doc.on.doc"), ("key", "key.slash"),
-                              ("waveform", "waveform.slash"), ("star", "star.fill"), ("sun.max", "sun.max.fill")] {
+                              ("waveform", "waveform.slash"), ("star", "star.fill"), ("bolt", "bolt.fill"), ("sun.max", "sun.max.fill")] {
             precondition(PsycheKeylineIcons.assetName(forSystemName: left) != PsycheKeylineIcons.assetName(forSystemName: right))
         }
         precondition(PsycheKeylineIcons.assetName(forSystemName: "future.icon") == "keyline_circle_question")

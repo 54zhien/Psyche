@@ -1,0 +1,60 @@
+import SwiftUI
+
+// No app state or credentials in the simulator host.
+struct BotStore {
+    static let shared = BotStore()
+    func bot(id: String) -> BotProfile? { nil }
+}
+extension EnvironmentValues {
+    var chatSnapshotRendering: Bool { false }
+}
+func AppLocalized(_ key: String) -> String { key }
+
+struct ChatControlsFixture: View {
+    @State private var expanded = false
+    @State private var level: ThinkingLevel? = .low
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: BotBubbleMetrics.joinedSpacing) {
+                incoming("我和同事核对过这两段长消息。第一条预留头像位置，换行后左边缘依然保持对齐。", first: true)
+                incoming("第二条也沿用完全相同的文字列宽。头像仅出现在连续消息的最后一条旁边。", first: false)
+                outgoing("这两条都收到了。", first: true).padding(.top, 12)
+                outgoing("明天继续吧。", first: false)
+                Divider().padding(.vertical, 20)
+                BotThinkingControl(
+                    levels: expanded ? [.low, .medium, .high, .xhigh, .ultra] : [.low, .high, .xhigh],
+                    color: "#8B5CF6", selection: $level
+                )
+                Button("Change model") { expanded.toggle() }
+                    .padding()
+                    .accessibilityIdentifier("change.model")
+            }
+            .padding(.horizontal, BotBubbleMetrics.rowMargin)
+        }
+    }
+
+    private func incoming(_ value: String, first: Bool) -> some View {
+        let group = BubbleNeighbors(above: !first, below: first)
+        return BubbleTextLayout { Text(verbatim: value) }
+            .padding(.horizontal, BotBubbleMetrics.horizontal)
+            .padding(.vertical, BotBubbleMetrics.vertical)
+            .background(ChatBubbleShape(neighbors: group).fill(PsycheColors.bgUserBubble))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(first ? "incoming.first" : "incoming.last")
+            .modifier(BotBubbleColumn(neighbors: group) {
+                BloubAvatar(name: "Psyche", size: BotBubbleMetrics.avatarSize, activity: .thinking, live: true)
+            })
+    }
+
+    private func outgoing(_ value: String, first: Bool) -> some View {
+        Text(verbatim: value)
+            .foregroundStyle(.white)
+            .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
+            .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
+            .modifier(UserBubbleSurface(neighbors: BubbleNeighbors(above: !first, below: first)))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(first ? "outgoing.first" : "outgoing.last")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}

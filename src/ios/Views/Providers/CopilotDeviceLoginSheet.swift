@@ -254,7 +254,7 @@ struct CopilotDeviceLoginSheet: View {
             copied = true
             if let u = URL(string: url) { presentSafari(u) }
         } label: {
-            PsycheLabel(AppLocalized("Open verification page"), icon: .navBrowser, iconSize: 16)
+            PsycheLabel(AppLocalized("Open verification page"), icon: .navBrowser)
                 .font(PsycheTypography.titleSmall)
                 .frame(maxWidth: .infinity)
         }

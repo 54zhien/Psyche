@@ -50,10 +50,10 @@ check("order: scheduled task, then error, then transient notice",
       iSched != nil && iError != nil && iNotice != nil && iSched! < iError! && iError! < iNotice!)
 check("stacked with no gap, so they can never overlap", stack.contains("VStack(spacing: 0) {"))
 check("mounted OUTSIDE NavBarStyleModifier (its top is the bar's bottom on every iOS)",
-      chat.contains(".modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))")
-      && chat.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            VStack(spacing: 0) {\n                chatNavigationBar { dismiss() }\n                topBanners"))
+      chat.contains(".modifier(NavBarStyleModifier())")
+      && chat.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            VStack(spacing: 0) {\n                chatNavigationBar { dismiss() }\n                if !titleIsVisuallyLocked { topBanners }"))
 check("ONE measured height for the whole stack drives the list's top inset",
-      chat.contains("topBanners\n            }\n            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in\n                if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }")
+      chat.contains("if !titleIsVisuallyLocked { topBanners }\n            }\n            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in\n                if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }")
       && chat.contains("extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight)"))
 
 print("\n▶️  nothing left in the old place")

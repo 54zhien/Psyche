@@ -183,11 +183,7 @@ struct RcloneAddServerView: View {
                     if displayName.isEmpty { displayName = defaultName(for: b) }
                 } label: {
                     HStack(spacing: 12) {
-                        PsycheIconView(systemName: b.icon, size: 14)
-                            .foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .background(backend?.type == b.type ? Color.blue : Color.gray,
-                                        in: Circle())
+                        BackupActionIcon(systemName: b.icon, tint: backend?.type == b.type ? .blue : .gray)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(b.title).foregroundStyle(.primary)
                             Text(b.subtitle)
@@ -342,7 +338,7 @@ struct RcloneAddServerView: View {
                     let parent = (currentDir as NSString).deletingLastPathComponent
                     Task { await list(dir: parent == "." ? "" : parent) }
                 } label: {
-                    PsycheLabel("Up one level", icon: .arrowUpLeft, iconSize: 16)
+                    PsycheLabel("Up one level", icon: .arrowUpLeft)
                 }
             }
             if isListing {
@@ -359,7 +355,7 @@ struct RcloneAddServerView: View {
                         Task { await list(dir: e.path) }
                     } label: {
                         HStack {
-                            PsycheLabel(e.name, icon: .navFiles, iconSize: 16)
+                            PsycheLabel(e.name, icon: .navFiles)
                             Spacer()
                             PsycheIconView(systemName: "chevron.right")
                                 .font(.caption2)

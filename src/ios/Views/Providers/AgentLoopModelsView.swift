@@ -28,7 +28,7 @@ struct AgentLoopModelsSection: View {
             Button {
                 showAddModels = true
             } label: {
-                PsycheLabel("Add Models", icon: .plusCircle, iconSize: 16)
+                PsycheLabel("Add Models", icon: .plusCircle)
                     .font(PsycheTypography.bodyMedium.weight(.medium))
                     .foregroundStyle(PsycheColors.textAccent)
             }

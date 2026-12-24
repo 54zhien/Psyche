@@ -95,7 +95,6 @@ struct HelperTranscriptPage: View {
     /// only writes on a real change, so idle ticks still leave the body (and
     /// the toolbar key) untouched.
     @State private var isRunning = false
-    @State private var topSafeAreaInset: CGFloat = 59
     /// [T-agent-model-identity] tier + effective model for the second title
     /// row. Live from the registry while the job runs; recovered from the
     /// parent's persisted payload (or the child's own rows) after a restart.
@@ -139,7 +138,7 @@ struct HelperTranscriptPage: View {
             // ChatColors.background on iOS 16–18 (NavBarStyleModifier), and
             // the 46 pt principal frame so the two-row title is never clipped
             // (NavTitleFrameModifier).
-            .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset, measuresSafeArea: false))
+            .modifier(NavBarStyleModifier())
             .navigationBarTitleDisplayMode(.inline)
             // [T-agent-transcript-navbar-lost] Pin the bar visible. This page
             // is the ROOT of its NavigationStack, and SwiftUI auto-hides a

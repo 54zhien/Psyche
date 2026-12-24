@@ -200,8 +200,8 @@ check("running state uses the task page's own rule", page.contains("isFiringNow:
 print("\n▶️  3. mounting, ticking, tap, accessibility, style")
 let list = messageListV3Source()
 check("mounted in a top inset OUTSIDE NavBarStyleModifier (iOS 26 runs content behind the bar), first in topBanners",
-      chat.contains(".modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))")
-      && chat.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            VStack(spacing: 0) {\n                chatNavigationBar { dismiss() }\n                topBanners")
+      chat.contains(".modifier(NavBarStyleModifier())")
+      && chat.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            VStack(spacing: 0) {\n                chatNavigationBar { dismiss() }\n                if !titleIsVisuallyLocked { topBanners }")
       && chat.contains("VStack(spacing: 0) {\n            if let sid = vm.sessionId {\n                ScheduledTaskBanner(sessionId: sid)"))
 check("the top banners' measured height is passed to the list on iOS 26 only",
       chat.contains("extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight)")

@@ -3,22 +3,12 @@
 //  Psyche - chat page (AIChatView)
 //
 //  Navigation bar modifiers: NavTitleFrameModifier (also used by
-//  HelperTranscriptPage) and NavBarStyleModifier (bar appearance and the top
-//  safe-area inset the page reads).
+//  HelperTranscriptPage) and NavBarStyleModifier (bar appearance).
 //
 //  Map of the AIChatView files: AIChatView/AIChatView.swift.
 //
 
-import AVFoundation
-import AVKit
-import Combine
-import GameController
-import PhotosUI
-import QuickLook
 import SwiftUI
-import UIKit
-import UniformTypeIdentifiers
-import WebKit
 
 // MARK: - Nav Bar Modifiers
 
@@ -49,26 +39,6 @@ struct NavTitleFrameModifier: ViewModifier {
 
 // [T-agent-transcript-navbar] Shared with HelperTranscriptPage; logic unchanged.
 struct NavBarStyleModifier: ViewModifier {
-    @Binding var topSafeAreaInset: CGFloat
-
-    /// [T-agent-transcript-navbar-lost] When false, the iOS 16-18 branch skips
-    /// the safe-area measuring overlay entirely.
-    ///
-    /// That overlay writes `topSafeAreaInset` from an `onGeometryChange`
-    /// action. A tool sheet presented from OUTSIDE the page's NavigationStack
-    /// (SheetOverlayView, a child VC of the message list) changes the top inset
-    /// as it presents and dismisses, so the action fires DURING the dismissal's
-    /// view-graph update. On the agent transcript page that update ends with
-    /// SwiftUI calling `setNavigationBarHidden(true, animated: false)` -- an
-    /// all-SwiftUI call stack, no app frames, once per dismissal,
-    /// deterministically -- and the bar never comes back.
-    ///
-    /// `topSafeAreaInset` has no readers on either page: the one site that
-    /// would use it deliberately prefers a constant (see slashPickerTopReserve),
-    /// so on the transcript page the overlay is pure cost. The main chat keeps
-    /// it (default true) rather than change behaviour that is not implicated.
-    var measuresSafeArea: Bool = true
-
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             // The transcript extends behind the bar so UIKit can apply Apple's
@@ -82,23 +52,6 @@ struct NavBarStyleModifier: ViewModifier {
             content
                 .toolbarBackground(ChatColors.background, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
-                .overlay(alignment: .top) {
-                    if measuresSafeArea {
-                        // [T-ios-geometry-observer-crash] onGeometryChange
-                        // replaces the GeometryReader scaffold (async-renderer
-                        // SIGTRAP — see the floating-bar site). The proxy
-                        // measures the same Color.clear the reader wrapped;
-                        // ignoresSafeArea/frame stay outside it exactly as
-                        // before, and the action's initial fire covers the old
-                        // onAppear seed.
-                        Color.clear
-                            .onGeometryChange(for: CGFloat.self) { proxy in
-                                proxy.safeAreaInsets.top
-                            } action: { topSafeAreaInset = $0 }
-                            .ignoresSafeArea()
-                            .frame(height: 0)
-                    }
-                }
         }
     }
 }

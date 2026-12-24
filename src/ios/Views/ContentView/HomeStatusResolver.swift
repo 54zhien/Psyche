@@ -22,6 +22,7 @@ struct HomeStatusSnapshot {
     private let userAskSessionIds: Set<String>
     private let pendingApprovalBotIds: Set<String>
     private let activeRoundRoomIds: Set<String>
+    private let activeSpeakerBotIds: Set<String>
     private let activeSpeakerByRoom: [String: String]
     private let botSessionIds: [String: Set<String>]
     private let latestRoomActivityByBotId: [String: BotRoomActivityEntry]
@@ -49,6 +50,7 @@ struct HomeStatusSnapshot {
         self.pendingApprovalBotIds = pendingApprovalBotIds
         self.activeRoundRoomIds = activeRoundRoomIds
         self.activeSpeakerByRoom = activeSpeakerByRoom
+        self.activeSpeakerBotIds = Set(activeRoundRoomIds.compactMap { activeSpeakerByRoom[$0] })
         self.activityFreshness = activityFreshness
         self.now = now.timeIntervalSince1970
 
@@ -162,11 +164,7 @@ struct HomeStatusSnapshot {
     private func isWorking(botId: String, sessionIds: Set<String>) -> Bool {
         if !sessionIds.isDisjoint(with: activeSessionIds) { return true }
         if !sessionIds.isDisjoint(with: delegatingSessionIds) { return true }
-        if activeSpeakerByRoom.contains(where: {
-            $0.value == botId && activeRoundRoomIds.contains($0.key)
-        }) {
-            return true
-        }
+        if activeSpeakerBotIds.contains(botId) { return true }
         return isFresh(latestRoomActivityByBotId[botId], matching: .working)
     }
 

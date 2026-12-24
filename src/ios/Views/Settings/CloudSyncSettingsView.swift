@@ -143,7 +143,7 @@ struct CloudSyncSettingsView: View {
 
             Toggle(isOn: $engine.syncSessions) {
                 HStack {
-                    settingsIcon("bubble.left.and.bubble.right", color: .blue)
+                    BackupActionIcon(systemName: "bubble.left.and.bubble.right", tint: .blue)
                     Text("Chat Sessions")
                     Spacer()
                     Text(formatSize(sessionsSize))
@@ -152,7 +152,7 @@ struct CloudSyncSettingsView: View {
                 }
             }
             HStack {
-                settingsIcon("arrow.up.arrow.down.circle", color: .gray)
+                BackupActionIcon(systemName: "arrow.up.arrow.down.circle", tint: .gray)
                 Text("Max Per-File Size")
                 Spacer()
                 Picker("Max Per-File Size", selection: Binding(
@@ -172,7 +172,7 @@ struct CloudSyncSettingsView: View {
             }
             Toggle(isOn: $engine.syncSkills) {
                 HStack {
-                    settingsIcon("puzzlepiece.extension", color: .orange)
+                    BackupActionIcon(systemName: "puzzlepiece.extension", tint: .orange)
                     Text("Skills")
                     Spacer()
                     Text(formatSize(skillsSize))
@@ -182,7 +182,7 @@ struct CloudSyncSettingsView: View {
             }
             Toggle(isOn: $engine.syncProviders) {
                 HStack {
-                    settingsIcon("server.rack", color: .teal)
+                    BackupActionIcon(systemName: "server.rack", tint: .teal)
                     Text("Providers")
                     Spacer()
                     Text(formatSize(providersSize))
@@ -192,7 +192,7 @@ struct CloudSyncSettingsView: View {
             }
             Toggle(isOn: $engine.syncEnvironments) {
                 HStack {
-                    settingsIcon("terminal", color: .mint)
+                    BackupActionIcon(systemName: "terminal", tint: .mint)
                     Text("Environments")
                     Spacer()
                     Text(formatSize(envVarsSize))
@@ -234,7 +234,7 @@ struct CloudSyncSettingsView: View {
                 showSyncConfirm = true
             } label: {
                 HStack {
-                    settingsIcon("arrow.triangle.2.circlepath.icloud", color: .blue)
+                    BackupActionIcon(systemName: "arrow.triangle.2.circlepath.icloud", tint: .blue)
                     Text("Force Full Sync")
                         .foregroundStyle(Color.primary)
                     if case .syncing = engine.syncStatus {
@@ -263,7 +263,7 @@ struct CloudSyncSettingsView: View {
                 showDeleteCloudStep1 = true
             } label: {
                 HStack {
-                    settingsIcon("trash", color: .red)
+                    BackupActionIcon(systemName: "trash", tint: .red)
                     Text("Delete iCloud Data")
                         .foregroundStyle(Color.primary)
                     if isDeletingCloud {
@@ -302,13 +302,6 @@ struct CloudSyncSettingsView: View {
     }
 
     // MARK: - Helpers
-
-    private func settingsIcon(_ systemName: String, color: Color) -> some View {
-        PsycheIconView(systemName: systemName, size: 10)
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(color, in: Circle())
-    }
 
     private func formatSize(_ bytes: Int64) -> String {
         if bytes >= 1_073_741_824 {
@@ -390,13 +383,6 @@ private struct DeviceSyncSection: View {
         return "iphone"
     }
 
-    private func settingsIcon(_ systemName: String, color: Color) -> some View {
-        PsycheIconView(systemName: systemName, size: 10)
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(color, in: Circle())
-    }
-
     var body: some View {
         Section {
             // Enable toggle with device info
@@ -428,7 +414,7 @@ private struct DeviceSyncSection: View {
                         set: { engine.setDeviceContentEnabled(device.id, type: item.type, enabled: $0) }
                     )) {
                         HStack {
-                            settingsIcon(item.icon, color: item.color)
+                            BackupActionIcon(systemName: item.icon, tint: item.color)
                             Text(item.label)
                         }
                     }

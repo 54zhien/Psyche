@@ -243,7 +243,7 @@ extension ContentView {
 
     private func activeBotSession(_ bot: BotProfile) -> ChatSession? {
         guard let sessionId = bot.activeSessionId,
-              let session = sessionsByIdCache[sessionId] ?? sessions.first(where: { $0.id == sessionId }),
+              let session = sessionsByIdCache[sessionId],
               session.source == "bot",
               session.botId == bot.id,
               !session.isArchivedBotSegment else { return nil }

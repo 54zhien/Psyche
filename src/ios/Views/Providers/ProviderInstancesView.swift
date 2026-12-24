@@ -118,7 +118,7 @@ struct ProviderInstancesView: View {
                         Button {
                             showAddProvider = true
                         } label: {
-                            PsycheLabel(AppLocalized("Add Provider"), icon: .plus, iconSize: 15)
+                            PsycheLabel(AppLocalized("Add Provider"), icon: .plus)
                                 .font(PsycheTypography.labelLarge)
                         }
                         .buttonStyle(PsychePrimaryCapsuleButtonStyle())

@@ -595,7 +595,7 @@ struct RcloneFolderBrowser: View {
                             let parent = (currentDir as NSString).deletingLastPathComponent
                             Task { await list(parent == "." ? "" : parent) }
                         } label: {
-                            PsycheLabel("Up one level", icon: .arrowUpLeft, iconSize: 16)
+                            PsycheLabel("Up one level", icon: .arrowUpLeft)
                         }
                     }
                     if isListing {
@@ -611,7 +611,7 @@ struct RcloneFolderBrowser: View {
                                     Task { await list(e.path) }
                                 } label: {
                                     HStack {
-                                        PsycheLabel(e.name, icon: .navFiles, iconSize: 16)
+                                        PsycheLabel(e.name, icon: .navFiles)
                                         Spacer()
                                         PsycheIconView(.chevronRight, size: 11)
                                             .foregroundStyle(.tertiary)
