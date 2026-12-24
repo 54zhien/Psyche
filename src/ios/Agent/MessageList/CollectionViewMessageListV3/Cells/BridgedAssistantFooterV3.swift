@@ -2,8 +2,8 @@
 //  BridgedAssistantFooterV3.swift
 //  Psyche - V3 chat message list (Agent/MessageList/CollectionViewMessageListV3)
 //
-//  Cell content for the assistant footer row: typing indicator (with the
-//  retry marker), historical error, token usage, and its long-press menu.
+//  Cell content for the assistant footer row: typing indicator,
+//  historical error, token usage, and its long-press menu.
 //  Its height shape is tracked by +BridgeUpdates / +FooterHeight. Hosted by
 //  AssistantFooterCellV3.
 //
@@ -16,18 +16,12 @@ import Combine
 import UniformTypeIdentifiers
 
 /// Footer: typing indicator, historical error, token usage.
-/// V3: No GeometryReader. Sheet moved to zero-size overlay to prevent
-/// inflated self-sizing from sheet-capable view modifiers.
 struct BridgedAssistantFooterV3: View {
     @ObservedObject var message: ChatMessage
     @ObservedObject var bridge: CellStateBridgeV2
     var maxWidth: CGFloat
-    /// [T-retry-log-sheet] Which conversation's retry log the marker reads.
-    var retryLogKey: String
     var botID: String?
     let work: BotWorkMotion
-    @ObservedObject private var retryLog = RetryLogStore.shared
-    @State private var showRetryLog = false
     /// [T-in-chat-search] Highlights for the error line; "Search in Chat".
     @Environment(\.chatSearchHighlights) private var searchHighlights
 
@@ -53,19 +47,9 @@ struct BridgedAssistantFooterV3: View {
             // Typing indicator — "request out, nothing back yet", evaluated per
             // ROUND. See `ChatMessage.shouldShowTypingIndicator`.
             if showsTypingIndicator {
-                // [T-retry-log-sheet] A yellow retry marker in front of the
-                // indicator, only WHILE a retry is under way (see
-                // RetryLogStore.isRetrying). Same line, no extra height, so
-                // its appearing needs no footer re-measure.
-                HStack(spacing: 6) {
-                    if retryLog.isRetrying(key: retryLogKey) {
-                        RetryMarkerButton { showRetryLog = true }
-                    }
-                    TypingIndicator(botID: botID, work: work)
-                }
+                TypingIndicator(botID: botID, work: work)
             }
 
-            // Inline error
             if let error = message.error, !bridge.recoveryInComposer {
                 SearchHighlightText(error, key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
                     .font(.footnote)
@@ -113,16 +97,10 @@ struct BridgedAssistantFooterV3: View {
         .environment(\.chatSearchDimmed, message.isCompactedHistory)
         .opacity(message.isCompactedHistory ? 0.5 : 1.0)
         .accessibilityIdentifier("assistantFooter")
-        // Sheet + contextMenu on zero-size overlay so they don't inflate self-sizing.
-        // Both .sheet and .contextMenu wrap the view in interaction containers that
-        // report inflated heights to systemLayoutSizeFitting, causing height oscillation.
+        // Keep the menu off the self-sizing path.
         .overlay {
             if !bridge.peerControlsOnly {
                 Color.clear.frame(width: 0, height: 0)
-                    // [T-retry-log-sheet] The retry details, on the same zero-size view.
-                    .sheet(isPresented: $showRetryLog) {
-                        RetryLogSheet(key: retryLogKey)
-                    }
                     .contextMenu {
                         Button(action: copyReply) {
                             PsycheLabel(AppLocalized("Copy All"), icon: .copy)

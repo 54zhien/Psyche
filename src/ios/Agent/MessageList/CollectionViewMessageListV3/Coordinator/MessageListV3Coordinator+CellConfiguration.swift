@@ -185,7 +185,6 @@ extension CollectionViewMessageListV3.Coordinator {
                         message: message,
                         bridge: bridge,
                         maxWidth: width,
-                        retryLogKey: vm.retryLogKey,
                         botID: vm.activeBotProfile?.id,
                         work: vm.portraitMotion
                     )

@@ -34,6 +34,23 @@ private final class LockedTestBox<Value>: @unchecked Sendable {
 }
 
 final class BotRoomEngineTests: XCTestCase {
+    @MainActor
+    func testActivePortraitFollowsWorkAndReleasedPlayback() {
+        let phase = AIChatViewModel.portraitPhase(kind:status:empty:)
+        XCTAssertEqual(phase(.text, nil, true), .thinking)
+        XCTAssertEqual(phase(.text, nil, false), .play)
+        XCTAssertEqual(phase(.userAskTool, .running, false), .notify)
+        XCTAssertEqual(phase(.fileReadTool(path: "a"), .running, false), .hexagon)
+        XCTAssertEqual(phase(.delegateTool(title: "a"), .running, false), .comet)
+        XCTAssertEqual(phase(.shellTool(command: "pwd"), .success, false), .thinking)
+        XCTAssertEqual(phase(.shellTool(command: "pwd"), .failed(message: "error"), false), .alert)
+        let playing = BotWorkMotion.isSpeaking(reading:paused:message:phase:)
+        XCTAssertTrue(playing(true, false, nil, .preparing))
+        XCTAssertTrue(playing(false, false, UUID(), .playing))
+        XCTAssertFalse(playing(true, false, UUID(), .paused))
+        XCTAssertFalse(playing(false, false, nil, .playing))
+    }
+
 
     // MARK: - Routing, Mentions & Private Bot Exclusion
 

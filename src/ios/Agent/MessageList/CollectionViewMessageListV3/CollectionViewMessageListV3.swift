@@ -40,7 +40,7 @@
 //    Sheets/
 //      MessageListV3SheetPresenters.swift   tool-detail / compact-summary sheet
 //                                           presenters + SheetOverlayView
-//      RetryLogSheet.swift                  retry marker + retry log sheet
+//      RetryLogSheet.swift                  retry log sheet
 //
 //  RULES that keep the split working:
 //    - New Coordinator stored properties go in MessageListV3Coordinator.swift

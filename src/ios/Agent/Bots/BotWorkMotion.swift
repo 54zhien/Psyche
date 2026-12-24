@@ -2,6 +2,12 @@ import Combine
 import Foundation
 
 extension BotWorkMotion {
+    static func isSpeaking(reading: Bool, paused: Bool, message: UUID?, phase: ReplyPlayback.Phase) -> Bool {
+        // clear() clears the message, but can leave the last playback phase behind.
+        if message != nil { return phase == .playing }
+        return reading && !paused
+    }
+
     static func home(for bot: BotProfile) -> BotWorkMotion {
         guard let id = bot.activeSessionId else { return .resting }
         return ViewModelCache.shared.portraitMotion(for: id) ?? .resting
@@ -48,8 +54,11 @@ extension AIChatViewModel {
             .removeDuplicates()
 
         let state = $isProcessing.combineLatest($isCompacting, $isLoadingSession, $canResume)
-        let reading = $isReadingAloud.combineLatest(replyPlayback.$phase)
-            .map { $0 || $1 == .playing }.removeDuplicates()
+        let reading = $isReadingAloud.combineLatest($speechPaused, replyPlayback.$messageID, replyPlayback.$phase)
+            .map { reading, paused, message, phase in
+                BotWorkMotion.isSpeaking(reading: reading, paused: paused, message: message, phase: phase)
+            }
+            .removeDuplicates()
         let errors = $errorMessage.map { $0 != nil }.removeDuplicates()
         var wasRunning = false
         var wasReading = false

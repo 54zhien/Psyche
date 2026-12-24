@@ -356,7 +356,7 @@ jobs:
           xcrun swiftc src/ios/Views/DesignSystem/PsycheChatBubble.swift \
             src/ios/PsycheTests/Standalone/ChatBubbleLayoutChecks.swift -o "$RUNNER_TEMP/psyche-bubble-checks"
           "$RUNNER_TEMP/psyche-bubble-checks"
-          for check in ChatModelSelectionTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests; do
+          for check in ChatModelSelectionTests BubbleSpanTests MessageListLayoutCacheLockTests QueuedBubbleHeightTests InterruptBannerGapTests RetryBadgeFooterGapTests; do
             xcrun swift "$PWD/src/ios/PsycheTests/Standalone/$check.swift"
           done
 

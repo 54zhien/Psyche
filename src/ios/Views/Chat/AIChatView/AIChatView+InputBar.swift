@@ -528,6 +528,12 @@ private struct ConversationRecoveryNotice: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dismissed: UUID?
+    @ObservedObject private var retryLog = RetryLogStore.shared
+    @State private var showRetryLog = false
+
+    private var retrying: Bool {
+        vm.autoRetryAttempt > 0 || (vm.isProcessing && retryLog.isRetrying(key: vm.retryLogKey))
+    }
 
     private var modelNotice: Bool {
         vm.modelRetryMessageID != nil && vm.modelRetryMessageID == vm.messages.last?.id
@@ -541,7 +547,7 @@ private struct ConversationRecoveryNotice: ViewModifier {
     private var interrupted: Bool { !modelNotice && failure == nil && vm.canResume }
     private var visible: Bool {
         guard let tail = vm.messages.last, !vm.isLoadingSession, !tail.isQueued else { return false }
-        if vm.autoRetryAttempt > 0 { return true }
+        if retrying { return true }
         guard !vm.isProcessing, dismissed != tail.id else { return false }
         if modelNotice || failure != nil { return true }
         if let sid = vm.sessionId, tracker.isActive(sid) { return false }
@@ -569,6 +575,9 @@ private struct ConversationRecoveryNotice: ViewModifier {
             if running { dismissed = nil }
         }
         .onChange(of: vm.modelRetryMessageID) { _ in dismissed = nil }
+        .sheet(isPresented: $showRetryLog) {
+            RetryLogSheet(key: vm.retryLogKey)
+        }
     }
 
     private var noticeTint: Color {
@@ -584,9 +593,20 @@ private struct ConversationRecoveryNotice: ViewModifier {
     private var notice: some View {
         let peer = vm.currentTurnIsPeerAssignment
         return HStack(spacing: PsycheSpacing.sm) {
-            if vm.autoRetryAttempt > 0 {
-                ProgressView().controlSize(.small)
-                Text("Retry in \(vm.autoRetryCountdown)s (\(vm.autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
+            if retrying {
+                Button { showRetryLog = true } label: {
+                    HStack(spacing: PsycheSpacing.sm) {
+                        ProgressView().controlSize(.small)
+                        if vm.autoRetryAttempt > 0 {
+                            Text("Retry in \(vm.autoRetryCountdown)s (\(vm.autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
+                        } else {
+                            Text("Retrying")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Capsule())
+                }
+                .accessibilityHint(Text("Retry details"))
             } else {
                 if let issue {
                     let provider = issue == .noProvider || issue == .disabled || issue == .missingCredential
