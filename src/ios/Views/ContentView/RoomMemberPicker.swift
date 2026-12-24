@@ -11,6 +11,9 @@ struct RoomMemberPicker: View {
     @State private var query = ""
     @State private var saving = false
     @State private var failure: String?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var appeared = false
+    @State private var requestedInitialFocus = false
     @FocusState private var focused: Bool
 
     private var members: [BotProfile] {
@@ -73,8 +76,17 @@ struct RoomMemberPicker: View {
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .disabled(saving)
-        .task {
-            await Task.yield()
+        // The field needs an active window and a finished navigation transition.
+        // Never steal focus again after the user dismisses the keyboard.
+        .background(ViewWillDisappearHook(action: {
+            appeared = false
+            focused = false
+        }, onDidAppear: {
+            appeared = true
+        }))
+        .onChange(of: appeared && scenePhase == .active) { ready in
+            guard ready, !requestedInitialFocus else { return }
+            requestedInitialFocus = true
             focused = true
         }
     }
@@ -125,6 +137,7 @@ struct RoomMemberPicker: View {
                     }
                     .padding(.horizontal, 8)
                 }
+                .scrollDismissesKeyboard(.never)
                 .onChange(of: selected) { _ in
                     proxy.scrollTo("room.search", anchor: .trailing)
                 }

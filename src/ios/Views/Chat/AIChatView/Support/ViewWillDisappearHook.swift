@@ -30,17 +30,20 @@ import UIKit
 struct ViewWillDisappearHook: UIViewControllerRepresentable {
     let action: () -> Void
     var onWillAppear: () -> Void = {}
+    var onDidAppear: () -> Void = {}
 
     func makeUIViewController(context: Context) -> Controller {
         let c = Controller()
         c.action = action
         c.onWillAppear = onWillAppear
+        c.onDidAppear = onDidAppear
         return c
     }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.action = action
         controller.onWillAppear = onWillAppear
+        controller.onDidAppear = onDidAppear
     }
 
     static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
@@ -56,6 +59,7 @@ struct ViewWillDisappearHook: UIViewControllerRepresentable {
         // is hidden. Keep UIKit's own recognizer, animation and cancellation.
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
+            onDidAppear()
             guard let nav = navigationController, nav.viewControllers.count > 1,
                   let gesture = nav.interactivePopGestureRecognizer,
                   gesture.delegate !== self else { return }
@@ -88,6 +92,7 @@ struct ViewWillDisappearHook: UIViewControllerRepresentable {
 
         var action: () -> Void = {}
         var onWillAppear: () -> Void = {}
+        var onDidAppear: () -> Void = {}
 
         override func loadView() {
             let v = UIView()
