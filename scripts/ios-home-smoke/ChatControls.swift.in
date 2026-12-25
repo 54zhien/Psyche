@@ -17,7 +17,11 @@ final class BotStore: ObservableObject {
 
 final class BotRoomStore: ObservableObject {
     static let shared = BotRoomStore()
-    @Published var rooms: [BotRoom] = ProcessInfo.processInfo.arguments.contains("-freshHome") ? [] : [BotRoom(name: "Project", topic: "Design team", memberBotIds: ["a", "b"], defaultResponder: .member(botId: "a"))]
+    @Published var rooms: [BotRoom] = {
+        let args = ProcessInfo.processInfo.arguments
+        guard !args.contains("-freshHome"), !args.contains("-botsOnly") else { return [] }
+        return [BotRoom(name: "Project", topic: "Design team", memberBotIds: ["a", "b"], defaultResponder: .member(botId: "a"))]
+    }()
     func room(id: String) -> BotRoom? { rooms.first { $0.id == id } }
     func updateRoom(_ room: BotRoom, expectedMembers: [String]? = nil) async -> Result<BotRoom, Error> {
         await MainActor.run { rooms = [room] }

@@ -230,12 +230,12 @@ final class HomeInteractionTests: XCTestCase {
         avatar.press(forDuration: 0.6)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         app.typeText("123")
-        let draft = app.staticTexts["room.mentionDraft"]
-        XCTAssertEqual(draft.label, "a|@Alpha 123")
+        // UIKit commits edits before SwiftUI publishes the draft label to VoiceOver.
+        XCTAssertTrue(waitForState("room.mentionDraft", label: "a|@Alpha 123", in: app))
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
-        XCTAssertEqual(draft.label, "a|@Alpha")
+        XCTAssertTrue(waitForState("room.mentionDraft", label: "a|@Alpha", in: app))
         app.typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertEqual(draft.label, "|")
+        XCTAssertTrue(waitForState("room.mentionDraft", label: "|", in: app))
     }
 
     @MainActor
@@ -409,16 +409,18 @@ extension HomeInteractionTests {
         XCTAssertGreaterThanOrEqual(star.frame.minY, create.frame.maxY - 2)
         captureCard("Starred home", in: app)
         app.terminate()
-        app.launchArguments = ["-noStars"]
+        // A newer group can otherwise be the first row instead of a Bot.
+        app.launchArguments = ["-noStars", "-botsOnly"]
         app.launch()
         let first = app.buttons["home.bot.a"]
         XCTAssertTrue(first.waitForExistence(timeout: 12))
         XCTAssertTrue(create.waitForExistence(timeout: 5))
         XCTAssertFalse(star.exists)
+        XCTAssertFalse(app.staticTexts["Project"].exists)
         let top = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.bot."))
             .allElementsBoundByIndex.map { $0.frame.minY }.min() ?? .infinity
         XCTAssertGreaterThanOrEqual(top, create.frame.maxY - 2)
-        XCTAssertLessThanOrEqual(top, create.frame.maxY + 25)
+        XCTAssertLessThanOrEqual(top, create.frame.maxY + 12)
         captureCard("Unstarred home", in: app)
     }
 
