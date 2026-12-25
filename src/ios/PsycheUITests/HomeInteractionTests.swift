@@ -54,6 +54,18 @@ final class HomeInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testLateSendRowAppearsWithoutReplayingTheOldDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkSendFocus", "-sendMotion", "-lateRow"]
+        app.launch()
+        let send = app.buttons["chat.submit"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        send.tap()
+        XCTAssertTrue(waitForState("fixture.sentMotion", label: "landed", in: app))
+        XCTAssertTrue(app.staticTexts["PsycheMotion"].exists)
+    }
+
+    @MainActor
     func testTextAndAttachmentMoveTogetherThenLeaveNoOverlay() {
         let app = XCUIApplication()
         app.launchArguments = ["-checkSendFocus", "-sendMotion"]
@@ -141,14 +153,21 @@ final class HomeInteractionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(current.frame.minX - parent.frame.maxX, 8)
         captureCard("Floating file path", in: app)
         parent.tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@",
                                                       "files.path.current", "var")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(parent.exists)
         captureCard("Parent file path", in: app)
         app.buttons["files.path.back"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@",
                                                       "files.path.current", "/")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["files.path.back"].exists)
+        app.buttons["fixture.folder.workspace"].tap()
+        let last = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                       "files.path.current", "documents")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.isHittable)
+        XCTAssertLessThanOrEqual(last.frame.maxX, app.frame.maxX)
+        captureCard("Deep file path", in: app)
     }
 
     @MainActor

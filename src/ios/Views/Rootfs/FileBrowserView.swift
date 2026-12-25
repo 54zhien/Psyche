@@ -896,6 +896,7 @@ struct FileBrowserBreadcrumb: View {
     var onCopyPath: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var previousDepth = 0
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: compact ? 11 : 13, style: .continuous)
     }
@@ -927,9 +928,11 @@ struct FileBrowserBreadcrumb: View {
                     .padding(.horizontal, 3)
                 }
                 .onAppear {
+                    previousDepth = components.count
                     if let last = components.indices.last { proxy.scrollTo(last, anchor: .trailing) }
                 }
-                .onChange(of: components.count) { [previousDepth = components.count] depth in
+                .onChange(of: components.count) { depth in
+                    defer { previousDepth = depth }
                     // Popping already clamps the scroll position. Re-targeting the
                     // outgoing glass surface in that transaction causes a flash.
                     guard depth > previousDepth, depth > 1 else { return }
@@ -942,44 +945,52 @@ struct FileBrowserBreadcrumb: View {
         .padding(.horizontal, 16)
     }
 
-    // Keep the button, material, and scroll ID stable when a parent becomes
-    // current. Only the foreground and the available actions need to change.
+    // The glass and scroll ID stay mounted as a parent becomes current.
+    // Only parents navigate. Copying the current path requires a long press.
     private func segment(_ index: Int) -> some View {
         let current = index == components.count - 1
         let name = components[index]
-        return Button {
-            if current { onCopyPath?() } else { onNavigate(index) }
-        } label: {
-            HStack(spacing: 6) {
-                if index == 0 {
-                    Image(systemName: "folder").accessibilityHidden(true)
-                }
-                Text(verbatim: name)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 220)
+        let label = HStack(spacing: 6) {
+            if index == 0 {
+                Image(systemName: "folder").accessibilityHidden(true)
             }
-            .font(PsycheTypography.labelMedium)
-            .foregroundStyle(current ? PsycheColors.textPrimary : PsycheColors.textSecondary)
-            .padding(.horizontal, 14)
-            .frame(minWidth: 44, minHeight: 38)
-            .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Text(verbatim: name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 220)
         }
-        .buttonStyle(PathPressStyle())
-        .contextMenu {
-            if current, let onCopyPath {
-                Button(action: onCopyPath) { Label("Copy Absolute Path", systemImage: "doc.on.doc") }
+        .font(PsycheTypography.labelMedium)
+        .foregroundStyle(current ? PsycheColors.textPrimary : PsycheColors.textSecondary)
+        .padding(.horizontal, 14)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+
+        return ZStack {
+            if current {
+                label
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: name))
+                    .accessibilityAddTraits([.isSelected, .isStaticText])
+                    .accessibilityIdentifier("files.path.current")
+                    .contextMenu {
+                        if let onCopyPath {
+                            Button(action: onCopyPath) { Label("Copy Absolute Path", systemImage: "doc.on.doc") }
+                        }
+                    }
+                    .accessibilityActions {
+                        if let onCopyPath { Button("Copy Absolute Path", action: onCopyPath) }
+                    }
+            } else {
+                Button { onNavigate(index) } label: { label }
+                    .buttonStyle(PathPressStyle())
+                    .accessibilityLabel(Text(verbatim: name))
+                    .accessibilityIdentifier("files.path.\(index)")
             }
         }
-        .accessibilityLabel(Text(verbatim: name))
-        .accessibilityAddTraits(current ? .isSelected : [])
-        .accessibilityIdentifier(current ? "files.path.current" : "files.path.\(index)")
-        .accessibilityActions {
-            if current, let onCopyPath {
-                Button("Copy Absolute Path", action: onCopyPath)
-            }
+        .background {
+            Color.clear
+                .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
+                .padding(.vertical, 3)
         }
     }
 

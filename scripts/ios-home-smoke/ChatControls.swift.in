@@ -223,6 +223,9 @@ struct SendFocusFixture: View {
     @State private var sawTransition = false
     @State private var landed = false
     private let exerciseMotion = ProcessInfo.processInfo.arguments.contains("-sendMotion")
+    private let lateRow = ProcessInfo.processInfo.arguments.contains("-lateRow")
+    @State private var rowReady = false
+    @State private var replayed = false
     // A bitmap, not a dynamically reconfigured symbol, keeps image identity
     // stable while the test tracks the moving preview across frames.
     private static let previewImage = UIGraphicsImageRenderer(size: CGSize(width: 72, height: 72)).image { context in
@@ -250,7 +253,7 @@ struct SendFocusFixture: View {
             if exerciseMotion {
                 Text(landed ? "landed" : "waiting").accessibilityIdentifier("fixture.sentMotion")
             }
-            ForEach(vm.messages) { row in
+            ForEach(lateRow && !rowReady ? [] : vm.messages) { row in
                 VStack(alignment: .trailing) {
                     if row.hasAttachment {
                         Image(uiImage: thumbnail).resizable().scaledToFit()
@@ -300,6 +303,16 @@ struct SendFocusFixture: View {
                 vm.attachments = [.init()]
             }
         }
+        .task(id: vm.messages.count) {
+            guard lateRow, !vm.messages.isEmpty else { return }
+            // Simulate a cell installed well after the composer was emptied.
+            do {
+                try await Task.sleep(nanoseconds: 350_000_000)
+                rowReady = true
+                try await Task.sleep(nanoseconds: 500_000_000)
+                landed = !replayed
+            } catch {}
+        }
         .onReceive(Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()) { _ in
             guard exerciseMotion, !landed, !vm.messages.isEmpty else { return }
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
@@ -307,6 +320,10 @@ struct SendFocusFixture: View {
             let text = overlays.first { $0.accessibilityIdentifier == "chat.send.textPreview" }
             let bubble = overlays.first { $0.accessibilityIdentifier == "chat.send.bubblePreview" }
             let photo = overlays.compactMap { $0 as? UIImageView }.first { $0.image === thumbnail }
+            if lateRow {
+                if rowReady, text != nil || photo != nil || bubble != nil { replayed = true }
+                return
+            }
             if let text, let bubble, let photo, photo.bounds.width > 64, photo.bounds.width < 160,
                bubble.alpha > 0.15, bubble.frame.width > 30, text.frame.minX > 20 {
                 sawTransition = true
@@ -369,7 +386,15 @@ struct FilePathFixture: View {
     var body: some View {
         NavigationStack {
             List(["attachments", "browser", "mcp-servers", "workspace"], id: \.self) { name in
-                Label(name, systemImage: "folder")
+                Button {
+                    if name == "workspace" {
+                        components += ["var", "psyche", "workspace", "recent-projects", "active", "documents"]
+                    } else {
+                        components.append(name)
+                    }
+                } label: { Label(name, systemImage: "folder") }
+                .accessibilityIdentifier("fixture.folder." + name)
+                .buttonStyle(.plain)
             }
             .listStyle(.plain)
             .safeAreaInset(edge: .top, spacing: 0) {

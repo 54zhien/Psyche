@@ -7,6 +7,7 @@ import CoreGraphics
 struct ConversationSendMotion {
     static let duration: TimeInterval = 0.39
     static let handoff: TimeInterval = 0.30
+    static let targetWait: TimeInterval = 0.16
     private let horizontal: CGFloat
     private let vertical: CGFloat
     let scale: CGFloat
@@ -136,6 +137,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         let start: CGRect
         let view: UIView
         weak var target: UIView?
+        var lastFrame: CGRect?
         var bubble: UIImageView?
         var render: (@MainActor (CGSize) -> UIImage?)?
         var attemptedRender = false
@@ -242,7 +244,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         guard !previews.isEmpty, source?.isCurrent(generation) == true, window != nil else { return }
         self.messageID = messageID
         Self.pending[messageID] = self
-        deadline = CACurrentMediaTime() + 0.85
+        deadline = CACurrentMediaTime() + ConversationSendMotion.targetWait
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         let refresh = Float(window?.screen.maximumFramesPerSecond ?? 60)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, refresh), maximum: refresh, preferred: refresh)
@@ -287,6 +289,25 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         if reveal < 1 { reveal = 1 }
     }
 
+    // A very long message may exceed the bitmap budget. Let its live row
+    // appear immediately instead of pulling a cropped draft across the screen.
+    private func dissolve(in window: UIWindow) {
+        link?.invalidate()
+        link = nil
+        for preview in previews.values {
+            let view = preview.view
+            if view.superview == nil { window.addSubview(view) }
+            view.frame = preview.start
+        }
+        let duration = 0.15
+        withAnimation(.easeOut(duration: duration)) { reveal = 1 }
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+            for preview in self.previews.values { preview.view.alpha = 0 }
+        } completion: { _ in
+            self.finish()
+        }
+    }
+
     @objc private func tick(_ link: CADisplayLink) {
         guard let window, window.windowScene?.activationState == .foregroundActive,
               source?.isCurrent(generation) == true, !UIAccessibility.isReduceMotionEnabled,
@@ -296,10 +317,26 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         var visible = false
         for (part, preview) in previews {
             let view = preview.view
-            guard let target = preview.target, target.window === window, !target.bounds.isEmpty else {
-                // Do not freeze a draft above a newly typed message while waiting
-                // for a deferred attachment or a remounted/recycled cell.
-                if began == nil, deadline - link.timestamp > 0.76 {
+            if let target = preview.target, target.window === window, !target.bounds.isEmpty {
+                let rect = Self.renderedFrame(target, in: window)
+                guard !rect.isEmpty, window.bounds.intersects(rect) else {
+                    preview.lastFrame = nil
+                    preview.remove()
+                    continue
+                }
+                preview.lastFrame = rect
+                if part == .text {
+                    preview.mountBubble(in: window, size: target.bounds.size)
+                    if preview.bubble == nil, began == nil {
+                        dissolve(in: window)
+                        return
+                    }
+                }
+            }
+            // Keep moving toward the last observed frame during a cell remount.
+            // Never wait with an invisible row after the source preview is gone.
+            guard let rect = preview.lastFrame else {
+                if began == nil {
                     if view.superview == nil { window.addSubview(view) }
                     view.frame = preview.start
                 } else {
@@ -307,13 +344,10 @@ final class ConversationSendFlight: NSObject, ObservableObject {
                 }
                 continue
             }
-            let rect = Self.renderedFrame(target, in: window)
-            guard !rect.isEmpty, window.bounds.intersects(rect) else { preview.remove(); continue }
             visible = true
             if view.superview == nil { window.addSubview(view) }
             let opacity = CGFloat(1 - motion.reveal)
             if part == .text {
-                preview.mountBubble(in: window, size: target.bounds.size)
                 let padding = CGSize(width: UserMessageBubbleMetrics.horizontalPadding,
                                      height: UserMessageBubbleMetrics.verticalPadding)
                 let frames = motion.textFrames(from: preview.start, to: rect, inset: padding)
