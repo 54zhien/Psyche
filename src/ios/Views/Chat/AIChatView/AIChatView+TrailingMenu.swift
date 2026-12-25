@@ -28,6 +28,11 @@ extension AIChatView {
         return ChatTrailingMenuButton(
             messagesEmpty: vm.messages.isEmpty,
             hasSession: vm.sessionId != nil,
+            sessionProtected: lockStore.globalEnabled ? vm.sessionId.map { lockStore.isLocked($0) } : nil,
+            onToggleSessionLock: {
+                guard let sid = vm.sessionId else { return }
+                Task { await lockStore.toggleProtection(sid) }
+            },
             isForcePulling: isForcePulling,
             iCloudSyncEnabled: iCloudSyncEnabled,
             memoryEnabled: vm.memoryEnabled,

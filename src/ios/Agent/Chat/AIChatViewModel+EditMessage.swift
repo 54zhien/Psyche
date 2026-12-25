@@ -174,7 +174,9 @@ extension AIChatViewModel {
               let first = agentHistory.firstIndex(where: { $0.anchorId == anchor }) else { return nil }
         let tail = agentHistory[first...]
         let ids = tail.compactMap(\.dbMessageId)
-        guard ids.count == tail.count, !ids.isEmpty else { return nil }
+        // Ephemeral assistant placeholders have no row. The selected user
+        // must have one, and SQLite verifies the entire remaining ID sequence.
+        guard let selected = tail.first?.dbMessageId, ids.first == selected else { return nil }
         return ids
     }
 

@@ -219,7 +219,7 @@ struct HomeBotContextMenu: View {
             Button {
                 Task { await locks.toggleProtection(sid) }
             } label: {
-                PsycheLabel(locks.isLocked(sid) ? AppLocalized("Unlock") : AppLocalized("Lock Sessions"),
+                PsycheLabel(locks.isLocked(sid) ? AppLocalized("Remove session lock") : AppLocalized("Lock this session"),
                             systemName: locks.isLocked(sid) ? "lock.open" : "lock")
             }
         }

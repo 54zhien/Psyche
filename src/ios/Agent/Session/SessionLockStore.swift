@@ -120,7 +120,7 @@ final class SessionLockStore: ObservableObject {
     var protectedSessionIds: Set<String> { globalEnabled ? lockedSessionIds : [] }
 
     /// A shortcut has no unlock overlay. Require an unlocked foreground app
-    /// when App Lock is active, and never return a protected session as a suggestion.
+    /// when App Lock is active and exclude sessions that are still locked.
     func permitsShortcut(_ sessionId: String?) -> Bool {
         guard !appIsLocked, !showPrivacyScreen,
               !appLockEnabled || (appUnlockedAt != nil && appBackgroundedAt == nil) else { return false }

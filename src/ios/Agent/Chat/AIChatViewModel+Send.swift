@@ -149,12 +149,11 @@ extension AIChatViewModel {
                 attachments = []
             }
         }
-        if editing {
-            // An edit replaces a suffix of this session. Never move it to a
-            // new Bot segment, which would confuse its attachment ownership.
-        } else if skipCompactCheck {
+        // Edits replace a suffix in this session and must not roll over
+        // into a new Bot segment with different attachment ownership.
+        if skipCompactCheck {
             skipCompactCheck = false
-        } else {
+        } else if !editing {
             // [T-ctx-trim-ladder] Trim first, so a request that fits after a
             // trim is neither compacted nor asked about. A tier that can never
             // compact (window under 64K) may collapse at once.

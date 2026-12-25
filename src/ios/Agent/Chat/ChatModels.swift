@@ -310,6 +310,7 @@ struct QueuedPrompt: Identifiable {
     /// with its paste cards; the drain's consumePastedDraft writes to these
     /// exact ids, keeping the birth-time card paths valid.
     var pastePlan: [Int: String] = [:]
+    var fromComposer: Bool = false
     /// [T-p2-gentle-job-injection] True for prompts injected by a background
     /// job (helper completion, psyche-scheduled fire). A user's own follow-up
     /// interrupts the running plan at the next tool boundary; a job result is

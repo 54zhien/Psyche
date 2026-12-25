@@ -537,7 +537,7 @@ extension AIChatViewModel {
         } else {
             let pastePlanned = planPastedCards(for: text, fromComposer: fromComposer)
             let queuedPrompt = QueuedPrompt(text: text, attachments: atts,
-                                            pastePlan: pastePlanned.plan)
+                                            pastePlan: pastePlanned.plan, fromComposer: fromComposer)
             promptQueue.append(queuedPrompt)
             let chatMsg = ChatMessage(role: .user, content: text, isQueued: true)
             chatMsg.queuedPromptId = queuedPrompt.id

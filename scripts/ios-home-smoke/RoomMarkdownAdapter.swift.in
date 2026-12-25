@@ -1,0 +1,15 @@
+import SwiftUI
+
+// HomeSmoke exercises the peer summary and the read-only sheet, not the
+// chat's TextKit Markdown renderer. Keep the message text selectable and
+// available to VoiceOver without pulling the app's media and math services
+// into this simulator host.
+struct RoomMarkdownView: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .textSelection(.enabled)
+            .accessibilityLabel(Text(verbatim: text))
+    }
+}

@@ -301,7 +301,11 @@ extension AIChatViewModel {
                 return ProgrammaticTurnState(processing: processing, stillQueued: stillQueued)
             }
             .values
-        return await Self.awaitTurnCompletion(in: states)
+        let finished = await Self.awaitTurnCompletion(in: states)
+        if let queuedPromptId, messages.contains(where: {
+            $0.queuedPromptId == queuedPromptId && $0.error != nil && $0.historyAnchorId == nil
+        }) { return false }
+        return finished
     }
 
     /// The pure part of `awaitProgrammaticTurn`, over any state sequence, so the

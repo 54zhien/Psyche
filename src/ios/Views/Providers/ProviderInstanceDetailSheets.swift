@@ -212,6 +212,7 @@ struct ModelEntryDetailSheet: View {
     @State private var displayName: String = ""
     @State private var modelId: String = ""
     @State private var isHidden: Bool = false
+    @State private var resetRequested = false
     @State private var imageInput: Bool = false
     @State private var pdfInput: Bool = false
     @State private var audioInput: Bool = false
@@ -603,9 +604,8 @@ struct ModelEntryDetailSheet: View {
     }
 
     private func resetToDefault() {
-        var cleared = entry
-        cleared.overrides = ModelOverrides()
-        store.updateEntry(cleared)
+        // Keep Reset local until Save so that dismissing the sheet is lossless.
+        resetRequested = true
 
         let base = entry.baseModel
         displayName = base.displayName
@@ -698,6 +698,7 @@ struct ModelEntryDetailSheet: View {
         // headers, body, sampling and the thinking ceiling). Read the latest
         // entry so an explicit Reset, or a concurrent refresh, is respected.
         var newOverrides = current.overrides
+        if resetRequested { newOverrides = .init() }
 
         let effectiveTypedName = trimmedName.isEmpty ? updatedBaseModel.displayName : trimmedName
         newOverrides.displayName = effectiveTypedName != updatedBaseModel.displayName ? effectiveTypedName : nil
@@ -714,20 +715,18 @@ struct ModelEntryDetailSheet: View {
         // Worked example of the old behaviour: base=false + override=true, a refresh sets
         // base=true, the user re-saves unchanged, `true == true` clears the override, and
         // a later vendor flip back to false loses the user's choice entirely.
-        let baselineModality = entry.model.modalityOverride
-            ?? entry.baseModel.capabilities.supportedModalities
-        if modality != baselineModality || entry.overrides.modalityOverride != nil {
+        let baseline = resetRequested ? updatedBaseModel : entry.model
+        let baselineModality = baseline.modalityOverride ?? baseline.capabilities.supportedModalities
+        if modality != baselineModality {
             newOverrides.modalityOverride = modality
         }
 
-        // Filled → record it, even when equal to the current auto value. Empty → nil,
-        // which is the documented way back to auto-detection.
-        if typedContextWindow != entry.model.contextWindow || current.overrides.contextWindow != nil {
+        // Text fields are allowed to clear explicit overrides. Merely opening
+        // the sheet should not pin a value that came from the provider.
+        if typedContextWindow != baseline.contextWindow {
             newOverrides.contextWindow = typedContextWindow
         }
-
-        let baselineThinking = entry.model.supportsReasoning ?? false
-        if supportsThinking != baselineThinking || entry.overrides.supportsReasoning != nil {
+        if supportsThinking != (baseline.supportsReasoning ?? false) {
             newOverrides.supportsReasoning = supportsThinking
         }
 

@@ -136,7 +136,10 @@ struct RetryRunIntent: AppIntent {
             guard bubble.role == .user, !bubble.awaitingHistoryEntry, let anchor = bubble.historyAnchorId else { return false }
             return vm.agentHistory.contains { $0.anchorId == anchor && $0.dbMessageId == key.message }
         }
-        guard targets.count == 1, let targetMessage = targets.first else { throw stale }
+        // Coalesced queue bubbles share one persisted row. They are a
+        // single retry group only when every bubble has that same anchor.
+        guard let targetMessage = targets.first, let anchor = targetMessage.historyAnchorId,
+              targets.allSatisfy({ $0.historyAnchorId == anchor }) else { throw stale }
         let promptPreview = String(targetMessage.content.prefix(50))
 
         // Convert intent files to InputAttachments for replacement (if provided)

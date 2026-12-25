@@ -25,6 +25,7 @@ for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
 
 for name in ["BotModels", "BotRoomModels", "BotRoomEngine", "BotPeerRoster", "BloubAvatar", "BloubFlatCore", "BloubMotionView", "BloubPortrait", "BloubStyle"]:
     shutil.copy(ios / "Agent/Bots" / (name + ".swift"), app)
+shutil.copyfile(Path(__file__).with_name("RoomMarkdownAdapter.swift.in"), app / "RoomMarkdownAdapter.swift")
 types = (ios / "Providers/LLMTypes.swift").read_text(encoding="utf-8")
 levels = types[types.index("enum ThinkingLevel:"):types.index("extension LLMModel {", types.index("enum ThinkingLevel:"))]
 chat = Path(__file__).with_name("ChatControls.swift.in").read_text(encoding="utf-8")

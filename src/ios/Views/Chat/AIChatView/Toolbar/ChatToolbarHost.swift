@@ -12,6 +12,8 @@ struct EquatableByValue<Key: Equatable, Content: View>: View, Equatable {
 struct ChatTrailingMenuButton: UIViewRepresentable {
     let messagesEmpty: Bool
     let hasSession: Bool
+    let sessionProtected: Bool?
+    let onToggleSessionLock: () -> Void
     let isForcePulling: Bool
     let iCloudSyncEnabled: Bool
     let memoryEnabled: Bool
@@ -59,6 +61,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     struct Key: Equatable {
         let messagesEmpty: Bool
         let hasSession: Bool
+        let sessionProtected: Bool?
         let isForcePulling: Bool
         let iCloudSyncEnabled: Bool
         let memoryEnabled: Bool
@@ -73,7 +76,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     }
 
     fileprivate var key: Key {
-        Key(messagesEmpty: messagesEmpty, hasSession: hasSession,
+        Key(messagesEmpty: messagesEmpty, hasSession: hasSession, sessionProtected: sessionProtected,
             isForcePulling: isForcePulling, iCloudSyncEnabled: iCloudSyncEnabled,
             memoryEnabled: memoryEnabled, speakEnabled: speakEnabled,
             showEnhancedCacheToggle: showEnhancedCacheToggle,
@@ -171,6 +174,13 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             UIAction(title: AppLocalized("MCPs in Session"),
                      image: PsycheIcon.navMcp.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onMCPs() },
         ]
+        if let protected = key.sessionProtected {
+            let action = UIAction(title: protected ? AppLocalized("Remove session lock") : AppLocalized("Lock this session"),
+                                  image: PsycheIcon.uiImage(for: protected ? "lock.open" : "lock", pointSize: menuIconPointSize)) { _ in
+                coordinator.parent.onToggleSessionLock()
+            }
+            sessionGroup.append(action)
+        }
         if key.memoryEnabled {
             sessionGroup.append(UIAction(title: AppLocalized("Memories in Session"),
                                          image: PsycheIcon.navMemory.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onMemories() })

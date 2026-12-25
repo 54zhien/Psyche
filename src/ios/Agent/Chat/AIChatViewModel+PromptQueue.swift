@@ -128,6 +128,41 @@ extension AIChatViewModel {
     /// [T-ios-concurrent-stop-double-request]
     /// `internal` (not `private`) so `compactAndSend` in the +Compaction
     /// extension file can drain through this same path after a compact.
+    /// Only user-entered content belongs in the composer. An automation
+    /// failure stays attached to that request and must not be auto-retried.
+    private func rejectQueuedBatch(_ queued: [QueuedPrompt], pastes: [PastedText], reason: String) {
+        let ids = Set(queued.map(\.id))
+        let drafts = queued.filter(\.fromComposer)
+        let draftIDs = Set(drafts.map(\.id))
+        silentQueuedPromptIds.subtract(ids)
+        for row in messages where row.queuedPromptId.map(ids.contains) == true {
+            row.historyAnchorId = nil
+            row.error = reason
+            row.isQueued = false
+            if let prompt = queued.first(where: { $0.id == row.queuedPromptId }) {
+                row.inputAttachments = prompt.attachments
+                row.attachments = []
+            }
+        }
+        if !drafts.isEmpty {
+            messages.removeAll { $0.queuedPromptId.map(draftIDs.contains) == true }
+            let text = drafts.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+            let files = drafts.flatMap(\.attachments)
+            let live = Set(pastedTexts.map(\.id))
+            let missing = pastes.filter { !live.contains($0.id) }
+            if let suspended = draftBeforeEdit {
+                draftBeforeEdit = SuspendedDraft(
+                    text: [text, suspended.text].filter { !$0.isEmpty }.joined(separator: "\n"),
+                    attachments: files + suspended.attachments, pastes: suspended.pastes + missing)
+            } else {
+                inputText = [text, inputText].filter { !$0.isEmpty }.joined(separator: "\n")
+                attachments.insert(contentsOf: files, at: 0)
+                pastedTexts.append(contentsOf: missing)
+            }
+        }
+        errorMessage = reason
+    }
+
     /// Stage the whole group before consuming a paste or publishing any
     /// attached files. A partial group must never reach a model.
     private func stageQueueFiles(_ queued: [QueuedPrompt], in directory: URL, stamp: String)
@@ -143,11 +178,7 @@ extension AIChatViewModel {
                         try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
                     }
                 }
-                let reason = AppLocalized("Attachment unavailable") + " · " + failed
-                errorMessage = reason
-                for row in messages where queued.contains(where: { $0.id == row.queuedPromptId }) {
-                    row.error = reason
-                }
+                rejectQueuedBatch(queued, pastes: [], reason: AppLocalized("Attachment unavailable") + " · " + failed)
                 return nil
             }
             staged[prompt.id] = files
@@ -247,6 +278,7 @@ extension AIChatViewModel {
 
                 guard let staged = self.stageQueueFiles(queued, in: uploadsDir, stamp: nowStr) else { break }
                 var combinedParts: [AgentContentPart] = []
+                let originalPastes = self.pastedTexts
                 var drainPastedParts: [String: [ContentPart]] = [:]
                 for prompt in queued {
                     if let (attParts, attMetas) = staged[prompt.id] {
@@ -306,7 +338,7 @@ extension AIChatViewModel {
                     for prompt in queued { Self.cleanupAttachmentFiles(prompt.attachments) }
                 } else {
                     self.agentHistory.removeAll { $0.anchorId == queueAgentMsg.anchorId }
-                    self.errorMessage = AppLocalized("Could not save message. Nothing was sent.")
+                    self.rejectQueuedBatch(queued, pastes: originalPastes, reason: AppLocalized("Could not save message. Nothing was sent."))
                     break
                 }
             }
@@ -427,6 +459,7 @@ extension AIChatViewModel {
 
         guard let staged = stageQueueFiles(queued, in: qUploadsDir, stamp: qNowStr) else { return .none }
         var qCombinedParts: [AgentContentPart] = []
+        let originalPastes = pastedTexts
         var qPastedParts: [String: [ContentPart]] = [:]
         for prompt in queued {
             if let (attParts, attMetas) = staged[prompt.id] {
@@ -502,7 +535,7 @@ extension AIChatViewModel {
             for prompt in queued { Self.cleanupAttachmentFiles(prompt.attachments) }
         } else {
             agentHistory.removeAll { $0.anchorId == queueMsg.anchorId }
-            errorMessage = AppLocalized("Could not save message. Nothing was sent.")
+            rejectQueuedBatch(queued, pastes: originalPastes, reason: AppLocalized("Could not save message. Nothing was sent."))
             return .none
         }
         // Cache markdown on the completed assistant message before starting a new one

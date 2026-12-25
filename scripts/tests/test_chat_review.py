@@ -66,7 +66,7 @@ class ReviewRegressionTests(unittest.TestCase):
     def test_shortcuts_use_stable_ids_and_lock_policy(self):
         retry = src("Agent/Intents/RetryRunIntent.swift")
         self.assertIn("chosenEntity.sessionId == session.id", retry)
-        self.assertIn("targets.count == 1", retry)
+        self.assertIn("targets.allSatisfy({ $0.historyAnchorId == anchor })", retry)
         self.assertIn("expectedMessageID: key.message", retry)
         self.assertNotIn("userMessages.last!", retry)
         for name in ("AskPsyche", "FollowUpSession", "RetryRun", "GetSessionStatus", "OpenSession",
