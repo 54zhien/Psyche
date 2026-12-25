@@ -681,9 +681,9 @@ private struct PsycheImageView: View {
                     }
             }
         } else if let url {
-            // Fall through to default async loading for non-psyche URLs
+            // Use the same remote cache and thumbnail sizing as Markdown.
             let maxH = UIScreen.main.bounds.height / 2
-            AsyncImage(url: url) { phase in
+            RemoteChatImage(url: url) { phase in
                 switch phase {
                 case .success(let image):
                     image

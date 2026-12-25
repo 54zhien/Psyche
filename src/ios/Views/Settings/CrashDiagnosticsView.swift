@@ -133,6 +133,7 @@ enum CrashDiagnostics {
 // MARK: - Views
 
 struct CrashDiagnosticsView: View {
+    @AppStorage(OptionalCrashReports.consentKey) private var consentTime: Double = 0
     @State private var items: [CrashDiagnostics.Item] = []
     @State private var exporting = false
     @State private var exportURL: URL?
@@ -140,6 +141,14 @@ struct CrashDiagnosticsView: View {
 
     var body: some View {
         PsycheSettingsScrollPage {
+            if OptionalCrashReports.endpoint != nil {
+                PsycheSettingsNovaSection(footer: "Send crash and hang summaries to Sentry. Chats, files and logs stay on this device.") {
+                    PsycheSettingsNovaToggleRow("Share diagnostics", systemImage: nil, isOn: Binding(
+                        get: { consentTime > 0 },
+                        set: { OptionalCrashReports.setEnabled($0) }
+                    ))
+                }
+            }
             PsycheSettingsNovaSection(footer: "A zip of the breadcrumbs, crash contexts, MetricKit reports and the last 2 MB of the log. Keys, tokens, URL parameters, e-mail addresses and request bodies are removed first.") {
                 Button {
                     export()

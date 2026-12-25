@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import Pow
 import UIKit
 import WebKit
 
@@ -295,6 +296,7 @@ struct LazyRevealChunks<ChunkView: View>: View {
 /// Tappable URL capsule that copies to clipboard and shows a brief "Copied" tooltip.
 struct CopyableURLCapsule: View {
     let url: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showCopied = false
 
     var body: some View {
@@ -307,7 +309,8 @@ struct CopyableURLCapsule: View {
             .padding(.vertical, 5)
             .background(showCopied ? Color.green : Color(white: 0.85))
             .clipShape(Capsule())
-            .animation(.easeInOut(duration: 0.2), value: showCopied)
+            .changeEffect(.shine, value: showCopied, isEnabled: showCopied && !reduceMotion)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showCopied)
             .onTapGesture {
                 UIPasteboard.general.string = url
                 showCopied = true

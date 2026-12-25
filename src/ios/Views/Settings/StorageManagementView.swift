@@ -197,6 +197,7 @@ class StorageManagementViewModel: ObservableObject {
 
         LoggingManager.shared.deleteAllLogs()
         URLCache.shared.removeAllCachedResponses()
+        await ChatImageLoader.clearCache()
         await WKWebsiteDataStore.default().removeData(
             ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeFetchCache],
             modifiedSince: .distantPast)

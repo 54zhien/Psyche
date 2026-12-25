@@ -80,35 +80,44 @@ struct BridgedAssistantBlockV3: View {
         )
     }
 
+    private var textBubble: some View {
+        blockContent
+            .padding(.horizontal, BotBubbleMetrics.horizontal)
+            .padding(.vertical, BotBubbleMetrics.outerVertical - 2)
+            .frame(minHeight: BotBubbleMetrics.avatarSize)
+            .background(PsycheColors.bgSecondary, in: ChatBubbleShape(neighbors: neighbors))
+            .overlay(alignment: .bottomLeading) {
+                if bridge.isStreaming, Self.isUsageAnchor(block: block, in: message) {
+                    NovaStreamingCursorDot()
+                        .padding(.leading, BotBubbleMetrics.horizontal)
+                        .padding(.bottom, 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+
     @ViewBuilder
     private var row: some View {
         if showsBubble {
-            blockContent
-                .padding(.horizontal, BotBubbleMetrics.horizontal)
-                .padding(.vertical, BotBubbleMetrics.outerVertical - 2)
-                .frame(minHeight: BotBubbleMetrics.avatarSize)
-                .background(PsycheColors.bgSecondary, in: ChatBubbleShape(neighbors: neighbors))
-                .overlay(alignment: .bottomLeading) {
-                    if bridge.isStreaming, Self.isUsageAnchor(block: block, in: message) {
-                        NovaStreamingCursorDot()
-                            .padding(.leading, BotBubbleMetrics.horizontal)
-                            .padding(.bottom, 1)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                if let time = neighbors.botTime {
+                    BotMessageHeading(name: botName, date: time)
                 }
-                .modifier(BotBubbleColumn(neighbors: neighbors) {
-                    BridgedAssistantAvatarV3(
-                        name: botName, botID: botID,
-                        work: bridge.isActiveMessage ? work : .resting,
-                        messageID: message.id, playback: playback,
-                        onOpenSoulSettings: onOpenSoulSettings
-                    )
-                })
-                .padding(.horizontal, BotBubbleMetrics.rowMargin)
-                .frame(maxWidth: maxWidth > 0 ? maxWidth : .infinity, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .contain)
+                textBubble
+            }
+            .modifier(BotBubbleColumn(neighbors: neighbors) {
+                BridgedAssistantAvatarV3(
+                    name: botName, botID: botID,
+                    work: bridge.isActiveMessage ? work : .resting,
+                    messageID: message.id, playback: playback,
+                    onOpenSoulSettings: onOpenSoulSettings
+                )
+            })
+            .padding(.horizontal, BotBubbleMetrics.rowMargin)
+            .frame(maxWidth: maxWidth > 0 ? maxWidth : .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .contain)
         } else {
             blockContent
                 .frame(maxWidth: maxWidth > 0 ? maxWidth : nil, alignment: .leading)

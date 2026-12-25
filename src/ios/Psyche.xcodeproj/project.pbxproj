@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FD714D83C7F8B32243400001 /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = FD714D83C7F8B32243400002 /* Kingfisher */; };
+		FD714D83C7F8B32243400101 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = FD714D83C7F8B32243400102 /* Yams */; };
+		FD714D83C7F8B32243400201 /* DequeModule in Frameworks */ = {isa = PBXBuildFile; productRef = FD714D83C7F8B32243400202 /* DequeModule */; };
+		FD714D83C7F8B32243400301 /* Pow in Frameworks */ = {isa = PBXBuildFile; productRef = FD714D83C7F8B32243400302 /* Pow */; };
+		FD714D83C7F8B32243400401 /* SwiftCSV in Frameworks */ = {isa = PBXBuildFile; productRef = FD714D83C7F8B32243400402 /* SwiftCSV */; };
+		FD714D83C7F8B32243400501 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = FD714D83C7F8B32243400502 /* Sentry */; };
 		E5WK00001 /* PsycheKeylineIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5WK00002 /* PsycheKeylineIcons.swift */; };
 		E5WK00003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E51000013 /* Assets.xcassets */; };
 		21FED4B7BB6F6D9476C9992E /* VoiceProvider+System.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88993FC8E3F0199C6638F664 /* VoiceProvider+System.swift */; };
@@ -231,6 +237,7 @@
 		E5CKB0001 /* CookieBackupStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CKB0002 /* CookieBackupStore.swift */; };
 		E5CR00001 /* ShellCommandRingBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CR00011 /* ShellCommandRingBuffer.swift */; };
 		E5CR00002 /* CrashReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CR00012 /* CrashReporter.swift */; };
+		FD714D83C7F8B32243400A01 /* OptionalCrashReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD714D83C7F8B32243400A02 /* OptionalCrashReports.swift */; };
 		E5CR00003 /* CrashSignalHandler.m in Sources */ = {isa = PBXBuildFile; fileRef = E5CR00013 /* CrashSignalHandler.m */; };
 		E5CRDBL01 /* ConfigReadable.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CRDBL11 /* ConfigReadable.swift */; };
 		E5CRDBL02 /* ConfigReadableRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5CRDBL12 /* ConfigReadableRenderer.swift */; };
@@ -1093,6 +1100,7 @@
 		E5CKB0002 /* CookieBackupStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookieBackupStore.swift; sourceTree = "<group>"; };
 		E5CR00011 /* ShellCommandRingBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellCommandRingBuffer.swift; sourceTree = "<group>"; };
 		E5CR00012 /* CrashReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReporter.swift; sourceTree = "<group>"; };
+		FD714D83C7F8B32243400A02 /* OptionalCrashReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OptionalCrashReports.swift; sourceTree = "<group>"; };
 		E5CR00013 /* CrashSignalHandler.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CrashSignalHandler.m; sourceTree = "<group>"; };
 		E5CR00014 /* CrashSignalHandler.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CrashSignalHandler.h; sourceTree = "<group>"; };
 		E5CRDBL11 /* ConfigReadable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ConfigReadable.swift; path = Config/Readable/ConfigReadable.swift; sourceTree = "<group>"; };
@@ -1701,6 +1709,12 @@
 				E5M000002 /* cmark-gfm-extensions in Frameworks */,
 				E5S000005 /* CloudKit.framework in Frameworks */,
 				891443CAA4679D09A6D32AE4 /* RealTimeCutVADLibrary in Frameworks */,
+				FD714D83C7F8B32243400001 /* Kingfisher in Frameworks */,
+				FD714D83C7F8B32243400101 /* Yams in Frameworks */,
+				FD714D83C7F8B32243400201 /* DequeModule in Frameworks */,
+				FD714D83C7F8B32243400301 /* Pow in Frameworks */,
+				FD714D83C7F8B32243400401 /* SwiftCSV in Frameworks */,
+				FD714D83C7F8B32243400501 /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2226,6 +2240,7 @@
 				E5RSD0011 /* ResourceDiagnostics.swift */,
 				E5PPB0011 /* PerfProbe.swift */,
 				E5CR00012 /* CrashReporter.swift */,
+				FD714D83C7F8B32243400A02 /* OptionalCrashReports.swift */,
 				E5CR00014 /* CrashSignalHandler.h */,
 				E5CR00013 /* CrashSignalHandler.m */,
 				E5CBR0013 /* CrashBreadcrumbs.h */,
@@ -3091,6 +3106,12 @@
 				E5M000022 /* cmark-gfm-extensions */,
 				E5X000021 /* SwiftMath */,
 				C42120806C66A2C804F89620 /* RealTimeCutVADLibrary */,
+				FD714D83C7F8B32243400002 /* Kingfisher */,
+				FD714D83C7F8B32243400102 /* Yams */,
+				FD714D83C7F8B32243400202 /* DequeModule */,
+				FD714D83C7F8B32243400302 /* Pow */,
+				FD714D83C7F8B32243400402 /* SwiftCSV */,
+				FD714D83C7F8B32243400502 /* Sentry */,
 			);
 			productName = Psyche;
 			productReference = E51000010 /* Psyche.app */;
@@ -3223,6 +3244,12 @@
 				E5M000020 /* XCRemoteSwiftPackageReference "swift-cmark" */,
 				E5X000020 /* XCRemoteSwiftPackageReference "SwiftMath" */,
 				B318C2F47DB3F301A17E49BE /* XCRemoteSwiftPackageReference "RealTimeCutVADLibrary" */,
+				FD714D83C7F8B32243400003 /* XCRemoteSwiftPackageReference "Kingfisher" */,
+				FD714D83C7F8B32243400103 /* XCRemoteSwiftPackageReference "Yams" */,
+				FD714D83C7F8B32243400203 /* XCRemoteSwiftPackageReference "swift-collections" */,
+				FD714D83C7F8B32243400303 /* XCRemoteSwiftPackageReference "Pow" */,
+				FD714D83C7F8B32243400403 /* XCRemoteSwiftPackageReference "SwiftCSV" */,
+				FD714D83C7F8B32243400503 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
 			);
 			productRefGroup = E51000032 /* Products */;
 			projectDirPath = "";
@@ -3609,6 +3636,7 @@
 				E5RSD0001 /* ResourceDiagnostics.swift in Sources */,
 				E5PPB0001 /* PerfProbe.swift in Sources */,
 				E5CR00002 /* CrashReporter.swift in Sources */,
+				FD714D83C7F8B32243400A01 /* OptionalCrashReports.swift in Sources */,
 				E5CR00003 /* CrashSignalHandler.m in Sources */,
 				E5CBR0001 /* CrashBreadcrumbs.m in Sources */,
 				E5CBR0002 /* ResourceSampler.swift in Sources */,
@@ -4805,6 +4833,54 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		FD714D83C7F8B32243400003 /* XCRemoteSwiftPackageReference "Kingfisher" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/onevcat/Kingfisher.git";
+			requirement = {
+				kind = exactVersion;
+				version = 8.3.2;
+			};
+		};
+		FD714D83C7F8B32243400103 /* XCRemoteSwiftPackageReference "Yams" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jpsim/Yams.git";
+			requirement = {
+				kind = exactVersion;
+				version = 6.0.2;
+			};
+		};
+		FD714D83C7F8B32243400203 /* XCRemoteSwiftPackageReference "swift-collections" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-collections.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.4;
+			};
+		};
+		FD714D83C7F8B32243400303 /* XCRemoteSwiftPackageReference "Pow" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/EmergeTools/Pow.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.0.5;
+			};
+		};
+		FD714D83C7F8B32243400403 /* XCRemoteSwiftPackageReference "SwiftCSV" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/swiftcsv/SwiftCSV.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.10.0;
+			};
+		};
+		FD714D83C7F8B32243400503 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
+			requirement = {
+				kind = exactVersion;
+				version = 8.55.1;
+			};
+		};
 		B318C2F47DB3F301A17E49BE /* XCRemoteSwiftPackageReference "RealTimeCutVADLibrary" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/helloooideeeeea/RealTimeCutVADLibrary.git";
@@ -4840,6 +4916,36 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		FD714D83C7F8B32243400002 /* Kingfisher */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD714D83C7F8B32243400003 /* XCRemoteSwiftPackageReference "Kingfisher" */;
+			productName = Kingfisher;
+		};
+		FD714D83C7F8B32243400102 /* Yams */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD714D83C7F8B32243400103 /* XCRemoteSwiftPackageReference "Yams" */;
+			productName = Yams;
+		};
+		FD714D83C7F8B32243400202 /* DequeModule */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD714D83C7F8B32243400203 /* XCRemoteSwiftPackageReference "swift-collections" */;
+			productName = DequeModule;
+		};
+		FD714D83C7F8B32243400302 /* Pow */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD714D83C7F8B32243400303 /* XCRemoteSwiftPackageReference "Pow" */;
+			productName = Pow;
+		};
+		FD714D83C7F8B32243400402 /* SwiftCSV */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD714D83C7F8B32243400403 /* XCRemoteSwiftPackageReference "SwiftCSV" */;
+			productName = SwiftCSV;
+		};
+		FD714D83C7F8B32243400502 /* Sentry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD714D83C7F8B32243400503 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
+			productName = Sentry;
+		};
 		C42120806C66A2C804F89620 /* RealTimeCutVADLibrary */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = B318C2F47DB3F301A17E49BE /* XCRemoteSwiftPackageReference "RealTimeCutVADLibrary" */;

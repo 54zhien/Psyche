@@ -163,7 +163,8 @@ extension CollectionViewMessageListV3.Coordinator {
             // [bot-handoff-card] Include the disclosure state so collapsed and
             // expanded cutouts never share a memoized height or content key.
             guard case .toolGroup(let mid, let first) = item else {
-                return Self.contentKey(for: item, messages: messages, messageIndex: messageIndex)
+                let key = Self.contentKey(for: item, messages: messages, messageIndex: messageIndex)
+                return heightKey(key, for: item)
             }
             let run = toolFoldRunByFirstBlock[first]
             let expanded = run.map { expandedToolGroups.contains($0.key) } ?? false
@@ -197,10 +198,22 @@ extension CollectionViewMessageListV3.Coordinator {
             default:
                 return nil
             }
-            if let cached = stableHeightKeyCache[item], cached.signature == signature { return cached.key }
+            if let cached = stableHeightKeyCache[item], cached.signature == signature {
+                return heightKey(cached.key, for: item)
+            }
             let key = build()
             stableHeightKeyCache[item] = (signature, key)
-            return key
+            return heightKey(key, for: item)
+        }
+
+        // Identical text can appear both under a heading and mid-group.
+        private func heightKey(_ base: String, for item: MessageListItem) -> String {
+            guard let height = bubbleGroups[item]?.headingHeight, height > 0 else { return base }
+            return base + ":heading" + String(Int(height))
+        }
+
+        func estimateRowHeight(_ item: MessageListItem, messages: [ChatMessage], width: CGFloat) -> CGFloat {
+            Self.estimateItemHeight(item, messages: messages, width: width) + (bubbleGroups[item]?.headingHeight ?? 0)
         }
 
         func effectiveRowWidth(_ collectionWidth: CGFloat) -> CGFloat {

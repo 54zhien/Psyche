@@ -1,4 +1,5 @@
 import Foundation
+import DequeModule
 import AVFoundation
 import Combine
 
@@ -189,7 +190,7 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         }
     }
 
-    private var queue: [Unit] = []      // pending + generating, in order
+    private var queue: Deque<Unit> = []      // pending + generating, in order
     private var nextSeq = 0
     private var playingSeq = -1         // seq currently playing (-1 = idle)
     /// Owner session of the unit currently playing (nil = idle).

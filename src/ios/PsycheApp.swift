@@ -555,6 +555,7 @@ struct PsycheApp: App {
 
                 SessionLockStore.shared.evaluateAppLock()
 
+                OptionalCrashReports.startIfEnabled()
                 CrashReporter.shared.onAppLaunch()
                 // [T-resource-diag] Start the 60s port/resource sampler. Cheap
                 // and off the main queue; see ResourceDiagnostics.

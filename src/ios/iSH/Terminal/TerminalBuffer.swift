@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import DequeModule
 
 /// Terminal screen buffer managing a character grid with scrollback history
 final class TerminalBuffer {
@@ -18,7 +19,7 @@ final class TerminalBuffer {
     var grid: [[TerminalCell]]
 
     /// Scrollback history (oldest first)
-    var scrollback: [[TerminalCell]] = []
+    var scrollback: Deque<[TerminalCell]> = []
     /// Maximum scrollback lines
     let maxScrollback: Int
 

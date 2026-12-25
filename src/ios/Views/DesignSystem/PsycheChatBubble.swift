@@ -10,8 +10,15 @@ enum BubbleSide {
 struct BubbleNeighbors: Equatable {
     var above = false
     var below = false
+    var separatorDate: Date?
+    var botTime: Date?
 
     var showsAvatar: Bool { !below }
+
+    func topSpacing(regular: CGFloat) -> CGFloat {
+        if separatorDate != nil { return 0 }
+        return above ? BotBubbleMetrics.joinedSpacing : regular
+    }
 
     /// The corners touching the next message are on the sender's side.
     func radii(in size: CGSize, side: BubbleSide) -> (topLeft: CGFloat, topRight: CGFloat, bottomRight: CGFloat, bottomLeft: CGFloat) {
@@ -23,22 +30,39 @@ struct BubbleNeighbors: Equatable {
     }
 }
 
-/// Both message IDs and individual Markdown blocks are stable diffable items.
-/// Keep the grouping independent of height. A new tail only changes the shape
-/// and avatar of the old tail, never its text column or its scroll position.
+/// The same time boundary controls the divider, corners, avatar and sender
+/// heading. Untimed rows (e.g. usage footers) never restart the clock.
 struct BubbleGroups<Item: Hashable> {
     private(set) var neighbors: [Item: BubbleNeighbors] = [:]
     private(set) var joinedAfter: Set<Int> = []
 
-    init<Sender: Equatable>(items: [Item], sender: (Item) -> Sender?) {
+    init<Sender: Equatable>(
+        items: [Item],
+        time: (Item) -> (date: Date, isBot: Bool)? = { _ in nil },
+        sender: (Item) -> Sender?
+    ) {
+        let calendar = Calendar.current
+        var previousDate: Date?
         var previous: Sender?
         for (index, item) in items.enumerated() {
             let current = sender(item)
-            if let current, current == previous {
-                neighbors[items[index - 1], default: BubbleNeighbors()].below = true
-                neighbors[item, default: BubbleNeighbors()].above = true
-                joinedAfter.insert(index - 1)
+            let stamp = time(item)
+            var row = BubbleNeighbors()
+            if let date = stamp?.date {
+                let startsGroup = previousDate.map {
+                    abs(date.timeIntervalSince($0)) > 5 * 60 || !calendar.isDate(date, inSameDayAs: $0)
+                } ?? true
+                if startsGroup { row.separatorDate = date }
+                previousDate = date
             }
+            if let current, current == previous, row.separatorDate == nil {
+                neighbors[items[index - 1], default: BubbleNeighbors()].below = true
+                row.above = true
+                joinedAfter.insert(index - 1)
+            } else if let stamp, stamp.isBot {
+                row.botTime = stamp.date
+            }
+            if row != BubbleNeighbors() { neighbors[item] = row }
             previous = current
         }
     }
@@ -103,8 +127,104 @@ enum UserMessageBubbleMetrics {
 }
 
 #if canImport(SwiftUI) && canImport(UIKit)
+import Combine
 import SwiftUI
 import UIKit
+
+extension BubbleNeighbors {
+    // Also used by the collection view's exact first-display height seeds.
+    static let separatorHeight: CGFloat = 36
+    static let botHeadingHeight: CGFloat = 24
+
+    var headingHeight: CGFloat {
+        (separatorDate == nil ? 0 : Self.separatorHeight) + (botTime == nil ? 0 : Self.botHeadingHeight)
+    }
+}
+
+private enum ChatClock {
+    static func time(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    static func separator(_ date: Date, now: Date) -> String {
+        let calendar = Calendar.current
+        let clock = time(date)
+        if calendar.isDate(date, inSameDayAs: now) { return clock }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
+                                           to: calendar.startOfDay(for: now)).day
+        if days == 1 { return AppLocalized("Yesterday") + " " + clock }
+        let language = UserDefaults.standard.string(forKey: "appLanguage") ?? ""
+        let locale = language.isEmpty ? Locale.current : Locale(identifier: language)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar)
+        let prefix: String
+        if let days, (2..<7).contains(days) {
+            prefix = date.formatted(style.weekday(.wide))
+        } else if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            prefix = date.formatted(style.month(.abbreviated).day())
+        } else {
+            prefix = date.formatted(style.year().month(.abbreviated).day())
+        }
+        return prefix + " " + clock
+    }
+}
+
+struct ChatTimeDivider: ViewModifier {
+    let date: Date?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let date {
+            VStack(spacing: 0) {
+                ChatDateLabel(date: date)
+                content
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct ChatDateLabel: View {
+    let date: Date
+    @State private var now = Date()
+
+    var body: some View {
+        Text(verbatim: ChatClock.separator(date, now: now))
+            .font(PsycheTypography.bodySmall)
+            .foregroundStyle(PsycheColors.textTertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .frame(height: BubbleNeighbors.separatorHeight)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
+                .merge(with: NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification))) { _ in
+                now = Date()
+            }
+    }
+}
+
+struct BotMessageHeading: View {
+    let name: String
+    let date: Date
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: PsycheSpacing.xsPlus) {
+            Text(verbatim: name)
+                .font(PsycheTypography.labelLarge)
+                .foregroundStyle(PsycheColors.textPrimary)
+            Text(verbatim: ChatClock.time(date))
+                .font(PsycheTypography.bodySmall)
+                .monospacedDigit()
+                .foregroundStyle(PsycheColors.textTertiary)
+                .layoutPriority(1)
+        }
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(.leading, BotBubbleMetrics.horizontal)
+        .frame(height: BubbleNeighbors.botHeadingHeight, alignment: .topLeading)
+    }
+}
 
 struct ChatBubbleShape: Shape {
     var side: BubbleSide = .incoming

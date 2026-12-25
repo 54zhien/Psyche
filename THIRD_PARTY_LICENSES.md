@@ -32,10 +32,16 @@ Direct packages declared in `src/ios/Psyche.xcodeproj`:
 | swift-cmark (`cmark-gfm`, `cmark-gfm-extensions`) | 0.7.1 | https://github.com/swiftlang/swift-cmark | **BSD-2-Clause** (with some MIT-licensed vendored files, see its `COPYING`) |
 | SwiftMath | 1.7.3 | https://github.com/mgriebling/SwiftMath | **MIT** |
 | RealTimeCutVADLibrary | 1.0.14 | https://github.com/helloooideeeeea/RealTimeCutVADLibrary | **MIT** |
+| Kingfisher | 8.3.2 (exact) | https://github.com/onevcat/Kingfisher | **MIT** |
+| Yams | 6.0.2 (exact) | https://github.com/jpsim/Yams | **MIT** |
+| swift-collections (DequeModule) | 1.1.4 – <2.0.0 | https://github.com/apple/swift-collections | **Apache-2.0 with Runtime Library Exception** |
+| Pow | 1.0.5 (exact) | https://github.com/EmergeTools/Pow | **MIT** |
+| SwiftCSV | 0.10.0 (exact) | https://github.com/swiftcsv/SwiftCSV | **MIT** |
+| Sentry | 8.55.1 (exact) | https://github.com/getsentry/sentry-cocoa | **MIT** |
 
 RealTimeCutVADLibrary bundles [ONNX Runtime](https://github.com/microsoft/onnxruntime) (**MIT**), the [WebRTC audio processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing) module (**BSD-3-Clause**) and the [Silero VAD](https://github.com/snakers4/silero-vad) model (**MIT**).
 
-Transitive packages (pinned in `Package.resolved`), all **Apache-2.0**, maintained by Apple / the Swift Server Workgroup: `async-http-client`, `swift-algorithms`, `swift-asn1`, `swift-async-algorithms`, `swift-atomics`, `swift-certificates`, `swift-collections`, `swift-crypto`, `swift-distributed-tracing`, `swift-http-structured-headers`, `swift-http-types`, `swift-log`, `swift-nio` (+ `-extras`, `-http2`, `-ssl`, `-transport-services`), `swift-numerics`, `swift-service-context`, `swift-service-lifecycle`, `swift-system`.
+Transitive packages (pinned in `Package.resolved`), all **Apache-2.0**, maintained by Apple / the Swift Server Workgroup: `async-http-client`, `swift-algorithms`, `swift-asn1`, `swift-async-algorithms`, `swift-atomics`, `swift-certificates`, `swift-crypto`, `swift-distributed-tracing`, `swift-http-structured-headers`, `swift-http-types`, `swift-log`, `swift-nio` (+ `-extras`, `-http2`, `-ssl`, `-transport-services`), `swift-numerics`, `swift-service-context`, `swift-service-lifecycle`, `swift-system`.
 
 ## Bundled web/UI assets
 

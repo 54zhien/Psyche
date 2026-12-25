@@ -1,4 +1,5 @@
 import UIKit
+import DequeModule
 
 private let logger = AppLogger(category: "MathRenderSched")
 
@@ -32,7 +33,7 @@ final class MathRenderScheduler {
 
     /// Queue of pending renders (weak so a stale attachment whose hosting
     /// view was torn down doesn't keep work alive).
-    private var queue: [WeakBox] = []
+    private var queue: Deque<WeakBox> = []
     private var running = false
 
     /// Diagnostics for the current burst (reset when queue drains).

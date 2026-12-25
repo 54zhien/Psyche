@@ -95,6 +95,10 @@ extension SelectableMarkdownView {
         let storageLen = uiView.textStorage.length
 
         let coord = context.coordinator
+        if roomMentions != nil, coord.roomMentions != roomMentions || coord.lastMarkdown != markdown {
+            // A room cell can be reused for a same-length message or a new roster.
+            coord.cachedSizes.removeAll(keepingCapacity: true)
+        }
         coord.sizeThatFitsCallCount &+= 1
         let callIdx = coord.sizeThatFitsCallCount
         let t0 = CFAbsoluteTimeGetCurrent()
@@ -166,7 +170,9 @@ extension SelectableMarkdownView {
         // estimate is bounded by an absolute cap, and the estimate is NOT
         // written back to cachedSizes so a later sizeThatFits at the same
         // length doesn't reuse it.
-        let useMeasureTextView = bindingLen != storageLen
+        let useMeasureTextView = roomMentions == nil
+            ? bindingLen != storageLen
+            : (coord.lastMarkdown != markdown || coord.roomMentions != roomMentions || storageLen == 0)
         // [T-ios-streaming-est-attachment-clip] STREAM-EST disabled again.
         // It was restored in de4d3df6 to kill visible-streaming hangs, but the
         // linear pxPerChar extrapolation under-measures cells that contain
@@ -267,7 +273,7 @@ extension SelectableMarkdownView {
                 // `cachedContent` is the finalised signal): a message
                 // whose final row never gets a trailing `\n` must still
                 // be rendered as a real table after stream-end.
-                let _isFinalisedSTF = cachedAttributedString != nil || cachedContent != nil
+                let _isFinalisedSTF = isFinalizedContent
                 let split = _isFinalisedSTF
                     ? (prefix: markdown, plainSuffix: "")
                     : splitStreamingTableTail(markdown)
@@ -277,7 +283,7 @@ extension SelectableMarkdownView {
                 coord.renderer.blockId = blockId
                 let rendered = autoreleasepool { coord.renderer.render(blocks: blocks) }
                 if split.plainSuffix.isEmpty {
-                    pending = rendered
+                    pending = roomMentions?.decorate(rendered) ?? rendered
                 } else {
                     let mut = NSMutableAttributedString(attributedString: rendered)
                     let suffixAttrs: [NSAttributedString.Key: Any] = [
@@ -311,7 +317,7 @@ extension SelectableMarkdownView {
                 // and ≤8000 chars — streaming keeps the CT fast path (per-chunk
                 // cost), and huge blocks avoid TextKit1's near-O(n²) wall
                 // (T-ios-longreply-boundingRect-watchdog).
-                let finalizedSTF = cachedAttributedString != nil || cachedContent != nil
+                let finalizedSTF = isFinalizedContent
                 let h: CGFloat
                 if finalizedSTF, pending.length <= 8000,
                    let mtv = coord.measureTextView as? SelectableMarkdownTextView {
@@ -397,7 +403,7 @@ extension SelectableMarkdownView {
                     // post-commit probe would pay the mtv measure (1.4-11ms vs
                     // CT's 0.3ms) per chunk — the exact per-chunk typesetter
                     // cost de4d3df6 / REPRO-FIX(2026-05-16) fought to remove.
-                    let finalizedCommitted = cachedAttributedString != nil || cachedContent != nil
+                    let finalizedCommitted = isFinalizedContent
                     let h: CGFloat
                     if finalizedCommitted, liveStorage.length <= 8000,
                        let mtv = coord.measureTextView as? SelectableMarkdownTextView {

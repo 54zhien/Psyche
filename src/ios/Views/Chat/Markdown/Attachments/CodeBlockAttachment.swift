@@ -299,6 +299,12 @@ final class CodeBlockAttachment: NSTextAttachment {
             UIPasteboard.general.string = codeTextView?.text
             copyButton?.setImage(PsycheIcon.uiImage(for: "checkmark", pointSize: PsycheSpacing.mdPlus), for: .normal)
             copyButton?.tintColor = PsycheCategoryTint.green.uiColor
+            if !UIAccessibility.isReduceMotionEnabled, let icon = copyButton?.imageView {
+                let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
+                pulse.values = [0.88, 1.12, 1.0]
+                pulse.duration = 0.24
+                icon.layer.add(pulse, forKey: "copyFeedback")
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 copyButton?.setImage(PsycheIcon.uiImage(for: "doc.on.doc", pointSize: PsycheSpacing.mdPlus), for: .normal)
                 copyButton?.tintColor = PsycheUIColors.iconSecondary
@@ -467,20 +473,9 @@ private enum PsycheSyntaxHighlighter {
     private static let keywordRegex = try! NSRegularExpression(
         pattern: #"\b(?:func|let|var|struct|class|enum|protocol|extension|import|return|if|else|guard|switch|case|default|for|while|repeat|break|continue|in|where|try|catch|throw|throws|async|await|actor|public|private|fileprivate|internal|open|static|final|override|mutating|weak|unowned|lazy|init|deinit|self|Self|super|nil|true|false|as|is|some|any|def|lambda|yield|pass|None|True|False|and|or|not|with|raise|except|finally|elif|from|global|nonlocal|const|function|export|new|this|typeof|instanceof|void|null|undefined|interface|type|readonly|implements|extends|package|fn|pub|mut|impl|trait|match|loop|mod|use|crate|ref|move|go|defer|chan|select|range|map|int|float|double|bool|char|auto|template|typename|namespace|using|nullptr|virtual|inline|extern|sizeof|SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|ON|GROUP|BY|ORDER|LIMIT|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|AS|AND|OR|NOT|NULL|DISTINCT|CASE|WHEN|THEN|ELSE|END|fi|then|elif|done|esac|local|echo)\b"#
     )
-    private static let stringRegex = try! NSRegularExpression(
-        pattern: #"(?:\"\"\"[\s\S]*?\"\"\"|'''[\s\S]*?'''|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)"#
-    )
-    private static let slashCommentRegex = try! NSRegularExpression(
-        pattern: #"(?://[^\n]*|/\*[\s\S]*?\*/)"#
-    )
-    private static let hashCommentRegex = try! NSRegularExpression(
-        pattern: #"#[^\n]*"#
-    )
-    private static let dashCommentRegex = try! NSRegularExpression(
-        pattern: #"--[^\n]*"#
-    )
-    private static let jsonKeyRegex = try! NSRegularExpression(
-        pattern: #"\"(?:\\.|[^\"\\\n])*\"(?=\s*:)"#
+    private static let sqlKeywords = try! NSRegularExpression(
+        pattern: #"\b(?:select|from|where|join|left|right|inner|outer|on|group|by|order|limit|insert|into|values|update|set|delete|create|table|alter|drop|as|and|or|not|null|distinct|case|when|then|else|end|having|offset|asc|desc|union|all|with|exists|between|like|in|is|primary|key|index|returning)\b"#,
+        options: [.caseInsensitive]
     )
     private static let diffAddRegex = try! NSRegularExpression(
         pattern: #"^\+[^\n]*"#,
@@ -514,7 +509,7 @@ private enum PsycheSyntaxHighlighter {
         }
 
         let key = "\(code.hashValue):\(utf16Len):\(lang):\(Int((font.pointSize * 10).rounded()))" as NSString
-        if let cached = cache.object(forKey: key) {
+        if let cached = cache.object(forKey: key), cached.string == code {
             return cached
         }
 
@@ -525,35 +520,90 @@ private enum PsycheSyntaxHighlighter {
             paint(diffAddRegex, color: PsycheSyntaxColors.addition, in: code, range: fullRange, target: result)
             paint(diffDelRegex, color: PsycheSyntaxColors.deletion, in: code, range: fullRange, target: result)
             paint(diffHunkRegex, color: PsycheSyntaxColors.meta, in: code, range: fullRange, target: result)
-        } else if lang == "json" || lang == "jsonc" {
-            paint(numberRegex, color: PsycheSyntaxColors.number, in: code, range: fullRange, target: result)
-            paint(keywordRegex, color: PsycheSyntaxColors.keyword, in: code, range: fullRange, target: result)
-            paint(stringRegex, color: PsycheSyntaxColors.string, in: code, range: fullRange, target: result)
-            paint(jsonKeyRegex, color: PsycheSyntaxColors.attribute, in: code, range: fullRange, target: result)
-            paint(slashCommentRegex, color: PsycheSyntaxColors.comment, in: code, range: fullRange, target: result)
         } else {
-            paint(typeRegex, color: PsycheSyntaxColors.type, in: code, range: fullRange, target: result)
-            paint(functionRegex, group: 1, color: PsycheSyntaxColors.function, in: code, range: fullRange, target: result)
-            paint(numberRegex, color: PsycheSyntaxColors.number, in: code, range: fullRange, target: result)
-            paint(metaRegex, color: PsycheSyntaxColors.meta, in: code, range: fullRange, target: result)
-            paint(keywordRegex, color: PsycheSyntaxColors.keyword, in: code, range: fullRange, target: result)
-            paint(stringRegex, color: PsycheSyntaxColors.string, in: code, range: fullRange, target: result)
-
-            let usesHashComments = ["py", "python", "sh", "bash", "zsh", "shell", "yaml", "yml", "toml", "rb", "ruby", "r", "dockerfile", "makefile", "perl"].contains(lang)
-            let usesDashComments = ["sql", "lua", "haskell", "hs"].contains(lang)
-            if usesHashComments {
-                paint(hashCommentRegex, color: PsycheSyntaxColors.comment, in: code, range: fullRange, target: result)
-            } else if usesDashComments {
-                paint(dashCommentRegex, color: PsycheSyntaxColors.comment, in: code, range: fullRange, target: result)
-                paint(slashCommentRegex, color: PsycheSyntaxColors.comment, in: code, range: fullRange, target: result)
-            } else {
-                paint(slashCommentRegex, color: PsycheSyntaxColors.comment, in: code, range: fullRange, target: result)
+            if lang != "json" && lang != "jsonc" {
+                paint(typeRegex, color: PsycheSyntaxColors.type, in: code, range: fullRange, target: result)
+                paint(functionRegex, group: 1, color: PsycheSyntaxColors.function, in: code, range: fullRange, target: result)
+                paint(metaRegex, color: PsycheSyntaxColors.meta, in: code, range: fullRange, target: result)
             }
+            paint(numberRegex, color: PsycheSyntaxColors.number, in: code, range: fullRange, target: result)
+            paint(lang == "sql" ? sqlKeywords : keywordRegex, color: PsycheSyntaxColors.keyword, in: code, range: fullRange, target: result)
+            paintLiteralsAndComments(code, language: lang, target: result)
         }
 
         let frozen = NSAttributedString(attributedString: result)
         cache.setObject(frozen, forKey: key)
         return frozen
+    }
+
+    /// Scan in source order so quoted URLs, comment markers inside strings and
+    /// quotes in comments never start a second token. Offsets match TextKit.
+    private static func paintLiteralsAndComments(
+        _ code: String, language: String, target: NSMutableAttributedString
+    ) {
+        let units = Array(code.utf16)
+        let hash = ["py", "python", "sh", "bash", "zsh", "shell", "yaml", "yml", "toml",
+                    "rb", "ruby", "r", "dockerfile", "makefile", "perl", "php"].contains(language)
+        let dash = ["sql", "lua", "haskell", "hs"].contains(language)
+        let slash = (!hash && !dash && language != "json") || language == "php"
+        let json = language == "json" || language == "jsonc"
+        let triple = ["swift", "python", "py", "java", "kotlin", "kt", "toml", "scala", "dart"].contains(language)
+        let nested = ["swift", "rust", "rs"].contains(language)
+        func unit(_ index: Int) -> UInt16 { index < units.count ? units[index] : 0 }
+        var i = 0
+        while i < units.count {
+            let start = i
+            let c = units[i]
+            let next = unit(i + 1)
+            var color = PsycheSyntaxColors.comment
+            if (hash && c == 35) || (dash && c == 45 && next == 45) || (slash && c == 47 && next == 47) {
+                while i < units.count, units[i] != 10, units[i] != 13 { i += 1 }
+            } else if (slash || language == "sql") && c == 47 && next == 42 {
+                var depth = 1
+                i += 2
+                while i < units.count, depth > 0 {
+                    if units[i] == 42 && unit(i + 1) == 47 {
+                        depth -= 1
+                        i += 2
+                    } else if nested && units[i] == 47 && unit(i + 1) == 42 {
+                        depth += 1
+                        i += 2
+                    } else {
+                        i += 1
+                    }
+                }
+            } else if c == 34 || (!json && (c == 39 || c == 96)) {
+                let isTriple = triple && next == c && unit(i + 2) == c
+                let width = isTriple ? 3 : 1
+                i += width
+                color = PsycheSyntaxColors.string
+                while i < units.count {
+                    if units[i] == 92 && language != "sql" {
+                        i = min(i + 2, units.count)
+                    } else if units[i] == c && (!isTriple || (unit(i + 1) == c && unit(i + 2) == c)) {
+                        if language == "sql" && unit(i + 1) == c {
+                            i += 2
+                            continue
+                        }
+                        i += width
+                        if json {
+                            var j = i
+                            while j < units.count && [9, 10, 13, 32].contains(units[j]) { j += 1 }
+                            if unit(j) == 58 { color = PsycheSyntaxColors.attribute }
+                        }
+                        break
+                    } else if !isTriple && c != 96 && (units[i] == 10 || units[i] == 13) {
+                        break
+                    } else {
+                        i += 1
+                    }
+                }
+            } else {
+                i += 1
+                continue
+            }
+            target.addAttribute(.foregroundColor, value: color, range: NSRange(location: start, length: i - start))
+        }
     }
 
     private static func paint(

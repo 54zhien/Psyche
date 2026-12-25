@@ -35,7 +35,10 @@ enum SoulMDParser {
     /// falls back to default. Designed to be lossless enough that
     /// `serialize(parse(s)) == s` for files this app writes itself.
     static func parse(_ source: String) -> SoulFile {
-        let trimmedLeading = source.drop(while: { $0 == "\n" || $0 == "\r" })
+        var normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        if normalized.first == "\u{FEFF}" { normalized.removeFirst() }
+        let trimmedLeading = normalized.drop(while: { $0 == "\n" })
         // Frontmatter must start with "---" on its own line and end with
         // another "---" on its own line. Otherwise return as plain body.
         guard trimmedLeading.hasPrefix("---") else {
@@ -44,23 +47,31 @@ enum SoulMDParser {
         let lines = String(trimmedLeading).components(separatedBy: "\n")
         // First line is the opening "---". Find the matching closing "---".
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
-              let closeIdx = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
+              let closeIdx = lines.dropFirst().firstIndex(where: { $0.hasPrefix("---") && $0.trimmingCharacters(in: .whitespaces) == "---" })
         else {
             return SoulFile(metadata: .default, body: source)
         }
-        let frontmatterLines = Array(lines[1..<closeIdx])
+        let frontmatterLines = lines[1..<closeIdx]
         let bodyLines = Array(lines[(closeIdx + 1)...])
         let body = bodyLines.joined(separator: "\n").drop(while: { $0 == "\n" || $0 == "\r" })
         var meta = SoulMetadata.default
-        for raw in frontmatterLines {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-            // Strip optional surrounding double quotes; otherwise take raw.
-            if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
-                value = String(value.dropFirst().dropLast())
+        let fields = PsycheFrontmatter.fields(frontmatterLines) ?? {
+            // Compatibility with unquoted legacy style strings containing ": ".
+            var legacy: [String: String] = [:]
+            for raw in frontmatterLines {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                guard let colon = line.firstIndex(of: ":") else { continue }
+                let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                var value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                // Strip optional surrounding double quotes; otherwise take raw.
+                if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
+                    value = String(value.dropFirst().dropLast())
+                }
+                legacy[key] = value
             }
+            return legacy
+        }()
+        for (key, value) in fields {
             switch key {
             case "name":  if !value.isEmpty { meta.name = value }
             case "style": meta.style = value
@@ -90,6 +101,9 @@ enum SoulMDParser {
     private static func escape(_ s: String) -> String {
         s.replacingOccurrences(of: "\\", with: "\\\\")
          .replacingOccurrences(of: "\"", with: "\\\"")
+         .replacingOccurrences(of: "\n", with: "\\n")
+         .replacingOccurrences(of: "\r", with: "\\r")
+         .replacingOccurrences(of: "\t", with: "\\t")
     }
 }
 

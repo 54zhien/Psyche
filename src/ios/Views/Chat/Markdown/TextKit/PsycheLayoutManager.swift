@@ -43,6 +43,7 @@ final class PsycheLayoutManager: NSLayoutManager {
     var searchHighlightRanges: [NSRange] = []
     var searchHighlightCurrent: NSRange?
     var searchHighlightDimmed = false
+    var hasRoomPortraits = false
     /// [T-in-chat-search] Told after every storage edit, so highlights are
     /// found again in the new text. Nil unless a search highlight is bound.
     var onTextStorageEdited: (() -> Void)?
@@ -58,6 +59,16 @@ final class PsycheLayoutManager: NSLayoutManager {
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         drawSearchHighlights(forGlyphRange: glyphsToShow, at: origin)
+        guard hasRoomPortraits, let storage = textStorage, let container = textContainers.first else { return }
+        let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        storage.enumerateAttribute(RoomMarkdownMentions.portraitKey, in: visible) { value, range, _ in
+            guard let image = value as? UIImage else { return }
+            let glyphs = self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let box = self.boundingRect(forGlyphRange: glyphs, in: container)
+            let side = min(box.width, box.height)
+            image.draw(in: CGRect(x: origin.x + box.minX, y: origin.y + box.midY - side / 2,
+                                  width: side, height: side))
+        }
     }
 
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<CGRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: UIColor) {

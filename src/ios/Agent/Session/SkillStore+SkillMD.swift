@@ -9,6 +9,24 @@ import Foundation
 import SQLite3
 import Compression
 import zlib
+import Yams
+
+/// Read only root scalar fields. Keep strings such as "01.00" verbatim and
+/// never promote keys nested under e.g. metadata into the document header.
+enum PsycheFrontmatter {
+    static func fields(_ lines: ArraySlice<String>) -> [String: String]? {
+        let text = lines.joined(separator: "\n")
+        guard text.utf8.count <= 128 * 1024,
+              let node = try? Yams.compose(yaml: text),
+              case let .mapping(mapping) = node else { return nil }
+        var values = [String: String]()
+        for (key, value) in mapping {
+            guard case let .scalar(k) = key, case let .scalar(v) = value else { continue }
+            values[k.string.lowercased()] = v.string
+        }
+        return values
+    }
+}
 
 extension SkillStore {
     // MARK: - YAML Frontmatter Parser
@@ -34,10 +52,9 @@ extension SkillStore {
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         if content.first == "\u{FEFF}" { content.removeFirst() }
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-
         let lines = content.components(separatedBy: "\n")
-        let hasOpeningFence = trimmed.hasPrefix("---")
+        let start = lines.firstIndex { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? 0
+        let hasOpeningFence = lines[start].trimmingCharacters(in: .whitespaces) == "---"
 
         // Locate the closing `---` fence. When the file starts with `---` we
         // skip the opening line; otherwise we accept a "headless" frontmatter
@@ -48,10 +65,10 @@ extension SkillStore {
         // frontmatter to fall through into `body` and the skill to land as
         // "Untitled Skill" with the raw YAML rendered as the description.
         var frontmatterEnd: Int?
-        let scanStart = hasOpeningFence ? 1 : 0
+        let scanStart = hasOpeningFence ? start + 1 : start
         if scanStart < lines.count {
             for i in scanStart..<lines.count {
-                if lines[i].trimmingCharacters(in: .whitespaces) == "---" {
+                if lines[i].hasPrefix("---"), lines[i].trimmingCharacters(in: .whitespaces) == "---" {
                     frontmatterEnd = i
                     break
                 }
@@ -75,7 +92,7 @@ extension SkillStore {
             let looksLikeFrontmatter = (scanStart..<endIdx).allSatisfy { idx in
                 let line = lines[idx]
                 let stripped = line.trimmingCharacters(in: .whitespaces)
-                if stripped.isEmpty { return true }
+                if stripped.isEmpty || stripped.hasPrefix("#") { return true }
                 if line.first?.isWhitespace == true { return true } // continuation of a previous block scalar
                 guard let colon = line.firstIndex(of: ":") else { return false }
                 let key = line[line.startIndex..<colon].trimmingCharacters(in: .whitespaces)
@@ -95,58 +112,65 @@ extension SkillStore {
             }
         }
 
-        var i = scanStart
-        while i < endIdx {
-            let line = lines[i]
-            guard let colonIdx = line.firstIndex(of: ":") else { i += 1; continue }
-            let key = line[line.startIndex..<colonIdx].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = line[line.index(after: colonIdx)...].trimmingCharacters(in: .whitespaces)
+        if let fields = PsycheFrontmatter.fields(lines[scanStart..<endIdx]) {
+            if let name = fields["name"], !name.isEmpty { result.name = name }
+            result.description = fields["description"] ?? ""
+            if let version = fields["version"], !version.isEmpty { result.version = version }
+        } else {
+            // Keep importing older files with unquoted colons or non-YAML key:value lines.
+            var i = scanStart
+            while i < endIdx {
+                let line = lines[i]
+                guard let colonIdx = line.firstIndex(of: ":") else { i += 1; continue }
+                let key = line[line.startIndex..<colonIdx].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = line[line.index(after: colonIdx)...].trimmingCharacters(in: .whitespaces)
 
-            // Handle YAML block scalars. Indicator is a leading `|` or `>`,
-            // optionally followed by a chomping suffix (`-` strip, `+` keep)
-            // and/or a 1-9 indentation digit, e.g. `|`, `|-`, `>-`, `>2`,
-            // `|+`, `>-2`. All of these were previously falling through as
-            // literal values, surfacing tokens like ">-" in skill picker
-            // descriptions when authors wrote `description: >-`.
-            let resolvedValue: String
-            let isBlockScalar: Bool = {
-                guard let first = value.first, first == "|" || first == ">" else { return false }
-                let rest = value.dropFirst()
-                // Each remaining char must be a chomping indicator or digit.
-                return rest.allSatisfy { $0 == "-" || $0 == "+" || $0.isNumber }
-            }()
-            if isBlockScalar, i + 1 < endIdx {
-                let fold = (value.first == ">")
-                var blockLines: [String] = []
-                var j = i + 1
-                while j < endIdx {
-                    let next = lines[j]
-                    // Block continues while line is indented (starts with whitespace) or is empty
-                    if next.isEmpty || next.first?.isWhitespace == true {
-                        blockLines.append(next.trimmingCharacters(in: .whitespaces))
-                    } else {
-                        break
+                // Handle YAML block scalars. Indicator is a leading `|` or `>`,
+                // optionally followed by a chomping suffix (`-` strip, `+` keep)
+                // and/or a 1-9 indentation digit, e.g. `|`, `|-`, `>-`, `>2`,
+                // `|+`, `>-2`. All of these were previously falling through as
+                // literal values, surfacing tokens like ">-" in skill picker
+                // descriptions when authors wrote `description: >-`.
+                let resolvedValue: String
+                let isBlockScalar: Bool = {
+                    guard let first = value.first, first == "|" || first == ">" else { return false }
+                    let rest = value.dropFirst()
+                    // Each remaining char must be a chomping indicator or digit.
+                    return rest.allSatisfy { $0 == "-" || $0 == "+" || $0.isNumber }
+                }()
+                if isBlockScalar, i + 1 < endIdx {
+                    let fold = (value.first == ">")
+                    var blockLines: [String] = []
+                    var j = i + 1
+                    while j < endIdx {
+                        let next = lines[j]
+                        // Block continues while line is indented (starts with whitespace) or is empty
+                        if next.isEmpty || next.first?.isWhitespace == true {
+                            blockLines.append(next.trimmingCharacters(in: .whitespaces))
+                        } else {
+                            break
+                        }
+                        j += 1
                     }
-                    j += 1
-                }
-                if fold {
-                    // > folds newlines into spaces
-                    resolvedValue = blockLines.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                    if fold {
+                        // > folds newlines into spaces
+                        resolvedValue = blockLines.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                    } else {
+                        // | preserves newlines
+                        resolvedValue = blockLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    i = j
                 } else {
-                    // | preserves newlines
-                    resolvedValue = blockLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    resolvedValue = String(value)
+                    i += 1
                 }
-                i = j
-            } else {
-                resolvedValue = String(value)
-                i += 1
-            }
 
-            switch key {
-            case "name": result.name = resolvedValue
-            case "description": result.description = resolvedValue
-            case "version": result.version = resolvedValue
-            default: break
+                switch key {
+                case "name": result.name = resolvedValue
+                case "description": result.description = resolvedValue
+                case "version": result.version = resolvedValue
+                default: break
+                }
             }
         }
 

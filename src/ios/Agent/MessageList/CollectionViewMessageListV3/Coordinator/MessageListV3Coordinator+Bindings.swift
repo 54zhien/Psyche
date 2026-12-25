@@ -72,7 +72,7 @@ extension CollectionViewMessageListV3.Coordinator {
             }
 
             // A profile edit keeps the same message IDs. Refresh the visible
-            // portraits once, without making every cell observe all VM updates.
+            // portraits and names once, without making each cell observe the VM.
             vm.$activeBotProfile
                 .removeDuplicates { before, after in
                     before?.id == after?.id && before?.name == after?.name
@@ -87,8 +87,9 @@ extension CollectionViewMessageListV3.Coordinator {
                     guard let self, let cv = self.viewController?.collectionView,
                           let ds = self.dataSource, self.vm?.isLoadingSession == false else { return }
                     let portraits = cv.indexPathsForVisibleItems.compactMap { path -> MessageListItem? in
-                        guard let item = ds.itemIdentifier(for: path),
-                              self.bubbleGroups[item]?.below != true else { return nil }
+                        guard let item = ds.itemIdentifier(for: path) else { return nil }
+                        let group = self.bubbleGroups[item]
+                        if group?.below == true && group?.botTime == nil { return nil }
                         switch item {
                         case .assistantBlock(let messageID, let blockID):
                             guard let index = self.messageIndex[messageID],
@@ -618,7 +619,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         } else if let vm = self.vm {
                             let width = self.viewController?.collectionView.bounds.width ?? 390
                             layout.setEstimatedHeight(
-                                Self.estimateItemHeight(item, messages: vm.messages, width: self.effectiveRowWidth(width)), at: idx)
+                                self.estimateRowHeight(item, messages: vm.messages, width: self.effectiveRowWidth(width)), at: idx)
                         }
                     }
 

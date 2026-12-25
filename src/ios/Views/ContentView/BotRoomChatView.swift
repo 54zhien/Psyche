@@ -227,6 +227,7 @@ struct BotRoomChatView: View {
                     Task { await loadRoomPage(older: older) }
                 }) { row in
                     roomRow(row, style: style)
+                        .modifier(ChatTimeDivider(date: row.neighbors.separatorDate))
                         .padding(.horizontal, BotBubbleMetrics.rowMargin)
                 }
                 .id(roomId)
@@ -995,7 +996,6 @@ struct BotRoomChatView: View {
     private struct RoomRow: Identifiable, Equatable {
         let event: Event
         let neighbors: BubbleNeighbors
-        let topSpacing: CGFloat
         var id: String {
             switch event {
             case .message(let message): message.id
@@ -1016,7 +1016,7 @@ struct BotRoomChatView: View {
                 members: style.members, portraits: style.portraits,
                 insertMention: insertMention
             )
-            .padding(.top, row.topSpacing)
+            .padding(.top, row.neighbors.topSpacing(regular: PsycheSpacing.md))
             .background {
                 if message.id == historyMessageId {
                     RoundedRectangle(cornerRadius: 14).fill(Color.yellow.opacity(0.13))
@@ -1138,15 +1138,19 @@ struct BotRoomChatView: View {
            message.senderKind == .person, message.id != roomRows.last?.id,
            !awayFromBottom, !hasNewerRoomMessages { jumpRequest &+= 1 }
 
-        let groups = BubbleGroups(items: Array(events.indices)) { index -> RoomSpeaker? in
+        let groups = BubbleGroups(items: Array(events.indices), time: { index in
+            switch events[index] {
+            case .message(let message): return (message.createdAt, message.senderKind == .bot)
+            case .exchange(let exchange): return (exchange.createdAt, false)
+            }
+        }) { index -> RoomSpeaker? in
             guard case .message(let message) = events[index],
                   message.senderKind != .system, !message.text.isEmpty, message.attachments.isEmpty else { return nil }
             return RoomSpeaker(kind: message.senderKind, id: message.senderId)
         }
         roomRows = events.indices.map { index in
             let neighbors = groups.neighbors[index] ?? BubbleNeighbors()
-            let gap = neighbors.above ? BotBubbleMetrics.joinedSpacing : PsycheSpacing.md
-            return RoomRow(event: events[index], neighbors: neighbors, topSpacing: index == 0 ? 0 : gap)
+            return RoomRow(event: events[index], neighbors: neighbors)
         }
     }
 
@@ -1183,7 +1187,7 @@ private struct BotRoomMessageRow: View {
             }
             if !message.text.isEmpty {
                 BubbleTextLayout {
-                    messageBody(markdown: false)
+                    humanText
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(.white)
                         .textSelection(.enabled)
@@ -1193,45 +1197,27 @@ private struct BotRoomMessageRow: View {
                 .modifier(UserBubbleSurface(neighbors: neighbors))
                 .sendDestination(message.id, part: .text)
             }
-            if !neighbors.below {
-                Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
-                    .font(PsycheTypography.labelSmall)
-                    .foregroundStyle(PsycheColors.textTertiary)
-                    .padding(.trailing, PsycheSpacing.xs)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, UserMessageBubbleMetrics.leading)
     }
 
     private var botBubble: some View {
-        VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-            if !neighbors.above {
-                HStack(spacing: PsycheSpacing.xsPlus) {
-                    Text(verbatim: bot?.name ?? message.senderName)
-                        .font(PsycheTypography.labelLarge)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                    Text(verbatim: HomeMessageFormatting.relativeDateImpl(message.createdAt))
-                        .font(PsycheTypography.labelSmall)
-                        .foregroundStyle(PsycheColors.textTertiary)
-                }
-                .lineLimit(1)
-                .padding(.leading, BotBubbleMetrics.horizontal)
+        VStack(alignment: .leading, spacing: 0) {
+            if let time = neighbors.botTime {
+                BotMessageHeading(name: bot?.name ?? message.senderName, date: time)
             }
             if !message.text.isEmpty {
-                BubbleTextLayout {
-                    messageBody(markdown: true)
-                        .font(PsycheTypography.bodyLarge)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                        .textSelection(.enabled)
-                }
+                RoomMarkdownView(text: message.text, members: members,
+                                 mentionedIDs: message.mentionedBotIds, portraits: portraits)
                 .padding(.horizontal, BotBubbleMetrics.horizontal)
-                .padding(.vertical, BotBubbleMetrics.vertical)
+                .padding(.vertical, BotBubbleMetrics.outerVertical)
                 .frame(minHeight: BotBubbleMetrics.avatarSize)
                 .background(PsycheColors.bgSecondary, in: ChatBubbleShape(neighbors: neighbors))
             }
             if !message.attachments.isEmpty {
                 RoomMessageAttachmentsView(attachments: message.attachments, alignment: .leading)
+                    .padding(.top, message.text.isEmpty ? 0 : PsycheSpacing.xs)
             }
         }
         .modifier(BotBubbleColumn(neighbors: neighbors) {
@@ -1255,16 +1241,11 @@ private struct BotRoomMessageRow: View {
             .padding(.vertical, PsycheSpacing.xxs)
     }
 
-    private func messageBody(markdown: Bool) -> Text {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace
-        )
-        let parsed = markdown ? (try? AttributedString(markdown: message.text, options: options)) : nil
+    private var humanText: Text {
         guard message.text.contains("@") || message.text.contains("＠") else {
-            if let parsed { return Text(parsed) }
             return Text(verbatim: message.text)
         }
-        let body = parsed ?? AttributedString(message.text)
+        let body = AttributedString(message.text)
         let string = String(body.characters)
         let roster = members.filter { message.mentionedBotIds.isEmpty || message.mentionedBotIds.contains($0.id) }
         let hits = BotMentionBoundary.matches(in: string, members: roster.map(\.rosterMember))

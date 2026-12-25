@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftCSV
 import UIKit
 import QuickLook
 import WebKit
@@ -662,10 +663,102 @@ private struct HTMLFilePreview: UIViewRepresentable {
 
 // MARK: - Plain text / source code preview
 
+private struct DelimitedTable {
+    let rows: [[String]]
+    let widths: [CGFloat]
+    let partial: Bool
+
+    static func parse(_ text: String, fileExtension ext: String, truncated: Bool) -> Self? {
+        guard ext == "csv" || ext == "tsv", !text.isEmpty else { return nil }
+        let columnLimit = 64
+        let rowLimit = 1000
+        guard let parsed = try? EnumeratedCSV(string: text, delimiter: ext == "tsv" ? .tab : .comma,
+                                              loadColumns: false, rowLimit: rowLimit + 2) else { return nil }
+        // Enumerated rows preserve duplicate/blank headings and source order.
+        // A byte-limited read may end halfway through the last record.
+        var rows = [parsed.header] + parsed.rows
+        if truncated && rows.count <= rowLimit + 1 { rows.removeLast() }
+        guard !rows.isEmpty, let widest = rows.map(\.count).max(), widest > 1 else { return nil }
+        let partial = truncated || rows.count > rowLimit + 1 || widest > columnLimit
+        rows = rows.prefix(rowLimit + 1).map { Array($0.prefix(columnLimit)) }
+        var widths = [CGFloat](repeating: 88, count: min(widest, columnLimit))
+        for row in rows.prefix(50) {
+            for (column, value) in row.enumerated() {
+                let units = value.unicodeScalars.prefix(28).reduce(0) { $0 + ($1.isASCII ? 1 : 2) }
+                widths[column] = max(widths[column], min(244, 24 + CGFloat(units) * 8))
+            }
+        }
+        return Self(rows: rows, widths: widths, partial: partial)
+    }
+}
+
+private struct DelimitedTablePreview: View {
+    let table: DelimitedTable
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 42
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { proxy in
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        row(0)
+                            .background(Color(uiColor: .secondarySystemBackground))
+                        Divider()
+                        ScrollView(.vertical) {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(1..<table.rows.count, id: \.self) { index in
+                                    row(index)
+                                    Divider()
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: max(proxy.size.width, table.widths.reduce(0, +)),
+                           height: proxy.size.height, alignment: .topLeading)
+                }
+            }
+            if table.partial {
+                Text("Showing a partial table")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+
+    private func row(_ index: Int) -> some View {
+        let values = table.rows[index]
+        return HStack(spacing: 0) {
+            ForEach(table.widths.indices, id: \.self) { column in
+                let value = column < values.count ? values[column] : ""
+                Text(verbatim: value)
+                    .font(.subheadline.weight(index == 0 ? .semibold : .regular))
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(width: table.widths[column], height: rowHeight, alignment: .leading)
+                    .overlay(alignment: .trailing) { Divider() }
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Copy") { UIPasteboard.general.string = value }
+                    } preview: {
+                        Text(verbatim: String(value.prefix(1000))).padding().frame(maxWidth: 320)
+                    }
+            }
+        }
+    }
+}
+
 private struct TextFilePreview: View {
     let url: URL
     let item: FileItem
-    @State private var loadState: MarkdownFilePreview.LoadState = .loading
+    @State private var loadState: LoadState = .loading
+    @State private var showSource = false
+
+    private enum LoadState {
+        case loading
+        case loaded(String, DelimitedTable?, truncated: Bool)
+        case failed(String)
+    }
 
     var body: some View {
         Group {
@@ -675,39 +768,60 @@ private struct TextFilePreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let msg):
                 FileLoadErrorView(item: item, message: msg)
-            case .loaded(let text):
-                ScrollView(.vertical) {
-                    Text(text.isEmpty ? " " : text)
-                        .font(PsycheTypography.code)
-                        .foregroundStyle(PsycheColors.textPrimary)
-                        .textSelection(.enabled)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(PsycheSpacing.lg)
+            case .loaded(let text, let table, let truncated):
+                if let table, !showSource {
+                    DelimitedTablePreview(table: table)
+                } else {
+                    ScrollView(.vertical) {
+                        Text(text.isEmpty ? " " : text)
+                            .font(PsycheTypography.code)
+                            .foregroundStyle(PsycheColors.textPrimary)
+                            .textSelection(.enabled)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(PsycheSpacing.lg)
+                        if truncated {
+                            Text("Showing the first 2 MB").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
         }
-        .task { await load() }
-    }
-
-    private func load() async {
-        let url = self.url
-        // Cap at 2 MB for safety — large files fall through to QuickLook elsewhere.
-        let result: MarkdownFilePreview.LoadState = await Task.detached(priority: .userInitiated) {
-            do {
-                let handle = try FileHandle(forReadingFrom: url)
-                defer { try? handle.close() }
-                let data = try handle.read(upToCount: 2 * 1024 * 1024) ?? Data()
-                let text = String(data: data, encoding: .utf8)
-                    ?? String(data: data, encoding: .isoLatin1)
-                    ?? ""
-                return .loaded(text)
-            } catch {
-                return .failed(error.localizedDescription)
+        .toolbar {
+            if case .loaded(_, .some, _) = loadState {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSource.toggle() } label: {
+                        PsycheIconView(systemName: showSource ? "tablecells" : "chevron.left.forwardslash.chevron.right")
+                    }
+                    .accessibilityLabel(showSource ? Text("Show Rendered") : Text("Show Source"))
+                }
             }
-        }.value
-        await MainActor.run { self.loadState = result }
+        }
+        .task(id: url) {
+            let source = url
+            let result = await Task.detached(priority: .userInitiated) { () -> LoadState in
+                do {
+                    let handle = try FileHandle(forReadingFrom: source)
+                    defer { try? handle.close() }
+                    let limit = 2 * 1024 * 1024
+                    let data = try handle.read(upToCount: limit + 1) ?? Data()
+                    let truncated = data.count > limit
+                    let prefix = data.prefix(limit)
+                    // A UTF-8 scalar can span the preview boundary.
+                    let text = String(data: prefix, encoding: .utf8)
+                        ?? (truncated ? String(decoding: prefix, as: UTF8.self) : String(data: prefix, encoding: .isoLatin1))
+                        ?? ""
+                    let table = DelimitedTable.parse(text, fileExtension: source.pathExtension.lowercased(), truncated: truncated)
+                    return .loaded(text, table, truncated: truncated)
+                } catch {
+                    return .failed(error.localizedDescription)
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            showSource = false
+            loadState = result
+        }
     }
 }
 

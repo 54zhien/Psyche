@@ -585,6 +585,9 @@ enum ToolBlockStatus: Equatable {
 /// A single block within an assistant turn.
 final class AssistantBlock: Identifiable, ObservableObject {
     let id = UUID()
+    /// A single assistant turn can span several separately timed replies.
+    /// Keep the source row's clock even when history joins their blocks.
+    let transcriptDate: Date
     @Published var kind: AssistantBlockKind
     @Published var content: String
 
@@ -641,7 +644,9 @@ final class AssistantBlock: Identifiable, ObservableObject {
     /// Preserve the resolved user-question card across collection view reuse.
     @Published var isAnswerExpanded: Bool = false
 
-    init(kind: AssistantBlockKind, content: String, toolStatus: ToolBlockStatus? = nil, toolUseId: String? = nil) {
+    init(kind: AssistantBlockKind, content: String, toolStatus: ToolBlockStatus? = nil,
+         toolUseId: String? = nil, transcriptDate: Date = Date()) {
+        self.transcriptDate = transcriptDate
         self.kind = kind
         self.content = content
         self.toolStatus = toolStatus

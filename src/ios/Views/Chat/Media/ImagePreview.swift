@@ -545,6 +545,7 @@ struct AsyncImagePreviewView: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
     @State private var loadedImage: UIImage?
+    @State private var failed = false
 
     var body: some View {
         if let image = loadedImage {
@@ -552,8 +553,15 @@ struct AsyncImagePreviewView: View {
         } else {
             ZStack {
                 Color.black.ignoresSafeArea()
-                ProgressView()
+                if failed {
+                    Button { failed = false } label: {
+                        Image(systemName: "arrow.clockwise").font(.title2).padding()
+                            .accessibilityLabel(Text("Retry"))
+                    }
                     .tint(.white)
+                } else {
+                    ProgressView().tint(.white)
+                }
             }
             .overlay(alignment: .topLeading) {
                 Button {
@@ -569,10 +577,13 @@ struct AsyncImagePreviewView: View {
                 .padding(.horizontal)
                 .padding(.top, 2)
             }
-            .task {
-                if let (data, _) = try? await URLSession.shared.data(from: url),
-                   let img = UIImage(data: data) {
-                    loadedImage = img
+            .task(id: failed) {
+                guard !failed else { return }
+                do {
+                    let image = try await ChatImageLoader.load(url)
+                    if !Task.isCancelled { loadedImage = image }
+                } catch {
+                    if !Task.isCancelled { failed = true }
                 }
             }
         }

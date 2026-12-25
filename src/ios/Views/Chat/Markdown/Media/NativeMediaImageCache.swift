@@ -32,6 +32,7 @@ let nativeAudioExts: Set<String> = ["mp3", "m4a", "wav", "aac", "ogg", "flac"]
 final class NativeMediaImageCache {
     static let shared = NativeMediaImageCache()
     private let cache = NSCache<NSString, UIImage>()
+    private let transientSizes = NSCache<NSString, NSValue>()
     /// Persistent record of image pixel sizes, keyed by canonical source URL.
     /// Used by `ImageAttachment.attachmentBounds` to compute the correct
     /// attachment height *before* the bitmap is loaded, so the cell self-sizes
@@ -49,11 +50,16 @@ final class NativeMediaImageCache {
     private let sizesLock = NSLock()
     private init() {
         cache.countLimit = 50
+        transientSizes.countLimit = 256
         // Hydrate from UserDefaults. Stored as ["src": "wxh"] (string-encoded
         // so the dictionary serialises cleanly through plist encoding).
         var loaded: [String: CGSize] = [:]
         if let raw = UserDefaults.standard.dictionary(forKey: Self.defaultsKey) as? [String: String] {
-            for (k, v) in raw {
+            let persistent = raw.filter { !Self.memoryOnly($0.key) }
+            if persistent.count != raw.count {
+                UserDefaults.standard.set(persistent, forKey: Self.defaultsKey)
+            }
+            for (k, v) in persistent {
                 let parts = v.split(separator: "x")
                 if parts.count == 2,
                    let w = Double(parts[0]),
@@ -63,6 +69,23 @@ final class NativeMediaImageCache {
             }
         }
         self.sizes = loaded
+    }
+
+    private static func memoryOnly(_ source: String) -> Bool {
+        guard let url = URL(string: source), ChatImageLoader.isRemote(url) else { return false }
+        return !ChatImageLoader.permitsDiskCache(url)
+    }
+
+    func clear() {
+        cache.removeAllObjects()
+        transientSizes.removeAllObjects()
+        failedLock.lock()
+        failedSources.removeAll()
+        failedLock.unlock()
+        sizesLock.lock()
+        sizes.removeAll()
+        sizesLock.unlock()
+        UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
     }
 
     func image(for key: String) -> UIImage? { cache.object(forKey: key as NSString) }
@@ -110,12 +133,17 @@ final class NativeMediaImageCache {
     /// Lookup the recorded pixel size for a source URL (canonical form, no
     /// fingerprint suffix). Returns nil if we've never loaded this URL.
     func size(forSource src: String) -> CGSize? {
+        if let size = transientSizes.object(forKey: src as NSString) { return size.cgSizeValue }
         sizesLock.lock(); defer { sizesLock.unlock() }
         return sizes[src]
     }
     /// Record a source URL → pixel-size mapping. Call once after a successful
     /// image decode. Persists to UserDefaults so cold starts can use it.
     func recordSize(_ size: CGSize, forSource src: String) {
+        if Self.memoryOnly(src) {
+            transientSizes.setObject(NSValue(cgSize: size), forKey: src as NSString)
+            return
+        }
         sizesLock.lock()
         if sizes[src] == size {
             sizesLock.unlock()

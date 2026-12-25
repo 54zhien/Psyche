@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import DequeModule
 import UIKit
 import Combine
 import UniformTypeIdentifiers
@@ -75,7 +76,7 @@ struct HeightLRU {
     /// Insertion order is therefore the eviction order — a bounded FIFO. For
     /// this access pattern (a snapshot pass sweeping a page of blocks) that is
     /// equivalent to true LRU and costs nothing.
-    private var order: [HeightCacheKey] = []
+    private var order: Deque<HeightCacheKey> = []
     private let capacity: Int
 
     init(capacity: Int) {

@@ -78,7 +78,7 @@ extension RawMessage {
                         // untouched, which is what keeps split points from
                         // shifting under a growing message.
                         for segment in Self.splitLongAssistantText(visible) {
-                            blocks.append(AssistantBlock(kind: .text, content: segment))
+                            blocks.append(AssistantBlock(kind: .text, content: segment, transcriptDate: createdAt))
                         }
                     }
                 }
@@ -230,7 +230,7 @@ extension RawMessage {
                     // comes from <user-attached-files> XML which has the correct paths.
                     // Old sessions stored both YAML/XML + mediaRef (with different filenames), causing duplicates.
                 } else {
-                    let block = AssistantBlock(kind: .text, content: "")
+                    let block = AssistantBlock(kind: .text, content: "", transcriptDate: createdAt)
                     block.imageFilePath = fileURL.path
                     blocks.append(block)
                 }
@@ -320,7 +320,8 @@ extension RawMessage {
                 // .running / .streaming after all messages are processed — those are
                 // orphaned tool_uses (app killed / run cancelled before the result
                 // was persisted) and are marked .cancelled.
-                let block = AssistantBlock(kind: kind, content: content, toolStatus: .running, toolUseId: tu.toolUseId)
+                let block = AssistantBlock(kind: kind, content: content, toolStatus: .running,
+                                           toolUseId: tu.toolUseId, transcriptDate: createdAt)
                 block.toolSummary = tu.description
                 block.toolInputArgs = tu.input
                 // Restore browserURL: use arg URL or inherit from last browser block

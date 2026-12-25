@@ -855,6 +855,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                     let data = callStackTree.jsonRepresentation()
                     if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let threads = json["callStacks"] as? [[String: Any]] {
+                        OptionalCrashReports.record(since: payload.timeStampBegin, threads: threads,
+                                                    signal: diag.signal?.intValue, exception: diag.exceptionType?.intValue)
                         var lines: [String] = []
                         for (ti, thread) in threads.enumerated() {
                             let crashed = (thread["threadAttributed"] as? Bool) ?? false
@@ -889,6 +891,8 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                     let data = diag.callStackTree.jsonRepresentation()
                     if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let threads = json["callStacks"] as? [[String: Any]] {
+                        OptionalCrashReports.record(since: payload.timeStampBegin, threads: threads,
+                                                    hangMilliseconds: durationMs)
                         var lines: [String] = []
                         for (ti, thread) in threads.enumerated() {
                             let attributed = (thread["threadAttributed"] as? Bool) ?? false

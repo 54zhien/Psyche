@@ -336,6 +336,9 @@ extension CollectionViewMessageListV3.Coordinator {
             var newItems: [MessageListItem] = []
             let lastAssistantId = messages.last(where: { $0.role == .assistant })?.id
             var bubbleSides: [MessageListItem: BubbleSide] = [:]
+            // Only visible conversation events advance the clock. The helper
+            // transcript, tool internals and transient typing footer stay untimed.
+            var times: [MessageListItem: (date: Date, isBot: Bool)] = [:]
             var waitingID: UUID?
             if replyOnly { refreshPeerRows() }
             var timeline = ReplyTimeline()
@@ -343,7 +346,10 @@ extension CollectionViewMessageListV3.Coordinator {
             var peerIndex = 0
             func insertPeers(through date: Date) {
                 while peerIndex < peerRows.count, peerRows[peerIndex].exchange.createdAt <= date {
-                    newItems.append(.wholeMessage(peerRows[peerIndex].id))
+                    let peer = peerRows[peerIndex]
+                    let item = MessageListItem.wholeMessage(peer.id)
+                    times[item] = (peer.exchange.createdAt, false)
+                    newItems.append(item)
                     peerIndex += 1
                 }
             }
@@ -359,6 +365,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 case .user, .compactDivider, .systemInfo:
                     let item = MessageListItem.wholeMessage(message.id)
                     newItems.append(item)
+                    if replyOnly, message.role == .user {
+                        times[item] = (message.timestamp, false)
+                    }
                     if message.role == .user, !message.isCompactedHistory,
                        message.agentCallback == nil, message.botHandoffEnvelope == nil,
                        message.attachments.isEmpty, message.inputAttachments.isEmpty,
@@ -414,6 +423,9 @@ extension CollectionViewMessageListV3.Coordinator {
                                 bubbleSides[item] = .incoming
                             }
                         }
+                        if replyOnly {
+                            times[item] = (block.transcriptDate, block.kind == .text)
+                        }
                         newItems.append(item)
                     }
                     // Only emit a footer cell when it will actually render
@@ -445,7 +457,8 @@ extension CollectionViewMessageListV3.Coordinator {
             // duplicate row instead of a crash.
             newItems = Self.uniqueItems(newItems, caller: caller)
 
-            let groups = BubbleGroups(items: newItems) { bubbleSides[$0] }
+            let groups = BubbleGroups(items: newItems, time: { times[$0] }) { bubbleSides[$0] }
+            let previousGroups = bubbleGroups
             let changedBubbles = groups.changes(from: bubbleGroups)
             let joinedAfter = groups.joinedAfter
             bubbleGroups = groups.neighbors
@@ -577,6 +590,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 let growingIds = Self.liveAssistantMessageIds(messages: messages, isProcessing: vm.isProcessing)
                 layout.resetTurnSpacingAfterIndices(joinedAfter: joinedAfter)
                 for (i, item) in newItems.enumerated() {
+                    let heading = bubbleGroups[item]?.headingHeight ?? 0
                     // [T-ios-scroll-decel-height-drift] Register the stable
                     // content key for this index so a later self-size writes the
                     // real height back under the key, and seed precalc from any
@@ -588,6 +602,15 @@ extension CollectionViewMessageListV3.Coordinator {
                     // already computed (see MessageListLayout.invalidationContext).
                     let contentKey = itemContentKey(for: item, messages: messages)
                     layout.setContentKey(contentKey, at: i)
+                    // Prepending or deleting history can move a divider onto an
+                    // existing row. The layout is remapped; visible cells aren't yet.
+                    if heading != (previousGroups[item]?.headingHeight ?? 0),
+                       let oldIndex = itemToIndex[item] {
+                        layout.invalidateHeight(at: i)
+                        layout.clearPrecalcHeight(at: i)
+                        let path = IndexPath(item: oldIndex, section: 0)
+                        (viewController?.collectionView?.cellForItem(at: path) as? SelfSizingCell)?.clearCachedHeight()
+                    }
                     // [T-scroll-estimate-fidelity] Link the row to its content
                     // hash, so its measurement also feeds the cross-load memo.
                     let stableKey = stableHeightKey(for: item, messages: messages)
@@ -624,6 +647,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // expanded usage row when the user has opened one.
                     if i + 1 < newItems.count,
                        case .wholeMessage(let nextId) = newItems[i + 1],
+                       bubbleGroups[newItems[i + 1]]?.separatorDate == nil,
                        let nextIndex = messageIndex[nextId],
                        messages[nextIndex].role == .user,
                        messages[nextIndex].agentCallback == nil,
@@ -748,7 +772,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                     if cacheable { attrStringHeightCache[key] = height }
                                     heightCacheMisses += 1
                                 }
-                                let rowHeight = BotBubbleMetrics.rowHeight(markdownHeight: height)
+                                let rowHeight = BotBubbleMetrics.rowHeight(markdownHeight: height) + heading
                                 layout.setPrecalcHeight(rowHeight, at: i)
                                 #if DEBUG
                                 // [T-ios-scroll-metrics-ring] Record content
@@ -767,7 +791,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                 #endif
                             } else {
                                 let estimate = Self.estimateTextBlockHeight(block.content, width: effWidth)
-                                layout.setEstimatedHeight(estimate, at: i)
+                                layout.setEstimatedHeight(estimate + heading, at: i)
                             }
                         case .thinking:
                             layout.setEstimatedHeight(0, at: i)
@@ -786,7 +810,7 @@ extension CollectionViewMessageListV3.Coordinator {
                             // the first time it scrolled into view. Estimate only:
                             // no measuring, and a memoized height wins above.
                             layout.setEstimatedHeight(
-                                Self.estimateItemHeight(item, messages: messages, width: effWidth), at: i)
+                                estimateRowHeight(item, messages: messages, width: effWidth), at: i)
                         default:
                             // Tool capsules (execute, browser, etc.) are 36pt
                             layout.setEstimatedHeight(36, at: i)
@@ -799,7 +823,7 @@ extension CollectionViewMessageListV3.Coordinator {
 
                     case .wholeMessage(let msgId):
                         if peerRowsByID[msgId] != nil {
-                            layout.setPrecalcHeight(ConversationPeerCell.height, at: i)
+                            layout.setPrecalcHeight(ConversationPeerCell.height + heading, at: i)
                             continue
                         }
                         // [T-ios-user-msg-estimate-tail-jitter] Accurate TextKit
@@ -827,7 +851,7 @@ extension CollectionViewMessageListV3.Coordinator {
                             let h = Self.measureUserBubbleHeight(for: msg, cvWidth: effWidth,
                                                                  cache: &userBubbleHeightCache)
                             if let h {
-                                layout.setPrecalcHeight(h, at: i)
+                                layout.setPrecalcHeight(h + heading, at: i)
                                 #if DEBUG
                                 // [T-ios-scroll-metrics-ring] Feature capture for
                                 // the +7 user-bubble subset attribution.
@@ -845,11 +869,11 @@ extension CollectionViewMessageListV3.Coordinator {
                             } else {
                                 // empty text (attachment-only) — coarse estimate
                                 layout.setEstimatedHeight(
-                                    Self.estimateItemHeight(item, messages: messages, width: effWidth), at: i)
+                                    estimateRowHeight(item, messages: messages, width: effWidth), at: i)
                             }
                         } else {
                             // compactDivider / systemInfo — coarse estimate is fine
-                            let est = Self.estimateItemHeight(item, messages: messages, width: effWidth)
+                            let est = estimateRowHeight(item, messages: messages, width: effWidth)
                             layout.setEstimatedHeight(est, at: i)
                         }
                     }

@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import Pow
 import UIKit
 
 // MARK: - Compact Summary Sheet
@@ -22,6 +23,7 @@ struct CompactSummarySheet: View {
     var onRevert: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var copied = false
     @State private var showRevertConfirm = false
 
@@ -98,6 +100,7 @@ struct CompactSummarySheet: View {
                     } label: {
                         PsycheIconView(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc.fill", size: 17)
                             .foregroundStyle(copied ? PsycheColors.statusSuccessText : PsycheColors.iconSecondary)
+                            .changeEffect(.shine, value: copied, isEnabled: copied && !reduceMotion)
                     }
                     .accessibilityLabel(copied ? AppLocalized("Copied") : AppLocalized("Copy"))
                 }

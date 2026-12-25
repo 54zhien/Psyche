@@ -43,7 +43,7 @@ extension CollectionViewMessageListV3.Coordinator {
                       !layout.hasPrecalcHeight(at: index) else { continue }
                 guard index < previousSnapshotIds.count else { continue }
                 let item = previousSnapshotIds[index]
-                let est = Self.estimateItemHeight(item, messages: messages, width: width)
+                let est = estimateRowHeight(item, messages: messages, width: width)
                 layout.setEstimatedHeight(est, at: index)
             }
         }

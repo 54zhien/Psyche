@@ -336,6 +336,19 @@ extension SelectableMarkdownTextView {
         lastSizedWidth = measureWidth
         lastSizedTableGenSum = tableGenSum
         lastComputedHeight = newHeight
+        // Group conversations use self-sizing UITableView cells. A late image
+        // or formula has no collection layout to notify there.
+        if cvOpt == nil, previousHeight > 0 {
+            invalidateIntrinsicContentSize()
+            var ancestor = superview
+            while let view = ancestor {
+                if let cell = view as? UITableViewCell {
+                    DispatchQueue.main.async { [weak cell] in cell?.contentView.invalidateIntrinsicContentSize() }
+                    break
+                }
+                ancestor = view.superview
+            }
+        }
         // [T-ios-defer-retry-never-consumed] The correction is being committed
         // for real here, so the debt is settled. Clearing it re-arms the
         // fingerprint early-exit for subsequent calls (no permanent extra cost).

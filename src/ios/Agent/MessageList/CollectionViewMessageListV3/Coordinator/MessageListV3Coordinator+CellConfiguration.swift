@@ -68,6 +68,7 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             let messages = snapshotMessages.isEmpty ? vm.messages : snapshotMessages
             let width = maxContentWidth
+            let neighbors = bubbleGroups[item] ?? BubbleNeighbors()
 
             // [T-viewgraph-race-lifetime 2026-05-20] All 4 cell config sites
             // route through `cell.applyContentConfiguration(_:)` (not raw
@@ -83,13 +84,13 @@ extension CollectionViewMessageListV3.Coordinator {
                     cell.backgroundColor = .clear
                     let config = UIHostingConfiguration {
                         ConversationPeerCell(row: row)
+                            .modifier(ChatTimeDivider(date: neighbors.separatorDate))
                     }.minSize(width: 0, height: 0).margins(.all, 0)
                     cell.applyContentConfiguration(config)
                     break
                 }
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
                 let message = messages[msgIdx]
-                let neighbors = bubbleGroups[item] ?? BubbleNeighbors()
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
                 let config = UIHostingConfiguration {
@@ -99,6 +100,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         maxWidth: width,
                         bubbleNeighbors: neighbors
                     )
+                    .modifier(ChatTimeDivider(date: neighbors.separatorDate))
                     // Suppress SwiftUI async display-link geometry observation
                     // to prevent use-after-free in ViewGraphGeometryObservers
                     // when UICollectionView recycles the cell.
@@ -136,7 +138,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
-                let neighbors = bubbleGroups[item] ?? BubbleNeighbors()
                 let bot = vm.activeBotProfile
                 let botName = bot?.name ?? SoulStore.cachedMetadata.name
                 let botID = bot?.id
@@ -154,6 +155,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         playback: vm.replyPlayback,
                         onOpenSoulSettings: openSettings
                     )
+                    .modifier(ChatTimeDivider(date: neighbors.separatorDate))
                     .transaction { $0.disablesAnimations = true }
                     .environmentObject(vm)
                     .environment(\.chatSearchHighlights, vm.chatSearch.highlights)
@@ -353,8 +355,8 @@ extension CollectionViewMessageListV3.Coordinator {
             if let layout = viewController?.messageListLayout,
                layout.cachedHeight(at: indexPath.item) == nil,
                !layout.hasPrecalcHeight(at: indexPath.item) {
-                let est = Self.estimateItemHeight(item, messages: messages,
-                                                  width: effectiveRowWidth(viewController?.collectionView.bounds.width ?? 390))
+                let est = estimateRowHeight(item, messages: messages,
+                                            width: effectiveRowWidth(viewController?.collectionView.bounds.width ?? 390))
                 layout.setEstimatedHeight(est, at: indexPath.item)
             }
         }
@@ -387,7 +389,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     b: Double(height), note: "blk=\(blockId.uuidString.prefix(8)) len=\(block.content.count) w=\(Int(textWidth))")
             }
             #endif
-            return BotBubbleMetrics.rowHeight(markdownHeight: height)
+            return BotBubbleMetrics.rowHeight(markdownHeight: height) + (bubbleGroups[item]?.headingHeight ?? 0)
         }
 
         private func getOrCreateBridge(for message: ChatMessage, in messages: [ChatMessage]) -> CellStateBridgeV2 {

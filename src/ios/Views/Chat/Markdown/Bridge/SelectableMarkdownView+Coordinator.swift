@@ -26,6 +26,7 @@ extension SelectableMarkdownView {
     @objc(PsycheSelectableMarkdownCoordinator)
     final class Coordinator: NSObject, UITextViewDelegate {
         var lastMarkdown: String = ""
+        var roomMentions: RoomMarkdownMentions?
         var lastRenderedContentHash: Int? = nil
         /// [T-ios-reuse-cachewipe] Identity of the content this coordinator's
         /// text view is currently showing — `blockId` when the caller renders

@@ -88,8 +88,15 @@ import UIKit
 struct SelectableMarkdownView: UIViewRepresentable {
     let markdown: String
     var fitBubbleWidth = false
+    var roomMentions: RoomMarkdownMentions?
     var cachedContent: MarkdownContent?
     var cachedAttributedString: NSAttributedString?
+
+    /// Group messages arrive as complete Markdown, without the single-chat
+    /// prebuilt attributed string. Sizing and drawing must agree on this.
+    var isFinalizedContent: Bool {
+        roomMentions != nil || cachedAttributedString != nil || cachedContent != nil
+    }
     /// Optional owning assistant message id. When set, inline image tap
     /// gestures route to a paged gallery of all markdown-embedded images in
     /// that message. Leave nil for standalone markdown rendering.
@@ -267,6 +274,13 @@ struct SelectableMarkdownView: UIViewRepresentable {
     #endif
 
     func updateUIView(_ textView: SelectableMarkdownTextView, context: Context) {
+        if context.coordinator.roomMentions != roomMentions {
+            context.coordinator.roomMentions = roomMentions
+            context.coordinator.cachedSizes.removeAll(keepingCapacity: true)
+            (textView.layoutManager as? PsycheLayoutManager)?.hasRoomPortraits = roomMentions?.portraits.isEmpty == false
+            context.coordinator.lastRenderedContentHash = nil
+            context.coordinator.lastMarkdown = ""
+        }
         let updateStart = CFAbsoluteTimeGetCurrent()
         context.coordinator.openURL = openURL
         textView.onTapBlank = onTapBlank
@@ -530,8 +544,7 @@ struct SelectableMarkdownView: UIViewRepresentable {
         // point cmark must see the full markdown so a trailing
         // un-terminated `|...|` final row (no trailing `\n`) is still
         // rendered as a real table row.
-        let _isFinalised = cachedAttributedString != nil || cachedContent != nil
-        let _splitForUpdate = _isFinalised ? (prefix: markdown, plainSuffix: "") : splitStreamingTableTail(markdown)
+        let _splitForUpdate = isFinalizedContent ? (prefix: markdown, plainSuffix: "") : splitStreamingTableTail(markdown)
         let _hasPlainSuffix = !_splitForUpdate.plainSuffix.isEmpty
         let prepared = prepareMarkdownForRender(_splitForUpdate.prefix)
         // If we split off a suffix, the prebuilt cache (which was rendered
@@ -637,7 +650,7 @@ struct SelectableMarkdownView: UIViewRepresentable {
                 mut.append(NSAttributedString(string: _splitForUpdate.plainSuffix, attributes: suffixAttrs))
                 attributed = mut
             } else {
-                attributed = renderedBody
+                attributed = roomMentions?.decorate(renderedBody) ?? renderedBody
             }
             usedCache = false
         }
@@ -773,7 +786,7 @@ struct SelectableMarkdownView: UIViewRepresentable {
             // TextKit will lay out the appended tail on demand. setNeedsLayout
             // is enough so the text view re-draws and re-measures intrinsic size.
             textView.setNeedsLayout()
-        } else if (cachedContent != nil || cachedAttributedString != nil) && textView.textContainer.size.width > 1 {
+        } else if isFinalizedContent && textView.textContainer.size.width > 1 {
             // Bounded slow-path layout: only ensure the visible glyph range
             // plus a small overscan. Replacing the full-range ensureLayout
             // here was the second prong of the NSTypesetter watchdog fix —

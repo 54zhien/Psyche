@@ -38,11 +38,14 @@ struct BotPeerSummary: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         let messages = exchange.messages
-                        let groups = BubbleGroups(items: Array(messages.indices)) { messages[$0].senderBotId }
+                        let groups = BubbleGroups(items: Array(messages.indices), time: {
+                            (messages[$0].createdAt, true)
+                        }) { messages[$0].senderBotId }
                         ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                             let neighbors = groups.neighbors[index] ?? BubbleNeighbors()
                             bubble(message, neighbors: neighbors)
-                                .padding(.top, neighbors.above ? BotBubbleMetrics.joinedSpacing : 14)
+                                .padding(.top, neighbors.topSpacing(regular: 14))
+                                .modifier(ChatTimeDivider(date: neighbors.separatorDate))
                         }
                     }
                     .padding(.horizontal, BotBubbleMetrics.rowMargin)
@@ -76,22 +79,13 @@ struct BotPeerSummary: View {
 
     private func bubble(_ message: BotPeerMessage, neighbors: BubbleNeighbors) -> some View {
         let sender = bots.bot(id: message.senderBotId)
-        return VStack(alignment: .leading, spacing: 5) {
-            if !neighbors.above {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: sender?.name ?? message.senderBotId).font(.footnote.weight(.semibold))
-                    Text(verbatim: HomeMessageFormatting.listTimestamp(message.createdAt))
-                        .font(.caption)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                }
+        return VStack(alignment: .leading, spacing: 0) {
+            if let time = neighbors.botTime {
+                BotMessageHeading(name: sender?.name ?? message.senderBotId, date: time)
             }
-            BubbleTextLayout {
-                Text(verbatim: message.text)
-                    .textSelection(.enabled)
-                    .font(.body)
-            }
+            RoomMarkdownView(text: message.text)
             .padding(.horizontal, BotBubbleMetrics.horizontal)
-            .padding(.vertical, BotBubbleMetrics.vertical)
+            .padding(.vertical, BotBubbleMetrics.outerVertical)
             .frame(minHeight: BotBubbleMetrics.avatarSize)
             .background(PsycheColors.bgSecondary, in: ChatBubbleShape(neighbors: neighbors))
         }
