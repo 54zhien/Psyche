@@ -1,6 +1,7 @@
 import CloudKit
 import Combine
 import CryptoKit
+import Darwin
 import Foundation
 
 private enum RoomCloudAccountError: LocalizedError {
@@ -98,6 +99,62 @@ private actor RoomCloudTransport {
     private let store = ChatStore.shared
     private let deleted = "deleted:"
 
+    // Scope cached hashes to the iCloud account and the file's on-disk identity.
+    // ctime catches attribute changes and same-size rewrites with restored mtimes.
+    private struct FileStamp: Equatable {
+        let device: UInt64
+        let inode: UInt64
+        let size: Int64
+        let modifiedSeconds: Int64
+        let modifiedNanoseconds: Int64
+        let changedSeconds: Int64
+        let changedNanoseconds: Int64
+    }
+    private struct DigestKey: Hashable {
+        let account: String
+        let path: String
+    }
+    private var digestCache: [DigestKey: (stamp: FileStamp, hash: String)] = [:]
+    private var digestLRU: [DigestKey] = []
+    private let digestCacheLimit = 512
+
+    private var currentFilePolicy: String {
+        "\(UploadPolicy.isEnabled(.sessionFiles)):\(UploadPolicy.maxFileSizeBytes)"
+    }
+
+    private func fileStamp(_ url: URL) throws -> FileStamp {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            throw Issue.unavailableFile
+        }
+        return FileStamp(device: UInt64(truncatingIfNeeded: info.st_dev),
+                         inode: UInt64(truncatingIfNeeded: info.st_ino), size: Int64(info.st_size),
+                         modifiedSeconds: Int64(info.st_mtimespec.tv_sec),
+                         modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec),
+                         changedSeconds: Int64(info.st_ctimespec.tv_sec),
+                         changedNanoseconds: Int64(info.st_ctimespec.tv_nsec))
+    }
+
+    private func fileDigest(_ url: URL, account: String) throws -> String {
+        let stamp = try fileStamp(url)
+        let key = DigestKey(account: account, path: url.standardizedFileURL.path)
+        if let cached = digestCache[key], cached.stamp == stamp {
+            digestLRU.removeAll { $0 == key }
+            digestLRU.append(key)
+            return cached.hash
+        }
+        digestCache.removeValue(forKey: key)
+        digestLRU.removeAll { $0 == key }
+        let hash = try BackupBlobStore.sha256OfFile(at: url)
+        guard try fileStamp(url) == stamp else { throw Issue.unavailableFile }
+        digestCache[key] = (stamp, hash)
+        digestLRU.append(key)
+        if digestLRU.count > digestCacheLimit {
+            digestCache.removeValue(forKey: digestLRU.removeFirst())
+        }
+        return hash
+    }
+
     private func checkEnabled() throws {
         guard Self.enabled, !Task.isCancelled else { throw CancellationError() }
     }
@@ -128,6 +185,8 @@ private actor RoomCloudTransport {
         let container = try await SyncCloudKit.container()
         let user = try await container.userRecordID().recordName
         try await migrateLegacyCheckpointsIfNeeded()
+        digestCache.removeAll()
+        digestLRU.removeAll()
         UserDefaults.standard.set(user, forKey: "cloudSync.rooms.account")
     }
 
@@ -141,7 +200,7 @@ private actor RoomCloudTransport {
         }
         try await migrateLegacyCheckpointsIfNeeded()
         UserDefaults.standard.set(user, forKey: key)
-        let filePolicy = "\(UploadPolicy.isEnabled(.sessionFiles)):\(UploadPolicy.maxFileSizeBytes)"
+        let filePolicy = currentFilePolicy
         let db = container.privateCloudDatabase
         let zones = try await db.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: [])
         _ = try zones.saveResults[zone]?.get()
@@ -185,7 +244,7 @@ private actor RoomCloudTransport {
                     continue
                 }
                 var draft = local
-                _ = try collectFiles(&draft)
+                _ = try collectFiles(&draft, account: user)
                 guard try digest(draft) == knownVersion else {
                     firstFailure = firstFailure ?? Issue.changedLocally
                     continue
@@ -213,7 +272,7 @@ private actor RoomCloudTransport {
                     let local = try await store.roomDocument(id)
                     var outgoing = local
                     if var draft = outgoing {
-                        skipped += try collectFiles(&draft)
+                        skipped += try collectFiles(&draft, account: user)
                         outgoing = draft
                         let version = try digest(draft)
                         if version == index[id] {
@@ -257,6 +316,7 @@ private actor RoomCloudTransport {
                 }
             }
             try checkEnabled()
+            guard currentFilePolicy == filePolicy else { throw Issue.changedLocally }
             catalog["entries"] = try encode(index) as CKRecordValue
             saving.append(catalog)
             let changes = try await db.modifyRecords(saving: saving, deleting: removing,
@@ -271,7 +331,7 @@ private actor RoomCloudTransport {
         return skipped
     }
 
-    private func collectFiles(_ doc: inout RoomSyncDocument) throws -> Int {
+    private func collectFiles(_ doc: inout RoomSyncDocument, account: String) throws -> Int {
         var skipped = 0
         let allowFiles = UploadPolicy.isEnabled(.sessionFiles)
         for file in doc.messages.flatMap(\.attachments) {
@@ -282,7 +342,7 @@ private actor RoomCloudTransport {
             guard allowFiles, file.fileSize <= Int64(UploadPolicy.maxFileSizeBytes),
                   fm.fileExists(atPath: url.path) else { skipped += 1; continue }
             try verifyFile(url, attachment: file)
-            doc.files[name] = try BackupBlobStore.sha256OfFile(at: url)
+            doc.files[name] = try fileDigest(url, account: account)
         }
         return skipped
     }
@@ -302,12 +362,20 @@ private actor RoomCloudTransport {
         for file in doc.messages.flatMap(\.attachments) {
             guard let path = BackupRoomArchive.attachmentPath(roomId: doc.room.id, attachment: file),
                   let hash = doc.files[path] else { continue }
-            let url = BotRoomAttachmentStorage.fileURL(for: file)
-            try verifyFile(url, attachment: file)
+            let source = BotRoomAttachmentStorage.fileURL(for: file)
+            try verifyFile(source, attachment: file)
             guard remote?.files[path] == hash || (UploadPolicy.isEnabled(.sessionFiles)
-                  && file.fileSize <= Int64(UploadPolicy.maxFileSizeBytes)),
-                  try BackupBlobStore.sha256OfFile(at: url) == hash else { throw Issue.unavailableFile }
-            guard try zip.addFile(at: url, name: path) else { throw Issue.unavailableFile }
+                  && file.fileSize <= Int64(UploadPolicy.maxFileSizeBytes)) else { throw Issue.unavailableFile }
+            // Hash a private snapshot and archive that same file. Hashing the
+            // live source before addFile would allow a change between the reads.
+            let stamp = try fileStamp(source)
+            let snapshot = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+            try fm.copyItem(at: source, to: snapshot)
+            defer { try? fm.removeItem(at: snapshot) }
+            try verifyFile(source, attachment: file)
+            guard try fileStamp(source) == stamp, try fileStamp(snapshot).size == file.fileSize,
+                  try BackupBlobStore.sha256OfFile(at: snapshot) == hash else { throw Issue.unavailableFile }
+            guard try zip.addFile(at: snapshot, name: path) else { throw Issue.unavailableFile }
         }
         try zip.close()
     }

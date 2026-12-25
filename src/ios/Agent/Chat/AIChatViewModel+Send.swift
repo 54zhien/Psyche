@@ -967,23 +967,6 @@ extension AIChatViewModel {
             }
         }
 
-        // Inject a "Continue" user message only when history ends with assistant
-        // (Case 2a: text streaming cancel). For Case 1 (tool cancel), history already
-        // ends with tool_result (user role) and is valid for the next API call.
-        if agentHistory.last?.role == .assistant {
-            let continueMsg = AgentMessage(role: .user, parts: [
-                .text("<system-reminder>The user stopped the previous response but now wants to continue. Pick up exactly where you left off.</system-reminder>")
-            ])
-            let continueIdx = agentHistory.count
-            agentHistory.append(continueMsg)
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if let pid = await self.persistAgentMessage(continueMsg), continueIdx < self.agentHistory.count {
-                    self.agentHistory[continueIdx].dbMessageId = pid
-                }
-            }
-        }
-
         // [T-ios-stale-error-banner] Was a bare `errorMessage = nil`, which cleared
         // only the transient top banner. The row-attached error cards (and their
         // persisted error_info) stayed in the transcript while the continued turn
@@ -1015,6 +998,23 @@ extension AIChatViewModel {
             defer { SessionConcurrencyManager.shared.release(slotLease) }
 
             do {
+                // A stopped text reply needs a user continuation. Do not let a
+                // failed or delayed write race ahead into a fresh model request.
+                if self.agentHistory.last?.role == .assistant {
+                    var continuation = AgentMessage(role: .user, parts: [
+                        .text("<system-reminder>The user stopped the previous response but now wants to continue. Pick up exactly where you left off.</system-reminder>")
+                    ])
+                    guard let id = await self.persistAgentMessage(continuation) else {
+                        self.errorMessage = AppLocalized("Could not save message. Nothing was sent.")
+                        self.canResume = true
+                        self.isProcessing = false
+                        self.endBackgroundProcessing()
+                        return
+                    }
+                    continuation.dbMessageId = id
+                    self.agentHistory.append(continuation)
+                }
+                try Task.checkCancellation()
                 try await self.runAgentLoop(resumingAt: existingMsgIdx, committedBlocks: existingBlockCount)
             } catch is CancellationError {
                 logger.info("Agent loop cancelled (resume)")
@@ -1398,7 +1398,7 @@ extension AIChatViewModel {
                 earlierParts: descriptors
             )
 
-            guard let newSession = await BotStore.shared.startNewSegment(for: botId) else {
+            func restoreAfterFailedHandoff() {
                 if restoreDraftOnFailure {
                     self.showContextExhaustedPrompt = true
                 } else {
@@ -1435,6 +1435,9 @@ extension AIChatViewModel {
                 if !restoredAttachments.isEmpty {
                     self.attachments = restoredAttachments
                 }
+            }
+            guard let newSession = await BotStore.shared.startNewSegment(for: botId) else {
+                restoreAfterFailedHandoff()
                 return
             }
 
@@ -1442,7 +1445,11 @@ extension AIChatViewModel {
             if isNew {
                 await newVM.loadSession()
             }
-            await newVM.seedBotHandoff(handoff, newPartIndex: newSession.effectiveSegmentIndex)
+            guard await newVM.seedBotHandoff(handoff, newPartIndex: newSession.effectiveSegmentIndex) else {
+                restoreAfterFailedHandoff()
+                self.errorMessage = AppLocalized("Could not save message. Nothing was sent.")
+                return
+            }
 
             let trimmed = (sendText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty || !atts.isEmpty {
@@ -1496,30 +1503,26 @@ extension AIChatViewModel {
     /// and ChatStore so they replay as the first context of the new part even
     /// after reload / app restart / VM eviction.
     @MainActor
-    func seedBotHandoff(_ handoff: String, newPartIndex: Int) async {
+    func seedBotHandoff(_ handoff: String, newPartIndex: Int) async -> Bool {
         let trimmed = handoff.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return true }
+        var handoffMessage = AgentMessage(role: .user, parts: [.text(Self.botHandoffWrappedText(trimmed))])
+        var ackMessage = AgentMessage(
+            role: .assistant,
+            parts: [.text("\(RawMessage.botHandoffAckPrefix)\(max(1, newPartIndex - 1)).")]
+        )
+        guard let question = await buildRawMessage(handoffMessage),
+              let answer = await buildRawMessage(ackMessage),
+              question.sessionId == answer.sessionId,
+              await ChatStore.shared.appendMessages([question, answer]) else { return false }
+        handoffMessage.dbMessageId = question.id
+        ackMessage.dbMessageId = answer.id
+        agentHistory.append(contentsOf: [handoffMessage, ackMessage])
+        await refreshDbBaselineFromStore()
         appendSystemInfo(
             "Continued as Part \(newPartIndex) with a handoff from the previous part. Earlier parts are searchable with read_own_chat.",
             icon: "arrow.down.right.and.arrow.up.left"
         )
-        let handoffMessage = AgentMessage(
-            role: .user,
-            parts: [.text(Self.botHandoffWrappedText(trimmed))]
-        )
-        agentHistory.append(handoffMessage)
-        if let persistedId = await persistAgentMessage(handoffMessage),
-           let i = agentHistory.firstIndex(where: { $0.anchorId == handoffMessage.anchorId }) {
-            agentHistory[i].dbMessageId = persistedId
-        }
-        let ackMessage = AgentMessage(
-            role: .assistant,
-            parts: [.text("\(RawMessage.botHandoffAckPrefix)\(max(1, newPartIndex - 1)).")]
-        )
-        agentHistory.append(ackMessage)
-        if let persistedId = await persistAgentMessage(ackMessage),
-           let i = agentHistory.firstIndex(where: { $0.anchorId == ackMessage.anchorId }) {
-            agentHistory[i].dbMessageId = persistedId
-        }
+        return true
     }
 }

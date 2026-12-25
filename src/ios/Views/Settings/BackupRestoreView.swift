@@ -122,7 +122,7 @@ struct BackupRestoreView: View {
             Button("Restore") { Task { await runImport() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Items from the backup are merged into your existing data. Nothing is deleted, and anything you've changed more recently is kept.")
+            Text("Items from the backup are merged into your existing data. Nothing is deleted. If a file already exists at the same path, the local file is kept.")
         }
         .onAppear {
             remotes = RcloneRemoteStore.remotes
@@ -432,7 +432,7 @@ struct BackupRestoreView: View {
     }
 
     private func categorySection(_ m: BackupManifest) -> some View {
-        PsycheSettingsNovaSection("Restore", footer: "Only newer items replace existing ones. Nothing is deleted.") {
+        PsycheSettingsNovaSection("Restore", footer: "Existing files at the same path are kept on this device. Nothing is deleted.") {
             let categories = availableCategories(m)
             ForEach(categories, id: \.self) { category in
                 if category != categories.first { PsycheSettingsNovaDivider() }

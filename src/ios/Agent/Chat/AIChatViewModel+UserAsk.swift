@@ -210,7 +210,10 @@ extension AIChatViewModel {
             return false
         }
         let nudge = AgentMessage(role: .user, parts: [.text(RawMessage.userAskRetryNudgeText)])
-        let pid = await persistAgentMessage(nudge)
+        guard let pid = await persistAgentMessage(nudge) else {
+            errorMessage = AppLocalized("Could not save message. Nothing was sent.")
+            return false
+        }
         // A run may have started while the row was being written.
         guard !isProcessing else {
             userAskLogger.info("\(tag) refused after persist: a run started")
@@ -219,7 +222,7 @@ extension AIChatViewModel {
         var stored = nudge
         stored.dbMessageId = pid
         agentHistory.append(stored)
-        userAskLogger.info("\(tag) hidden retry turn appended (persisted=\(pid != nil))")
+        userAskLogger.info("\(tag) hidden retry turn appended (persisted)")
         resumeUnansweredUserTurn(afterHiddenNudge: true)
         return isProcessing
     }
