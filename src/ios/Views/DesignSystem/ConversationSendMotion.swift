@@ -8,6 +8,25 @@ struct ConversationSendMotion {
     static let duration: TimeInterval = 0.39
     static let handoff: TimeInterval = 0.30
     static let targetWait: TimeInterval = 0.16
+
+    /// Start only after the previews are laid out. A delayed first raster or
+    /// a missed vsync must not consume the flight before the user sees it.
+    struct FrameClock {
+        private(set) var elapsed: TimeInterval = 0
+        private var previous: TimeInterval?
+        var started: Bool { previous != nil }
+
+        mutating func start(at time: TimeInterval) { previous = time }
+
+        mutating func sample(at time: TimeInterval) -> ConversationSendMotion {
+            if let previous, time > previous {
+                elapsed += min(time - previous, 1.0 / 30)
+                self.previous = time
+            }
+            return ConversationSendMotion(elapsed: elapsed)
+        }
+    }
+
     private let horizontal: CGFloat
     private let vertical: CGFloat
     let scale: CGFloat
@@ -179,7 +198,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
     private var previews: [Part: Preview] = [:]
     private var messageID: String?
     private var link: CADisplayLink?
-    private var began: CFTimeInterval?
+    private var clock = ConversationSendMotion.FrameClock()
     private var deadline: CFTimeInterval = 0
     @Published private(set) var reveal: Double = 0
 
@@ -241,12 +260,18 @@ final class ConversationSendFlight: NSObject, ObservableObject {
     /// Register only a particular new local message. History, reloaded rows
     /// and simultaneous identical sends cannot consume each other's animation.
     func register(messageID: String) {
-        guard !previews.isEmpty, source?.isCurrent(generation) == true, window != nil else { return }
+        guard !previews.isEmpty, source?.isCurrent(generation) == true, let window else { return }
+        // Bridge the same transaction that clears the composer. Waiting for
+        // the first display-link callback here leaves an empty frame.
+        for preview in previews.values {
+            preview.view.frame = preview.start
+            window.addSubview(preview.view)
+        }
         self.messageID = messageID
         Self.pending[messageID] = self
         deadline = CACurrentMediaTime() + ConversationSendMotion.targetWait
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        let refresh = Float(window?.screen.maximumFramesPerSecond ?? 60)
+        let refresh = Float(window.screen.maximumFramesPerSecond)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, refresh), maximum: refresh, preferred: refresh)
         self.link = link
         link.add(to: .main, forMode: .common)
@@ -312,7 +337,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         guard let window, window.windowScene?.activationState == .foregroundActive,
               source?.isCurrent(generation) == true, !UIAccessibility.isReduceMotionEnabled,
               link.timestamp < deadline else { finish(); return }
-        let motion = ConversationSendMotion(elapsed: link.timestamp - (began ?? link.timestamp))
+        let motion = clock.sample(at: link.timestamp)
         if motion.finished { finish(); return }
         var visible = false
         for (part, preview) in previews {
@@ -327,7 +352,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
                 preview.lastFrame = rect
                 if part == .text {
                     preview.mountBubble(in: window, size: target.bounds.size)
-                    if preview.bubble == nil, began == nil {
+                    if preview.bubble == nil, !clock.started {
                         dissolve(in: window)
                         return
                     }
@@ -336,12 +361,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
             // Keep moving toward the last observed frame during a cell remount.
             // Never wait with an invisible row after the source preview is gone.
             guard let rect = preview.lastFrame else {
-                if began == nil {
-                    if view.superview == nil { window.addSubview(view) }
-                    view.frame = preview.start
-                } else {
-                    preview.remove()
-                }
+                if clock.started { preview.remove() }
                 continue
             }
             visible = true
@@ -365,15 +385,16 @@ final class ConversationSendFlight: NSObject, ObservableObject {
                 view.alpha = opacity
             }
         }
-        if visible, began == nil {
-            began = link.timestamp
-            deadline = link.timestamp + ConversationSendMotion.duration + 0.15
-            // Keep SwiftUI layout off the display-link path. The last frames
-            // blend the moving bubble into the live row at the same location.
-            let delay = ConversationSendMotion.handoff
-            withAnimation(.easeInOut(duration: ConversationSendMotion.duration - delay).delay(delay)) {
-                reveal = 1
-            }
+        if visible, !clock.started {
+            let ready = CACurrentMediaTime()
+            clock.start(at: ready)
+            deadline = ready + 1.5
+        }
+        // Drive the live row from displayed progress, not a second delay
+        // measured from the start of an expensive layout pass.
+        if reveal == 0, clock.elapsed >= ConversationSendMotion.handoff {
+            let remaining = ConversationSendMotion.duration - clock.elapsed
+            withAnimation(.easeInOut(duration: remaining)) { reveal = 1 }
         }
     }
 }

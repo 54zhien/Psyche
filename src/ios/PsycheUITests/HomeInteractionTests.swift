@@ -74,6 +74,8 @@ final class HomeInteractionTests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         send.tap()
         XCTAssertTrue(waitForState("fixture.sentMotion", label: "landed", in: app))
+        let trace = app.staticTexts["fixture.sentMotion"].value as? String ?? ""
+        print("Motion samples (ms/textX/photoWidth/bubblePercent) \(trace)")
         XCTAssertTrue(app.staticTexts["PsycheMotion"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Text and attachment at rest"

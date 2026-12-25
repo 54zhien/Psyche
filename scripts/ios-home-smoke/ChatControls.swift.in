@@ -220,6 +220,12 @@ struct SendFocusFixture: View {
     @State private var sendSource = ComposerSendSource()
     @State private var composerExpanded = false
     @State private var movingDraft = RoomMentionDraft()
+    private final class MotionTrace {
+        var samples: [String] = []
+        var started: TimeInterval?
+    }
+    @State private var trace = MotionTrace()
+    @State private var sampleReport = ""
     @State private var sawTransition = false
     @State private var landed = false
     private let exerciseMotion = ProcessInfo.processInfo.arguments.contains("-sendMotion")
@@ -252,6 +258,7 @@ struct SendFocusFixture: View {
             }
             if exerciseMotion {
                 Text(landed ? "landed" : "waiting").accessibilityIdentifier("fixture.sentMotion")
+                    .accessibilityValue(Text(verbatim: sampleReport))
             }
             ForEach(lateRow && !rowReady ? [] : vm.messages) { row in
                 VStack(alignment: .trailing) {
@@ -323,6 +330,20 @@ struct SendFocusFixture: View {
             if lateRow {
                 if rowReady, text != nil || photo != nil || bubble != nil { replayed = true }
                 return
+            }
+            if sampleReport.isEmpty {
+                let now = CACurrentMediaTime()
+                if trace.started == nil { trace.started = now }
+                let ms = Int((now - (trace.started ?? now)) * 1000)
+                if trace.samples.count < 40 {
+                    let x = Int(text?.frame.minX ?? -1)
+                    let width = Int(photo?.bounds.width ?? -1)
+                    let alpha = Int((bubble?.alpha ?? -1) * 100)
+                    trace.samples.append("\(ms)/\(x)/\(width)/\(alpha)")
+                }
+                if ms > 1200 || (sawTransition && text == nil && photo == nil && bubble == nil) {
+                    sampleReport = trace.samples.joined(separator: " ")
+                }
             }
             if let text, let bubble, let photo, photo.bounds.width > 64, photo.bounds.width < 160,
                bubble.alpha > 0.15, bubble.frame.width > 30, text.frame.minX > 20 {
