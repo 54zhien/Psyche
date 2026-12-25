@@ -176,14 +176,44 @@ extension ChatStore {
     }
 
     /// Validate the selected user row and the entire suffix under the same lock.
-    func truncateForRetry(sessionId: String, expectedTail: [String]) -> Bool {
-        guard !expectedTail.isEmpty, let db,
+    func truncateForRetry(sessionId: String, expectedTail: [String],
+                          replacement: (original: [ContentPart], updated: [ContentPart])? = nil) -> Bool {
+        guard let target = expectedTail.first, let db,
               sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
-        guard removeVerifiedTail(sessionId: sessionId, ids: expectedTail, keepFirst: true),
-              sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
-            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
-            return false
+        var committed = false
+        defer { if !committed { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) } }
+
+        // Even an otherwise identical tail can have a concurrent attachment edit.
+        // Preserve the original question and its replies if the replacement fails.
+        if let replacement {
+            var select: OpaquePointer?
+            let query = "SELECT parts_json FROM messages WHERE id = ? AND session_id = ? AND role = 'user'"
+            guard sqlite3_prepare_v2(db, query, -1, &select, nil) == SQLITE_OK else { return false }
+            defer { sqlite3_finalize(select) }
+            bindText(select, index: 1, value: target)
+            bindText(select, index: 2, value: sessionId)
+            guard sqlite3_step(select) == SQLITE_ROW,
+                  let saved = sqlite3_column_text(select, 0),
+                  let original = try? JSONDecoder().decode([ContentPart].self, from: Data(String(cString: saved).utf8)),
+                  original == replacement.original, !replacement.updated.isEmpty,
+                  let data = try? JSONEncoder().encode(replacement.updated) else { return false }
+
+            var update: OpaquePointer?
+            let sql = "UPDATE messages SET parts_json = ?, updated_at = ?, part_flags = ? WHERE id = ?"
+            guard sqlite3_prepare_v2(db, sql, -1, &update, nil) == SQLITE_OK else { return false }
+            defer { sqlite3_finalize(update) }
+            bindText(update, index: 1, value: String(decoding: data, as: UTF8.self))
+            sqlite3_bind_double(update, 2, Date().timeIntervalSince1970)
+            sqlite3_bind_int64(update, 3, Int64(Self.partFlags(for: replacement.updated)))
+            bindText(update, index: 4, value: target)
+            guard sqlite3_step(update) == SQLITE_DONE, sqlite3_changes(db) == 1 else { return false }
+            markDirty(recordType: "Message", recordId: target)
         }
+        guard removeVerifiedTail(sessionId: sessionId, ids: expectedTail, keepFirst: true),
+              touchSession(sessionId),
+              sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else { return false }
+        committed = true
+        pendingSyncSessionIds.insert(sessionId)
         invalidateSessionListCache(sessionId: sessionId)
         return true
     }

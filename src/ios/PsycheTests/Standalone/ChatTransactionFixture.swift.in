@@ -2,7 +2,8 @@ import Foundation
 import SQLite3
 
 enum Role: String { case user, assistant }
-enum Part: Codable { case text(String), toolUse, toolResult, mediaRef }
+typealias ContentPart = Part
+enum Part: Codable, Equatable { case text(String), toolUse, toolResult, mediaRef }
 struct RawMessage {
     let id: String
     var sessionId = "a"
@@ -84,7 +85,16 @@ precondition(store.value("SELECT COUNT(*) FROM dirty") == dirtyCount)
 precondition(store.value("SELECT preview FROM sessions WHERE id='a'") == 2049)
 precondition(store.appendMessage(msg("edit"), replacingTail: ["m2048", "m2049"]))
 precondition(store.value("SELECT COUNT(*) FROM messages") == 2049)
-precondition(store.truncateForRetry(sessionId: "a", expectedTail: ["m2047", "edit"]))
+let swap: ([Part], [Part]) = ([.text("fixture")], [.text("changed")])
+precondition(!store.truncateForRetry(sessionId: "a", expectedTail: ["m2047", "stale"], replacement: swap))
+precondition(!store.truncateForRetry(sessionId: "a", expectedTail: ["m2047", "edit"], replacement: (swap.1, swap.0)))
+precondition(store.value("SELECT COUNT(*) FROM messages WHERE id='m2047' AND parts_json LIKE '%fixture%'") == 1)
+store.sql("CREATE TRIGGER deny_update BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+precondition(!store.truncateForRetry(sessionId: "a", expectedTail: ["m2047", "edit"], replacement: swap))
+precondition(store.value("SELECT COUNT(*) FROM messages WHERE id='edit'") == 1)
+store.sql("DROP TRIGGER deny_update")
+precondition(store.truncateForRetry(sessionId: "a", expectedTail: ["m2047", "edit"], replacement: swap))
+precondition(store.value("SELECT COUNT(*) FROM messages WHERE id='m2047' AND parts_json LIKE '%changed%'") == 1)
 precondition(store.value("SELECT COUNT(*) FROM messages WHERE id='edit'") == 0)
 precondition(store.value("SELECT COUNT(*) FROM messages WHERE id='m2047'") == 1)
 print("Chat transaction regression checks passed")

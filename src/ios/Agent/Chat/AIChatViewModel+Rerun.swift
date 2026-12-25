@@ -35,7 +35,19 @@ extension AIChatViewModel {
             return false
         }
 
+        isTruncatingForRetry = true
+        defer { isTruncatingForRetry = false }
+        var replacement: (original: [ContentPart], updated: [ContentPart])?
         var prepared: (parts: [AgentContentPart], metas: [AttachmentMeta])?
+        var stagedURLs: [URL] = []
+        var committed = false
+        defer { if !committed { for url in stagedURLs { try? FileManager.default.removeItem(at: url) } } }
+        func isAttachmentMarker(_ value: String) -> Bool {
+            (value.hasPrefix("<user-attached-files>\n  <file path=") && value.hasSuffix("</user-attached-files>"))
+                || (value.hasPrefix("[attached image: /var/psyche/attachments/") && value.hasSuffix("]"))
+                || (value.hasPrefix("[image omitted to save context") && value.contains("/var/psyche/attachments/") && value.hasSuffix("]"))
+                || (value.hasPrefix("<system-reminder>Only ") && value.contains(" images are inlined above.") && value.hasSuffix("</system-reminder>"))
+        }
         if let files = replacementAttachments, !files.isEmpty {
             let uploadsDir = Self.psycheUploadsDir(for: sid)
             try? FileManager.default.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
@@ -44,12 +56,23 @@ extension AIChatViewModel {
             }
             guard staged.metas.count == files.count else { return false }
             prepared = staged
+            stagedURLs = staged.metas.map { uploadsDir.appendingPathComponent($0.fileName) }
+            guard let first = tail.first, let source = await ChatStore.shared.loadSingleMessage(id: first),
+                  source.sessionId == sid, source.role == .user, !source.parts.isEmpty else { return false }
+            let newParts = await Self.storedParts(for: AgentMessage(role: .user, parts: staged.parts), sessionId: sid)
+            let retained = source.parts.filter { part in
+                if case .text(let text) = part { return !isAttachmentMarker(text) }
+                if case .mediaRef(let ref) = part { return PastePlaceholder.isPastedTextRef(ref) }
+                return true
+            }
+            replacement = (source.parts, newParts + retained)
         }
 
-        isTruncatingForRetry = true
-        defer { isTruncatingForRetry = false }
-        guard await ChatStore.shared.truncateForRetry(sessionId: sid, expectedTail: tail),
-              sessionId == sid, messages.indices.contains(idx), messages[idx].id == messageId else {
+        guard !Task.isCancelled, !isProcessing, sessionId == sid,
+              messages.indices.contains(idx), messages[idx].id == messageId, editTail(for: idx) == tail,
+              expectedMessageID == nil || SessionLockStore.shared.permitsShortcut(sid) else { return false }
+        committed = await ChatStore.shared.truncateForRetry(sessionId: sid, expectedTail: tail, replacement: replacement)
+        guard committed, sessionId == sid, messages.indices.contains(idx), messages[idx].id == messageId else {
             errorMessage = AppLocalized("Conversation changed. Select the message again.")
             return false
         }
@@ -70,16 +93,17 @@ extension AIChatViewModel {
             if !agentHistory.isEmpty {
                 var lastEntry = agentHistory[keepUpTo]
                 let filteredParts = lastEntry.parts.filter { part in
-                    if case .text(let t) = part, t.contains("<user-attached-files>") { return false }
+                    if case .text(let t) = part, isAttachmentMarker(t) { return false }
                     if case .imageData = part { return false }
                     return true
                 }
-                lastEntry.parts = filteredParts + newParts
+                lastEntry.parts = newParts + filteredParts
                 agentHistory[keepUpTo] = lastEntry
             }
 
             // Update the ChatMessage's attachments for display
-            messages[idx].attachments = newMetas
+            let pastes = messages[idx].attachments.filter { $0.pastedId != nil }
+            messages[idx].attachments = newMetas + pastes
             // [T-ios-user-attach-mount-invalidate] FOURTH mount site. Unlike the
             // send/drain sites this one has no two-phase race — it rewrites the
             // attachments of an EXISTING message — but that is precisely why it
@@ -117,7 +141,7 @@ extension AIChatViewModel {
     /// assistant turn — still a valid, self-consistent context.
     func deleteFromMessage(_ messageId: UUID) {
         settlePendingStop(before: "deleteFromMessage")  // [T-stop-cleanup-before-new-turn]
-        guard !isProcessing else { return }
+        guard !isProcessing, !isTruncatingForRetry else { return }
         // Same truncation guard as retry: a deferred iCloud-sync reload landing
         // mid-truncation would rebuild `messages` from a stale DB snapshot and
         // resurrect the rows we are deleting. Unlike retry there is no
