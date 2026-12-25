@@ -121,9 +121,9 @@ enum PureBotModeChecks {
         expect(!msgSetup.contains("topEdgeEffect.style = .hard"), "MessageListV3Coordinator+Setup has no topEdgeEffect.style = .hard")
 
         expect(persistence.contains("botId: resolvedBotId"), "ensureSessionReturningId always binds a botId")
-        expect(chatStoreBots.contains("func adoptOrphanSessionsIntoMainBot"), "ChatStore+Bots defines adoptOrphanSessionsIntoMainBot")
+        expect(chatStoreBots.contains("func legacyOrphanSessionIDs") && chatStoreBots.contains("func adoptOrphanSessionsIntoMainBot"), "ChatStore identifies and adopts legacy sessions")
         expect(!chatStoreBots.contains(", -1, nil)"), "ChatStore+Bots does not use SQLITE_STATIC (nil destructor)")
-        expect(botStore.contains("adoptOrphanSessionsIntoMainBot"), "BotStore adopts orphan sessions on bootstrap")
+        expect(botStore.contains("migrateLegacyOrphanSessions") && botStore.contains("adoptOrphanSessionsIntoMainBot"), "BotStore migrates only identified legacy sessions")
         expect(trailingMenu.contains("ChatTrailingMenuButton(") && !trailingMenu.contains("onNewChat:"), "Chat actions do not expose a parallel conversation")
 
         if failures > 0 {

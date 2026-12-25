@@ -256,7 +256,6 @@ private struct BotHandoffRowCard: View {
             HStack(spacing: PsycheSpacing.smPlus) {
                 BloubAvatar(name: bot?.name ?? "", size: 30, botID: bot?.id, activity: .comet)
                     .frame(width: 34, height: 34)
-                    .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: "@\(botName)")

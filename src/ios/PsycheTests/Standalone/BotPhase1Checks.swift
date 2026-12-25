@@ -24,11 +24,6 @@ enum BotPhase1Checks {
     }
 
     private static func run() throws {
-        let template = "---\nname: Psyche\n---\n"
-        precondition(BotCreationRules.needsFirstBot(sessionCount: 0, legacyFile: nil, defaultFile: template))
-        precondition(BotCreationRules.needsFirstBot(sessionCount: 0, legacyFile: template, defaultFile: template))
-        precondition(!BotCreationRules.needsFirstBot(sessionCount: 1, legacyFile: template, defaultFile: template))
-        precondition(!BotCreationRules.needsFirstBot(sessionCount: 0, legacyFile: "Custom", defaultFile: template))
         precondition(!BotCreationRules.canSave(isNew: true, selectedID: nil, availableIDs: ["default"]))
         precondition(!BotCreationRules.canSave(isNew: true, selectedID: "missing", availableIDs: ["other"]))
         precondition(BotCreationRules.canSave(isNew: true, selectedID: "chosen", availableIDs: ["chosen"]))

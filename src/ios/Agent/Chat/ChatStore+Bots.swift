@@ -533,6 +533,15 @@ extension ChatStore {
         }
     }
 
+    /// Preserve the existing entry point for callers while limiting adoption
+    /// to verified legacy rows, optionally restricted to a restore's writes.
+    @discardableResult
+    func adoptOrphanSessionsIntoMainBot(mainBotId: String = BotProfile.defaultMainId,
+                                       only candidates: Set<String>? = nil) -> Int {
+        guard let ids = legacyOrphanSessionIDs(among: candidates) else { return 0 }
+        return adoptLegacyOrphanSessions(ids, mainBotId: mainBotId)
+    }
+
     /// Attach only the selected, still-legacy rows. The predicate is checked
     /// again at write time to preserve any ownership assigned in the meantime.
     @discardableResult
@@ -555,7 +564,9 @@ extension ChatStore {
             bindText(stmt, index: 1, value: mainBotId)
             bindText(stmt, index: 2, value: id)
             if sqlite3_step(stmt) == SQLITE_DONE {
-                changes += sqlite3_changes(db)
+                let changed = sqlite3_changes(db)
+                changes += changed
+                if changed > 0 { markDirty(recordType: "Session", recordId: id) }
             }
         }
         if changes > 0 {

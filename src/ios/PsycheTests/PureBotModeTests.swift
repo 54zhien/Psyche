@@ -26,6 +26,31 @@ final class PureBotModeTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testLegacyMigrationIsRestrictedToWrittenSessions() async {
+        let secondary = BotProfile(name: "Researcher")
+        let savedSecondary = await store.upsertBot(secondary)
+        XCTAssertTrue(savedSecondary)
+        let imported = await store.createSession(modelId: "m", title: "Imported")
+        let otherLegacy = await store.createSession(modelId: "m", title: "Other")
+        let external = await store.createSession(modelId: "m", title: "External", source: "external")
+        let candidate = BotProfile(id: BotProfile.defaultMainId, name: "Main", isMain: true)
+
+        let none = await store.ensureLegacyMainBot(candidate, sessionIDs: [external.id])
+        XCTAssertNil(none, "Unrelated unowned sessions must not create a Main Bot")
+        let main = await store.ensureLegacyMainBot(candidate, sessionIDs: [imported.id])
+        XCTAssertEqual(main?.created, true)
+        let count = await store.adoptOrphanSessionsIntoMainBot(mainBotId: candidate.id, only: [imported.id, external.id])
+        XCTAssertEqual(count, 1)
+        let importedRow = await store.getSession(imported.id)
+        let otherRow = await store.getSession(otherLegacy.id)
+        let externalRow = await store.getSession(external.id)
+        let secondaryRow = await store.getBot(secondary.id)
+        XCTAssertEqual(importedRow?.botId, candidate.id)
+        XCTAssertNil(otherRow?.botId)
+        XCTAssertNil(externalRow?.botId)
+        XCTAssertEqual(secondaryRow?.name, secondary.name)
+    }
+
     func testAdoptOrphanSessionsIntoMainBotPreservesHistoryAndLeavesZeroOrphans() async {
         let mainBot = BotProfile(
             id: BotProfile.defaultMainId,

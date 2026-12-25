@@ -69,120 +69,78 @@ final class BotStore: ObservableObject {
 
     // MARK: - Bootstrap / reload
 
-    /// Load existing Bots or migrate a legacy installation. A fresh roster stays empty.
-    /// The legacy global SOUL.md is read only — it is copied into the Main
-    /// Bot's own SOUL.md and never modified.
+    /// Load existing Bots. Only actual pre-Bot conversations trigger migration.
     func bootstrapIfNeeded() async {
         guard !hasBootstrapped, !isBootstrapping else { return }
         isBootstrapping = true
         defer { isBootstrapping = false }
 
         let existing = await ChatStore.shared.listBots()
-        var seededMainBot: BotProfile?
-        var persisted = true
-        if existing.isEmpty {
-            guard await ChatStore.shared.isBotRosterEmpty() == true else {
-                lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
-                return
-            }
-            // PsycheApp also seeds the global SOUL.md on a new install.
-            // Its untouched template is not evidence of a pre-Bot user.
-            let globalSoul = try? String(contentsOf: SoulStore.fileURL, encoding: .utf8)
-            let sessionCount = await ChatStore.shared.sessionCount()
-            if BotCreationRules.needsFirstBot(sessionCount: sessionCount, legacyFile: globalSoul,
-                                             defaultFile: SoulStore.defaultContent) {
-                guard bots.isEmpty else { return }
-                hasBootstrapped = true
-                lastPersistenceError = nil
-                NotificationCenter.default.post(name: .botsDidChange, object: self)
-                return
-            }
-            let legacySoul = SoulStore.load()
-            let legacyName = legacySoul?.metadata.name
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let defaultName = legacyName.isEmpty ? "Psyche" : legacyName
-
-            let mainBot = BotProfile(
-                id: BotProfile.defaultMainId,
-                name: defaultName,
-                roleSummary: "Main assistant & coordinator",
-                isMain: true,
-                isPrivate: false,
-                toolPolicy: .default,
-                approvalMode: .defaultMode
-            )
-            seededMainBot = mainBot
-
-            BotDirectoryLayout.ensureDirectories(for: mainBot.id)
-            SoulStore.ensureExists(
-                for: mainBot.id,
-                defaultName: mainBot.name,
-                style: legacySoul?.metadata.style ?? "",
-                lang: legacySoul?.metadata.lang ?? "auto",
-                body: legacySoul?.body ?? ""
-            )
-            persisted = await ChatStore.shared.insertNewBot(mainBot)
-            if !persisted {
-                lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
-                botLog.error("[BotStore] bootstrapIfNeeded: upsertBot failed for Main Bot")
-            }
-
-            // Seed Part 1 and a single non-duplicating intro assistant message
-            // on first-time Main Bot creation (mirrors OpenMausBot default-bot.ts).
-            guard persisted, let mainSession = await ChatStore.shared.ensureActiveSession(
-                forBot: mainBot.id,
-                defaultModelId: resolvedDefaultModelId(for: mainBot),
-                title: mainBot.name
-            ) else {
-                lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
-                await reload()
-                return
-            }
-            PsycheFsRouter.shared.registerBotBinding(
-                sessionId: mainSession.id,
-                botId: mainBot.id,
-                isPrivate: mainBot.isPrivate
-            )
-            let existingMessages = await ChatStore.shared.loadMessages(sessionId: mainSession.id)
-            if existingMessages.isEmpty {
-                let introMessage = RawMessage(
-                    id: UUID().uuidString,
-                    sessionId: mainSession.id,
-                    role: .assistant,
-                    parts: [.text(BotMainThread.defaultBotIntroText(name: mainBot.name, isMain: true))],
-                    createdAt: Date()
-                )
-                await ChatStore.shared.appendMessage(introMessage)
-                if legacySoul?.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
-                    await ChatStore.shared.markInitialMainBot(sessionId: mainSession.id, introId: introMessage.id)
-                }
-            }
+        if existing.isEmpty, await ChatStore.shared.isBotRosterEmpty() != true {
+            lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
+            return
         }
-
-        _ = await ChatStore.shared.adoptOrphanSessionsIntoMainBot(mainBotId: BotProfile.defaultMainId)
-
-        var loaded = await ChatStore.shared.listBots()
-        if loaded.isEmpty {
-            let fallbackMain = seededMainBot ?? existing.first ?? BotProfile(
-                id: BotProfile.defaultMainId,
-                name: "Psyche",
-                roleSummary: "Main assistant & coordinator",
-                isMain: true,
-                isPrivate: false,
-                toolPolicy: .default
-            )
-            if persisted {
-                lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
-            }
-            botLog.error("[BotStore] bootstrapIfNeeded: listBots() returned 0 rows after upsert; seeding Main Bot in memory")
-            loaded = [fallbackMain]
-        } else if persisted {
-            lastPersistenceError = nil
+        guard await migrateLegacyOrphanSessions() else { return }
+        let loaded = await ChatStore.shared.listBots()
+        if loaded.isEmpty, await ChatStore.shared.isBotRosterEmpty() != true {
+            lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
+            return
         }
         bots = loaded
         hasBootstrapped = true
+        lastPersistenceError = nil
         botLog.info("[BotStore] bootstrapIfNeeded completed: bots.count=\(bots.count)")
         NotificationCenter.default.post(name: .botsDidChange, object: self)
+    }
+
+    /// Upgrade only legacy conversations, optionally limited to rows actually
+    /// written by a backup import. An empty installation stays empty.
+    @discardableResult
+    func migrateLegacyOrphanSessions(only candidates: Set<String>? = nil) async -> Bool {
+        guard let ids = await ChatStore.shared.legacyOrphanSessionIDs(among: candidates) else {
+            lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
+            return false
+        }
+        guard !ids.isEmpty else { return true }
+
+        let legacySoul = SoulStore.load()
+        let legacyName = legacySoul?.metadata.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let candidate = BotProfile(
+            id: BotProfile.defaultMainId,
+            name: legacyName.isEmpty ? "Psyche" : legacyName,
+            roleSummary: "Main assistant & coordinator",
+            isMain: true,
+            isPrivate: false,
+            toolPolicy: .default,
+            approvalMode: .defaultMode
+        )
+        guard let main = await ChatStore.shared.ensureLegacyMainBot(candidate, sessionIDs: Set(ids)) else {
+            // Another migration may have already attached these rows.
+            if let remaining = await ChatStore.shared.legacyOrphanSessionIDs(among: Set(ids)), remaining.isEmpty {
+                return true
+            }
+            lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+            return false
+        }
+        if main.created {
+            BotDirectoryLayout.ensureDirectories(for: main.bot.id)
+            SoulStore.ensureExists(
+                for: main.bot.id, defaultName: main.bot.name,
+                style: legacySoul?.metadata.style ?? "", lang: legacySoul?.metadata.lang ?? "auto",
+                body: legacySoul?.body ?? ""
+            )
+        }
+        let count = await ChatStore.shared.adoptOrphanSessionsIntoMainBot(mainBotId: main.bot.id, only: Set(ids))
+        if count < ids.count {
+            // Changed ownership is harmless. A remaining row needs a retry.
+            guard let remaining = await ChatStore.shared.legacyOrphanSessionIDs(among: Set(ids)),
+                  remaining.isEmpty else {
+                lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+                return false
+            }
+        }
+        await reload()
+        return true
     }
 
     /// Clear the pending choice only after the selected profile is durable.

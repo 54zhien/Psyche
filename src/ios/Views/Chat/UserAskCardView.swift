@@ -677,8 +677,7 @@ private struct UserAskPendingCard: View {
     private var header: some View {
         HStack(spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-                    .fill(PsycheColors.bgListIcon)
+                Color.clear
                     .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
                 PsycheIconView(systemName: q.type == .confirm ? "exclamationmark.shield.fill" : "questionmark.bubble.fill", size: 13)
                     .foregroundStyle(tint)
@@ -1138,8 +1137,7 @@ private struct UserAskResolvedCard: View {
             } label: {
                 HStack(alignment: .center, spacing: 12) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-                            .fill(PsycheColors.bgListIcon)
+                        Color.clear
                             .frame(width: 34, height: 34)
                         PsycheIconView(systemName: glyph, size: 13)
                             .foregroundStyle(tint)

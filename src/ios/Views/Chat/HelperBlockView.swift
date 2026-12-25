@@ -548,10 +548,7 @@ struct HelperBlockView: View {
     @ViewBuilder
     private func leadingIcon(_ info: HelperBlockInfo) -> some View {
         ZStack {
-            let slot = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-            slot.fill(PsycheColors.bgListIcon)
-                .overlay { slot.strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px) }
-                .frame(width: 34, height: 34)
+            Color.clear.frame(width: 34, height: 34)
             if info.isRunning {
                 ReattachingSpinner(size: 15, lineWidth: 2, color: HelperAccent.color)
             } else if case .finished(let status, _, _, _, _, _, _, _) = info.phase {
@@ -1246,7 +1243,6 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
                 PsycheIconView(systemName: icon, size: 13)
                     .foregroundStyle(iconTint)
                     .frame(width: PsycheSpacing.xxl, height: PsycheSpacing.xxl)
-                    .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.md))
                     .accessibilityHidden(true)
                 Text(title)
                     .font(PsycheTypography.sectionHeader.weight(.medium))

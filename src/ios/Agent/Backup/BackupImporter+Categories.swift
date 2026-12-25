@@ -164,6 +164,7 @@ extension BackupImporter {
 
         // Sessions before messages — restoreMessage requires the parent row.
         var restoredSessionIds: [String] = []
+        var writtenSessionIds = Set<String>()
         struct SessionRecord: Codable {
             let session: ChatSession
             let memoryEnabled: Bool
@@ -171,8 +172,16 @@ extension BackupImporter {
         }
         for rec in readJSONL(dataDir, base: "sessions", as: SessionRecord.self) {
             // The Bot profile may be restored later or on another device.
-            let session = rec.session
+            var session = rec.session
             let sid = session.id
+            // An old package has no Bot linkage. Preserve the local owner if
+            // a newer legacy record updates an already-owned session.
+            if session.botId == nil, let local = await store.getSession(sid), local.botId != nil {
+                session.botId = local.botId
+                session.source = local.source
+                session.segmentIndex = local.segmentIndex
+                session.isArchivedSegment = local.isArchivedSegment
+            }
             if let botId = session.botId, !BotDirectoryLayout.isValidBotId(botId) {
                 report.unreadable += 1
                 continue
@@ -196,8 +205,14 @@ extension BackupImporter {
                                                      memoryEnabled: rec.memoryEnabled,
                                                      modelBinding: rec.modelBinding)
             switch outcome {
-            case .inserted: report.imported += 1; restoredSessionIds.append(sid)
-            case .updated: report.updated += 1; restoredSessionIds.append(sid)
+            case .inserted:
+                report.imported += 1
+                restoredSessionIds.append(sid)
+                writtenSessionIds.insert(sid)
+            case .updated:
+                report.updated += 1
+                restoredSessionIds.append(sid)
+                writtenSessionIds.insert(sid)
             case .skippedLocalNewer: report.skipped += 1; restoredSessionIds.append(sid)
             case .skippedNoParent: report.skipped += 1
             }
@@ -270,6 +285,11 @@ extension BackupImporter {
         // themselves inside insertCompactMarker.
         for mid in restoredMessageIds {
             await store.markDirty(recordType: "Message", recordId: mid)
+        }
+        // Old packages may contain chats without a Bot category. Migrate only
+        // rows actually written by this import, after restoring their files.
+        if !writtenSessionIds.isEmpty {
+            await BotStore.shared.migrateLegacyOrphanSessions(only: writtenSessionIds)
         }
         return report
     }

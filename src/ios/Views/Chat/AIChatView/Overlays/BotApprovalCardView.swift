@@ -102,10 +102,6 @@ struct BotApprovalCardView: View {
         HStack(alignment: .center, spacing: PsycheSpacing.smPlus) {
             BloubAvatar(name: bot?.name ?? "", size: 32, botID: bot?.id, activity: .alert)
                 .frame(width: 36, height: 36)
-                .background(
-                    PsycheColors.bgListIcon,
-                    in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-                )
                 .overlay(
                     RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
                         .stroke(PsycheColors.borderLight, lineWidth: PsycheMetrics.AgentCard.borderWidth)

@@ -862,12 +862,6 @@ struct PsycheEmptyStateCard<Action: View>: View {
             PsycheIconView(systemName: systemImage, size: 30)
                 .foregroundStyle(PsycheColors.iconTertiary)
                 .frame(width: PsycheSpacing.s56, height: PsycheSpacing.s56)
-                .background(PsycheColors.bgListIcon, in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                        .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                        .allowsHitTesting(false)
-                }
                 .accessibilityHidden(true)
 
             VStack(spacing: PsycheSpacing.xs) {

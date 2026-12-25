@@ -120,13 +120,9 @@ enum BotApprovalMode: String, Codable, CaseIterable, Equatable, Hashable, Sendab
     }
 }
 
-/// Empty installations wait for an explicit first Bot. A legacy conversation
-/// or a customized global SOUL still follows the existing adoption flow.
+/// New Bots require a configured chat model. Existing Bots can keep their
+/// inherited or unavailable model selection while other settings are edited.
 enum BotCreationRules {
-    static func needsFirstBot(sessionCount: Int, legacyFile: String?, defaultFile: String) -> Bool {
-        sessionCount == 0 && (legacyFile == nil || legacyFile == defaultFile)
-    }
-
     static func canSave(isNew: Bool, selectedID: String?, availableIDs: [String]) -> Bool {
         guard isNew else { return true }
         guard let selectedID, !selectedID.isEmpty else { return false }

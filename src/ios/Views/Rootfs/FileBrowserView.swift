@@ -846,15 +846,6 @@ private struct FileInfoView: View {
                 VStack(spacing: PsycheSpacing.md) {
                     PsycheFileTypeIconView(fileName: item.name, isDirectory: item.isDirectory, size: 36)
                         .frame(width: PsycheSpacing.s64, height: PsycheSpacing.s64)
-                        .background(
-                            PsycheColors.bgListIcon,
-                            in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                                .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                                .allowsHitTesting(false)
-                        }
                         .accessibilityHidden(true)
                     Text("Preview not available")
                         .font(PsycheTypography.bodyMedium)
@@ -862,7 +853,7 @@ private struct FileInfoView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, PsycheSpacing.xxl)
-                .psycheGroupedRow()
+                .sessionMenuRow()
             }
 
             Section {
@@ -877,14 +868,14 @@ private struct FileInfoView: View {
                             .foregroundStyle(PsycheColors.textPrimary)
                             .textSelection(.enabled)
                     }
-                    .psycheGroupedRow()
+                    .sessionMenuRow()
                 }
             } header: {
                 Text("File Info")
                     .settingsSectionHeading()
             }
         }
-        .psycheGroupedListCanvas()
+        .sessionMenuCanvas()
     }
 }
 

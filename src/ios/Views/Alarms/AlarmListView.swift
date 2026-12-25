@@ -239,15 +239,6 @@ struct AlarmListView: View {
                             .font(.system(size: 32, weight: .medium))
                             .foregroundStyle(PsycheColors.iconTertiary)
                             .frame(width: PsycheSpacing.s64, height: PsycheSpacing.s64)
-                            .background(
-                                PsycheColors.bgListIcon,
-                                in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                                    .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                                    .allowsHitTesting(false)
-                            }
                             .accessibilityHidden(true)
                         Text("No Alarms")
                             .font(PsycheTypography.titleLarge)
