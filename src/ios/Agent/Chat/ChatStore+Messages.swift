@@ -168,11 +168,6 @@ extension ChatStore {
         committed = true
         pendingSyncSessionIds.formUnion(touchedSessions)
 
-        // Prune oldest messages if any session exceeds the threshold
-        for sessionId in touchedSessions {
-            pruneOldMessages(sessionId: sessionId)
-        }
-
         // Post notifications after commit
         for sessionId in touchedSessions {
             NotificationCenter.default.post(name: .sessionDidUpdate, object: sessionId)
@@ -180,9 +175,22 @@ extension ChatStore {
         return true
     }
 
+    /// Validate the selected user row and the entire suffix under the same lock.
+    func truncateForRetry(sessionId: String, expectedTail: [String]) -> Bool {
+        guard !expectedTail.isEmpty, let db,
+              sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
+        guard removeVerifiedTail(sessionId: sessionId, ids: expectedTail, keepFirst: true),
+              sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
+            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+            return false
+        }
+        invalidateSessionListCache(sessionId: sessionId)
+        return true
+    }
+
     /// Never truncate by a stale UI offset. Compare every persisted identity
     /// under the same write transaction as the replacement message.
-    private func removeVerifiedTail(sessionId: String, ids: [String]) -> Bool {
+    private func removeVerifiedTail(sessionId: String, ids: [String], keepFirst: Bool = false) -> Bool {
         let query = """
             SELECT id FROM messages WHERE session_id = ?
             ORDER BY sort_order DESC, created_at DESC, id DESC LIMIT ?
@@ -200,7 +208,7 @@ extension ChatStore {
         let sql = "DELETE FROM messages WHERE session_id = ? AND id = ?"
         guard sqlite3_prepare_v2(db, sql, -1, &delete, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(delete) }
-        for id in ids {
+        for id in ids.dropFirst(keepFirst ? 1 : 0) {
             sqlite3_reset(delete)
             bindText(delete, index: 1, value: sessionId)
             bindText(delete, index: 2, value: id)

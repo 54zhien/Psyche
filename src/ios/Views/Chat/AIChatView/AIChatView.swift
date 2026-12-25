@@ -898,7 +898,7 @@ struct AIChatView: View {
         .onChange(of: titleIsVisuallyLocked) { locked in
             if locked { editingChatBot = nil }
         }
-        .alert(AppLocalized("Force Pull Messages"), isPresented: $showForcePullConfirm) {
+        .alert(AppLocalized("Merge iCloud Messages"), isPresented: $showForcePullConfirm) {
             Button(AppLocalized("Merge from iCloud")) {
                 runForcePull()
             }

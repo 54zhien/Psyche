@@ -21,35 +21,42 @@ import os.log
 private let logger = AppLogger(category: "AIChatVM")
 
 extension AIChatViewModel {
-    func retryFromMessage(_ messageId: UUID, replacementAttachments: [InputAttachment]? = nil) {
-        settlePendingStop(before: "retryFromMessage")  // [T-stop-cleanup-before-new-turn]
-        guard !isProcessing,
+    @discardableResult
+    func retryFromMessage(_ messageId: UUID, replacementAttachments: [InputAttachment]? = nil,
+                          expectedMessageID: String? = nil) async -> Bool {
+        settlePendingStop(before: "retryFromMessage")
+        defer { if let replacementAttachments { Self.cleanupAttachmentFiles(replacementAttachments) } }
+        guard !isProcessing, !isTruncatingForRetry, let sid = sessionId,
               let idx = messages.firstIndex(where: { $0.id == messageId }),
-              messages[idx].role == .user,
-              BotHandoffLedger.peerPromptKind(messages[idx].content) == nil else { return }
-        // [T-ios-retry-keyboard] Re-running from an existing user message is a
-        // retry, not a new send.
-        turnStartedByRetry = true
-        // [T-ios-retry-usermsg-vanish] Guard the whole truncation window so a
-        // deferred iCloud-sync reload can't rebuild `messages` from a
-        // mid-truncation DB snapshot and drop the retried user message. Cleared
-        // once the DB truncation Task below finishes; isProcessing=true (set in
-        // launchRerunAgentLoop) keeps suppressing reloads afterward.
+              messages[idx].role == .user, BotHandoffLedger.peerPromptKind(messages[idx].content) == nil else { return false }
+        if messages[idx].awaitingHistoryEntry { return false }
+        guard let tail = editTail(for: idx), expectedMessageID == nil || tail.first == expectedMessageID else {
+            errorMessage = AppLocalized("Conversation changed. Select the message again.")
+            return false
+        }
+
+        var prepared: (parts: [AgentContentPart], metas: [AttachmentMeta])?
+        if let files = replacementAttachments, !files.isEmpty {
+            let uploadsDir = Self.psycheUploadsDir(for: sid)
+            try? FileManager.default.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
+            let staged = processAttachments(files, uploadsDir: uploadsDir, nowStr: ISO8601DateFormatter().string(from: Date())) { name in
+                self.errorMessage = AppLocalized("Attachment unavailable") + " · " + name
+            }
+            guard staged.metas.count == files.count else { return false }
+            prepared = staged
+        }
+
         isTruncatingForRetry = true
+        defer { isTruncatingForRetry = false }
+        guard await ChatStore.shared.truncateForRetry(sessionId: sid, expectedTail: tail),
+              sessionId == sid, messages.indices.contains(idx), messages[idx].id == messageId else {
+            errorMessage = AppLocalized("Conversation changed. Select the message again.")
+            return false
+        }
+        turnStartedByRetry = true
         canResume = false
         userDidCancel = false
         delegationResultsMuted = false
-        // [T-bubble-span] A bubble whose send() has not landed its entry yet
-        // (Stop right after Send) has nothing in history to re-run from; its
-        // entry lands in a moment, after which retry works normally.
-        if messages[idx].awaitingHistoryEntry {
-            logger.warning("[BubbleSpan] retryFromMessage: bubble idx=\(idx) still awaiting its history entry — retry ignored")
-            isTruncatingForRetry = false
-            return
-        }
-        // Keep the selected user message (through the last bubble of its
-        // merged group) and its entry; remove everything after. Shared locator
-        // with delete and edit — see locateUserBubble.
         let keepUpTo = cutAtUserBubble(idx, keepBubble: true, site: "retryFromMessage").keptEntry ?? (agentHistory.count - 1)
         // [T-ios-retry-ui-clear] symmetric with retryFromToolBlock's paths —
         // force a top-level publish so the UI clears synchronously on this
@@ -59,16 +66,7 @@ extension AIChatViewModel {
         AppLogger(category: "RetryDiag").info("[RetryDiag] retryFromMessage truncated userIdx=\(idx) messagesCount=\(self.messages.count)")
 
         // Replace attachments in the last user message of agentHistory if new ones are provided
-        if let newAttachments = replacementAttachments, !newAttachments.isEmpty {
-            let uploadsDir = Self.psycheUploadsDir(for: sessionId ?? "draft")
-            let fm = FileManager.default
-            try? fm.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
-            let nowStr = ISO8601DateFormatter().string(from: Date())
-            let (newParts, newMetas) = processAttachments(newAttachments, uploadsDir: uploadsDir, nowStr: nowStr)
-            Self.cleanupAttachmentFiles(newAttachments)
-
-            // Replace parts in the last user agentHistory entry:
-            // keep only .text parts that are NOT <user-attached-files>, then append new parts
+        if let (newParts, newMetas) = prepared {
             if !agentHistory.isEmpty {
                 var lastEntry = agentHistory[keepUpTo]
                 let filteredParts = lastEntry.parts.filter { part in
@@ -97,24 +95,9 @@ extension AIChatViewModel {
 
         // Trim persisted messages to match.
         // Phase B: agentHistory is no longer mutated by compact, so keepCount is valid.
-        let persistedKeepCount = agentHistory.count
-        let hasMarkerResend = cachedLatestMarker != nil
-        logger.info("[DeleteAfter] resend path: sid=\(sessionId?.prefix(8) ?? "nil") keepCount=\(persistedKeepCount) hasMarker=\(hasMarkerResend)")
-        if let sessionId {
-            Task { @MainActor [weak self] in
-                await ChatStore.shared.deleteMessagesAfter(sessionId: sessionId, keepCount: persistedKeepCount)
-                // DB truncation done — the truncation window is closed. By now
-                // launchRerunAgentLoop has set isProcessing=true, so reloads
-                // stay suppressed through the rerun; this just releases the
-                // retry-specific guard.
-                self?.isTruncatingForRetry = false
-            }
-        } else {
-            isTruncatingForRetry = false
-        }
-
         rebuildToolSnapshotsFromMessages()
         launchRerunAgentLoop(label: "retryFromMessage")
+        return true
     }
 
     /// [T-ios-delete-from-message] Delete a user message and everything after
@@ -380,7 +363,8 @@ extension AIChatViewModel {
                 // Normal degenerate case: a user message precedes this turn —
                 // truncate at it and re-run (existing whole-turn path).
                 logger.info("[RerunToolBlock] degenerate → retryFromMessage(precedingUser) tuId=\(targetToolUseId.prefix(12))")
-                retryFromMessage(messages[userIdx].id)
+                let id = messages[userIdx].id
+                Task { await self.retryFromMessage(id) }
                 return
             }
             // [T-ios-retry-double-header] No preceding user message (session

@@ -1,0 +1,90 @@
+import Foundation
+import SQLite3
+
+enum Role: String { case user, assistant }
+enum Part: Codable { case text(String), toolUse, toolResult, mediaRef }
+struct RawMessage {
+    let id: String
+    var sessionId = "a"
+    let createdAt = Date()
+    let role = Role.user
+    let parts: [Part] = [.text("fixture")]
+    let streamInterruptCount = 0
+    var tokenUsage: String?, reasoningContent: String?, errorInfo: String?
+    var modelId: String?, modelDisplayName: String?, providerType: String?
+    var providerInstanceId: String?, reasoningEchoJSON: String?
+}
+struct Logger {
+    func info(_ s: String) {}
+    func error(_ s: String) {}
+}
+let logger = Logger()
+extension Notification.Name { static let sessionDidUpdate = Notification.Name("fixture") }
+
+final class Store {
+    var db: OpaquePointer?
+    var peerPreviewSessions = Set<String>()
+    var pendingSyncSessionIds = Set<String>()
+    static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    static func colText(_ stmt: OpaquePointer?, _ index: Int32) -> String {
+        String(cString: sqlite3_column_text(stmt, index))
+    }
+    static func partFlags(for parts: [Part]) -> Int { 1 }
+    func invalidateSessionListCache(sessionId: String) {}
+    func recomputeStoredPreview(sessionId: String) {}
+    func markDirty(recordType: String, recordId: String, operation: String = "upsert") {
+        sql("INSERT INTO dirty VALUES ('\(recordId)')")
+    }
+    func updateStoredPreview(sessionId: String, parts: [Part], partsJSON: String, role: Role, sortOrder: Int) -> Bool {
+        sql("UPDATE sessions SET preview = \(sortOrder) WHERE id = '\(sessionId)'")
+        return true
+    }
+    func sql(_ query: String) { precondition(sqlite3_exec(db, query, nil, nil, nil) == SQLITE_OK) }
+    func value(_ query: String) -> Int {
+        var statement: OpaquePointer?
+        precondition(sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        precondition(sqlite3_step(statement) == SQLITE_ROW)
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+    // STORE_METHODS
+}
+enum Identity {
+    // ENTITY_METHODS
+}
+let id = Identity.identifier(session: "s:1", message: "a:消息")
+precondition(Identity.decode(id)?.session == "s:1" && Identity.decode(id)?.message == "a:消息")
+precondition(Identity.decode("s:1") == nil && Identity.decode("v2...") == nil)
+let store = Store()
+precondition(sqlite3_open(":memory:", &store.db) == SQLITE_OK)
+defer { sqlite3_close(store.db) }
+store.sql("""
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, updated_at REAL, preview INTEGER);
+    INSERT INTO sessions VALUES ('a', 0, -1), ('b', 0, -1);
+    CREATE TABLE dirty (id TEXT);
+    CREATE TABLE messages (id TEXT PRIMARY KEY, session_id, role, parts_json, created_at,
+        token_usage, sort_order INTEGER, reasoning_content, stream_interrupt_count, updated_at,
+        error_info, part_flags, model_id, model_display_name, provider_type, provider_instance_id, reasoning_echo);
+    CREATE TRIGGER deny BEFORE INSERT ON messages WHEN new.id = 'reject'
+        BEGIN SELECT RAISE(ABORT, 'synthetic error'); END;
+    """)
+func msg(_ id: String) -> RawMessage { RawMessage(id: id) }
+precondition(store.appendMessages((0..<2050).map { msg("m\($0)") }))
+precondition(store.value("SELECT COUNT(*) FROM messages") == 2050)
+precondition(store.value("SELECT COUNT(*) FROM messages WHERE id = 'm0'") == 1)
+let dirtyCount = store.value("SELECT COUNT(*) FROM dirty")
+precondition(!store.appendMessages([msg("do-not-keep"), msg("reject")]))
+precondition(!store.appendMessage(msg("reject"), replacingTail: ["m2048", "m2049"]))
+precondition(!store.appendMessage(msg("wrong"), replacingTail: ["m2048"]))
+precondition(!store.truncateForRetry(sessionId: "b", expectedTail: ["m2048", "m2049"]))
+precondition(!store.truncateForRetry(sessionId: "a", expectedTail: ["m2047", "m2049"]))
+precondition(store.value("SELECT COUNT(*) FROM messages WHERE id IN ('m2048','m2049')") == 2)
+precondition(store.value("SELECT COUNT(*) FROM messages") == 2050)
+precondition(store.value("SELECT COUNT(*) FROM dirty") == dirtyCount)
+precondition(store.value("SELECT preview FROM sessions WHERE id='a'") == 2049)
+precondition(store.appendMessage(msg("edit"), replacingTail: ["m2048", "m2049"]))
+precondition(store.value("SELECT COUNT(*) FROM messages") == 2049)
+precondition(store.truncateForRetry(sessionId: "a", expectedTail: ["m2047", "edit"]))
+precondition(store.value("SELECT COUNT(*) FROM messages WHERE id='edit'") == 0)
+precondition(store.value("SELECT COUNT(*) FROM messages WHERE id='m2047'") == 1)
+print("Chat transaction regression checks passed")

@@ -428,7 +428,11 @@ private let logger = AppLogger(category: "SessionsOffload")
                 replacementAttachments = items
             }
 
-            vm.retryFromMessage(targetMessage.id, replacementAttachments: replacementAttachments)
+            guard await vm.retryFromMessage(targetMessage.id, replacementAttachments: replacementAttachments) else {
+                output = ["ok": false, "error": "message_changed", "session_id": sessionId]
+                sem.signal()
+                return
+            }
 
             // Resolve model name.
             var modelName = vm.selectedModel.displayName

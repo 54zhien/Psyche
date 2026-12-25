@@ -112,6 +112,7 @@ final class LocalSwiftBotRuntime: BotRuntime {
                 continuation.finish()
                 return
             }
+            prepareRoomContext(vm, sessionId: session.id, newlyLoaded: isNew, reset: request.resetRoomContext)
         }
         let baselineCount = vm.messages.count
         let turnId = UUID().uuidString
@@ -191,6 +192,32 @@ final class LocalSwiftBotRuntime: BotRuntime {
             continuation.yield(.completed(finalText: finalText))
         }
         continuation.finish()
+    }
+
+    /// Keep the stored transcript intact. The boundary only controls which
+    /// execution messages are sent to the provider on subsequent room turns.
+    private func prepareRoomContext(_ vm: AIChatViewModel, sessionId: String, newlyLoaded: Bool, reset: Bool) {
+        let key = "room.context.boundary.\(sessionId)"
+        let defaults = UserDefaults.standard
+        if reset {
+            if let last = vm.agentHistory.last {
+                defaults.set(last.dbMessageId ?? "", forKey: key)
+            }
+            vm.agentHistory.removeAll()
+            vm.cachedLatestMarker = nil
+            vm.usageReportSupersededByCompaction = nil
+            return
+        }
+        guard newlyLoaded, let boundary = defaults.string(forKey: key) else { return }
+        if !boundary.isEmpty, let index = vm.agentHistory.lastIndex(where: { $0.dbMessageId == boundary }) {
+            vm.agentHistory = Array(vm.agentHistory.suffix(from: vm.agentHistory.index(after: index)))
+        } else {
+            // The boundary was pruned or was never persisted. Avoid reusing
+            // history that the preceding reset excluded.
+            vm.agentHistory.removeAll()
+        }
+        vm.cachedLatestMarker = nil
+        vm.usageReportSupersededByCompaction = nil
     }
 }
 

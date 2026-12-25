@@ -13,6 +13,7 @@ struct CloudSyncSettingsV2View: View {
     @ObservedObject private var roomSync = RoomCloudSync.shared
     @State private var v2Enabled: Bool = false
     @State private var syncUnavailable = false
+    @State private var confirmRoomAccountChange = false
     @State private var deviceName: String = ""
     @State private var deviceNameDraft: String = ""
     @State private var showDeviceNameEditor: Bool = false
@@ -41,6 +42,17 @@ struct CloudSyncSettingsV2View: View {
                     roomSyncSection
                     if syncRooms, categoriesEnabled[.chatSessions] != false, !roomSync.status.isEmpty {
                         Text(verbatim: roomSync.status).settingsNovaFooter()
+                    }
+                    if syncRooms, roomSync.accountChanged {
+                        Button("Use current iCloud account") { confirmRoomAccountChange = true }
+                            .confirmationDialog("Connect group sync to this iCloud account?", isPresented: $confirmRoomAccountChange, titleVisibility: .visible) {
+                                Button("Connect and sync") {
+                                    Task { await roomSync.rebindToCurrentAccount() }
+                                }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("Eligible group history and files can be uploaded to the current iCloud account. Existing data in the previous account remains unchanged.")
+                            }
                     }
                 }
                 remoteDevicesSection

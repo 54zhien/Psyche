@@ -570,11 +570,12 @@ extension AIChatViewModel {
         let stats = await ChatStore.shared.sessionWriteStats(sessionId: raw.sessionId)
         logger.info("[Persist] post-write sid=\(raw.sessionId.prefix(8)) dbCount=\(stats.count) dbMaxSortOrder=\(stats.maxSortOrder)")
         // Bump baseline so iCloud sync doesn't mistake our own persisted messages for remote ones.
-        // The count is capped at what the store now holds: past ChatStore's prune
-        // threshold the same append deletes the oldest row(s), so a plain += 1
-        // runs ahead of the real count and the next reload takes the
-        // "hasRemovedMessages" branch - a full rebuild of the chat (~450 ms on a
-        // 2048-row session) for messages this view model wrote itself.
+        // Replacement edits may shorten the history and reuse sort positions.
+        if !replacingTail.isEmpty {
+            lastKnownDbSortOrder = stats.maxSortOrder
+            lastKnownDbCount = stats.count
+            return raw.id
+        }
         lastKnownDbSortOrder += 1
         lastKnownDbCount = min(lastKnownDbCount + 1, stats.count)
         return raw.id

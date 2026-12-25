@@ -105,6 +105,26 @@ enum BotRoomContext {
     fileprivate static func resolvedWindow(_ window: Int) -> Int {
         window > 0 ? window : defaultWindowFallback
     }
+
+    /// Include replies completed after a later question was queued, provided
+    /// their original trigger belongs to that question's history. Replies to
+    /// the current question remain independent of one another.
+    static func includingEarlierReplies<Message>(
+        in history: [Message], replies: [(triggerId: String, message: Message)],
+        id: (Message) -> String
+    ) -> [Message] {
+        let historyIds = Set(history.map(id))
+        var included = historyIds
+        var result: [Message] = []
+        for message in history {
+            result.append(message)
+            for reply in replies where reply.triggerId == id(message) && !included.contains(id(reply.message)) {
+                result.append(reply.message)
+                included.insert(id(reply.message))
+            }
+        }
+        return result
+    }
 }
 
 final class BotRoomContextTracker: @unchecked Sendable {
@@ -195,6 +215,9 @@ final class BotRoomContextTracker: @unchecked Sendable {
             botId: botId,
             settings: settings
         )
+        if BotRoomContextSettings.roomSessionsEnabled(settings) {
+            return reset
+        }
         // Only the most recent speaker keeps a warm session for this thread.
         if let current = threads[threadId]?[botId] {
             threads[threadId] = [botId: current]

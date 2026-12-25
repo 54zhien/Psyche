@@ -222,7 +222,9 @@ extension BackupImporter {
                 // straight from the package; nil for older packages.
                 modelId: msg.modelId, modelDisplayName: msg.modelDisplayName,
                 providerType: msg.providerType,
-                providerInstanceId: msg.providerInstanceId)
+                providerInstanceId: msg.providerInstanceId,
+                errorInfo: msg.errorInfo,
+                reasoningEchoJSON: msg.reasoningEchoJSON)
             switch outcome {
             case .inserted: report.imported += 1; restoredMessageIds.append(msg.id)
             case .updated: report.updated += 1; restoredMessageIds.append(msg.id)

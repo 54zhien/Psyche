@@ -784,34 +784,82 @@ extension ChatStore {
     }
 
     enum ForcePullOutcome {
-        case applied(pulledFromCloud: Int, localDeleted: Int)
+        case merged(cloudRecords: Int)
         case cloudEmpty
         case failed(String)
     }
 
-    /// Pull and merge through the normal LWW hydrators. Local-only rows and
-    /// pending changes are retained. Replacing rows before asynchronous
-    /// hydration can lose data on a partial CloudKit response or a crash.
+    /// Merge a complete, validated cloud response without deleting local
+    /// messages or clearing pending uploads. Hydrators retain newer local rows.
     func forcePullSession(sessionId: String) async -> ForcePullOutcome {
         guard #available(iOS 17.0, *) else {
             return .failed(AppLocalized("Force Pull requires iOS 17 or newer."))
         }
+        guard !isSessionRunning(sessionId) else {
+            return .failed(AppLocalized("Stop the active response before merging messages."))
+        }
         let (portables, error) = await SyncCore.shared.fetchSessionPortables(sessionId: sessionId)
         if let error { return .failed(error.localizedDescription) }
         guard !portables.isEmpty else { return .cloudEmpty }
-        // Check the complete batch before starting any writes. CloudKit's
-        // per-record errors and decoding failures are already surfaced by
-        // fetchSessionPortables.
-        guard portables.allSatisfy({ record in
-            guard ["SessionV2", "MessageV2", "CompactMarkerV2"].contains(record.id.type),
-                  case .string(let owner)? = record.fields["sessionId"] else { return false }
-            return owner == sessionId
-        }) else {
-            return .failed(AppLocalized("The cloud response is incomplete or belongs to another conversation."))
+        func string(_ record: PortableRecord, _ key: String) -> String? {
+            guard case .string(let value)? = record.fields[key] else { return nil }
+            return value
+        }
+        func date(_ record: PortableRecord, _ key: String) -> Date {
+            guard case .date(let value)? = record.fields[key] else { return record.updatedAt }
+            return value
+        }
+        // Reject malformed records before any hydration. In particular,
+        // missing message content must never be converted into an empty array.
+        for record in portables {
+            guard string(record, "sessionId") == sessionId else {
+                return .failed(AppLocalized("The cloud response belongs to another conversation."))
+            }
+            switch record.id.type {
+            case "SessionV2":
+                guard record.id.id == sessionId, string(record, "modelId") != nil else {
+                    return .failed(AppLocalized("The cloud conversation is incomplete."))
+                }
+            case "MessageV2":
+                guard string(record, "messageId") == record.id.id,
+                      let role = string(record, "role"), MessageRole(rawValue: role) != nil,
+                      let parts = string(record, "partsJson"),
+                      (try? JSONDecoder().decode([ContentPart].self, from: Data(parts.utf8))) != nil else {
+                    return .failed(AppLocalized("A cloud message could not be decoded."))
+                }
+            case "CompactMarkerV2":
+                guard string(record, "markerId") == record.id.id, string(record, "summary") != nil else {
+                    return .failed(AppLocalized("A cloud summary could not be decoded."))
+                }
+            default:
+                return .failed(AppLocalized("The cloud response contains an unsupported record."))
+            }
         }
         await SyncCore.shared.applyPortables(portables, transportName: "ForcePull")
+        // Hydrators can defer or reject records. Check the actual store rather
+        // than presenting the number fetched as the number successfully saved.
+        var missing = 0
+        for record in portables {
+            switch record.id.type {
+            case "SessionV2":
+                if let session = getSession(sessionId), session.updatedAt >= date(record, "updatedAt") { break }
+                missing += 1
+            case "MessageV2":
+                if let message = loadSingleMessage(id: record.id.id), message.sessionId == sessionId,
+                   messageUpdatedAt(id: record.id.id) >= date(record, "updatedAt") { break }
+                missing += 1
+            case "CompactMarkerV2":
+                if let marker = getCompactMarker(id: record.id.id), marker.sessionId == sessionId { break }
+                missing += 1
+            default:
+                missing += 1
+            }
+        }
         invalidateSessionListCache(sessionId: sessionId)
-        return .applied(pulledFromCloud: portables.count, localDeleted: 0)
+        if missing > 0 {
+            return .failed(AppLocalized("\(missing) cloud records could not be verified locally. Existing messages were retained."))
+        }
+        return .merged(cloudRecords: portables.count)
     }
 
     /// Drop all priority=1 dirty rows (migration backlog). Used by Cancel

@@ -175,12 +175,12 @@ extension AIChatView {
             await MainActor.run {
                 isForcePulling = false
                 switch outcome {
-                case .applied(let pulled, let deleted):
-                    forcePullToast = AppLocalized("Merged \(pulled) cloud records · removed \(deleted) local")
+                case .merged(let count):
+                    forcePullToast = AppLocalized("Checked \(count) iCloud records · local messages retained")
                 case .cloudEmpty:
                     forcePullToast = AppLocalized("iCloud has no records for this chat — local messages preserved")
                 case .failed(let msg):
-                    forcePullToast = AppLocalized("Force Pull failed: \(msg) — local messages preserved")
+                    forcePullToast = AppLocalized("iCloud merge incomplete: \(msg)")
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     forcePullToast = nil

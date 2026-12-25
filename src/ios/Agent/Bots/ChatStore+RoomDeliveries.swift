@@ -178,6 +178,7 @@ extension ChatStore {
                 restored.postBudget = .empty
                 guard roomWrite("DELETE FROM bot_room_deletions WHERE room_id = ?", [room.id]),
                       roomWrite("DELETE FROM bot_room_cloud_state WHERE room_id = ?", [room.id]),
+                      roomWrite("DELETE FROM bot_room_cloud_accounts WHERE room_id = ?", [room.id]),
                       upsertRoom(restored), stampRoomEdit(room.id) else { return false }
             }
             for message in messages {

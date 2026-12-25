@@ -2,6 +2,8 @@ import Kingfisher
 import SwiftUI
 
 enum ChatImageLoader {
+    static let autoLoadKey = "privacy.autoLoadRemoteChatImages"
+    static var autoLoad: Bool { UserDefaults.standard.bool(forKey: autoLoadKey) }
     private static let manager: KingfisherManager = {
         let cache = ImageCache(name: "PsycheRemoteChat")
         cache.diskStorage.config.sizeLimit = 128 * 1024 * 1024
@@ -60,9 +62,18 @@ struct RemoteChatImage<Content: View>: View {
     @ViewBuilder let content: (AsyncImagePhase) -> Content
     @Environment(\.displayScale) private var scale
     @State private var phase = AsyncImagePhase.empty
+    @State private var approvedURL: URL?
+    @AppStorage(ChatImageLoader.autoLoadKey) private var autoLoad = false
 
     var body: some View {
-        if ChatImageLoader.isRemote(url) {
+        if ChatImageLoader.isRemote(url), !autoLoad, approvedURL != url {
+            Button {
+                approvedURL = url
+            } label: {
+                Label(AppLocalized("Load image") + " · " + (url.host ?? ""), systemImage: "photo")
+                    .lineLimit(2)
+            }
+        } else if ChatImageLoader.isRemote(url) {
             content(phase)
                 .task(id: url) {
                     phase = .empty

@@ -213,6 +213,7 @@ enum BotRoutineChecks {
         do { try await testOverlapSkip() } catch { recordThrow("overlap skip", error) }
         do { try await testFailureRecovery() } catch { recordThrow("failure recovery", error) }
         do { try await testCancellationAndMissingChecks() } catch { recordThrow("cancellation and checks", error) }
+        do { try await testStartupAndResultDelivery() } catch { recordThrow("startup and delivery", error) }
         do { try await testPauseResumeRemoveUndo() } catch { recordThrow("pause resume remove undo", error) }
         do { try await testRoomTargets() } catch { recordThrow("room targets", error) }
         do { try await testChecksEvaluationAndGating() } catch { recordThrow("checks", error) }
@@ -632,6 +633,52 @@ enum BotRoutineChecks {
         }
     }
 
+    static func testStartupAndResultDelivery() async throws {
+        let now = date("2026-01-01T12:00:00Z")
+        do {
+            let fixture = makeFixture()
+            defer { cleanup(fixture.dir) }
+            let recorder = FireRecorder()
+            let rooms = RoomRecorder()
+            let engine = BotRoutineEngine(
+                store: fixture.store, fire: { request in try await recorder.fire(request) },
+                postRoom: { post in try await rooms.post(post) }
+            )
+            var definition = sampleRoutine(name: "Startup", schedule: .once(at: now.addingTimeInterval(3600)))
+            definition.runOnStartup = true
+            definition.deliverToRoomId = "room_1"
+            definition.target.mentions = ["bot_2"]
+            let routine = try await engine.createRoutine(definition, now: now)
+            try await engine.runStartupRoutines(now: now)
+            try await engine.runStartupRoutines(now: now.addingTimeInterval(1))
+            let count = await recorder.count()
+            let posts = await rooms.allPosts()
+            expectEqual(count, 1, "startup fires once per engine lifetime")
+            expectEqual(posts.count, 1, "successful result is delivered once")
+            expectEqual(posts.first?.text, "done", "room gets result, not the instruction")
+            expectEqual(posts.first?.mentions, ["bot_2"], "structured mentions reach the poster")
+            let runs = await engine.runs(routineId: routine.id)
+            expectEqual(runs.first?.trigger, .startup, "startup is recorded")
+        }
+        do {
+            let fixture = makeFixture()
+            defer { cleanup(fixture.dir) }
+            let recorder = FireRecorder()
+            let engine = BotRoutineEngine(
+                store: fixture.store, fire: { request in try await recorder.fire(request) },
+                postRoom: { _ in throw BotRoutineFireError.setup("room unavailable") }
+            )
+            var definition = sampleRoutine(name: "Delivery", schedule: .once(at: now.addingTimeInterval(3600)))
+            definition.deliverToRoomId = "room_1"
+            let routine = try await engine.createRoutine(definition, now: now)
+            let run = try await engine.runNow(routineId: routine.id, now: now)
+            expectEqual(run?.status, .needsAttention, "failed delivery needs attention")
+            expectEqual(run?.output, "done", "failed delivery preserves completed output")
+            let count = await recorder.count()
+            expectEqual(count, 1, "failed delivery does not repeat the model turn")
+        }
+    }
+
     static func testFailureRecovery() async throws {
         let base = date("2026-01-01T12:00:00Z")
 
@@ -957,8 +1004,8 @@ enum BotRoutineChecks {
             expectEqual(post?.roomId, "room_1", "room post roomId")
             expectEqual(post?.botId, "bot_1", "room post botId")
             expectEqual(post?.mentions, ["bot_2", "bot_3"], "room post mentions")
-            expect(post?.text.contains("[Scheduled routine \"Room notice\"") == true, "room post frames prompt")
-            expect(post?.text.contains("Keep the launch room up to date") == true, "room post carries instruction")
+            expectEqual(post?.text, "Keep the launch room up to date with next steps.",
+                        "room notice posts only the configured text")
             expectEqual(result.firedRuns.first?.status, .succeeded, "room notice run succeeds")
         }
 
@@ -1386,7 +1433,20 @@ enum BotRoutineChecks {
         let fixture = makeFixture()
         defer { cleanup(fixture.dir) }
         let recorder = FireRecorder()
-        let engine = BotRoutineEngine(store: fixture.store, fire: { request in try await recorder.fire(request) })
+        // This test creates a routine with checks. Supply a real finding
+        // so the gated run is permitted to call the fire handler.
+        let engine = BotRoutineEngine(
+            store: fixture.store,
+            fire: { request in try await recorder.fire(request) },
+            checkRunner: { _, now in
+                BotRoutineCheckResult(
+                    outcome: .raised,
+                    findings: [BotRoutineCheckFinding(id: "calendar:test", kind: .calendar,
+                                                      title: "Test event", createdAt: now)],
+                    checkedAt: now
+                )
+            }
+        )
         let base = date("2026-01-01T08:00:00Z")
 
         let createResult = await BotRoutineToolHandlers.handle(

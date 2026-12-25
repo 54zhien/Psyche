@@ -9,7 +9,21 @@ struct UserMessageEntity: AppEntity {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "User Message")
     static var defaultQuery = UserMessageEntityQuery()
 
-    var id: String          // "sessionId:index"
+    // A position is only a display hint. Old positional shortcuts cannot be
+    // safely migrated when a conversation has been edited, so require re-selection.
+    var id: String
+    static func identifier(session: String, message: String) -> String {
+        "v2." + Data(session.utf8).base64EncodedString() + "." + Data(message.utf8).base64EncodedString()
+    }
+
+    static func decode(_ id: String) -> (session: String, message: String)? {
+        let fields = id.split(separator: ".", omittingEmptySubsequences: false)
+        guard fields.count == 3, fields[0] == "v2",
+              let s = Data(base64Encoded: String(fields[1])), let session = String(data: s, encoding: .utf8),
+              let m = Data(base64Encoded: String(fields[2])), let message = String(data: m, encoding: .utf8),
+              !session.isEmpty, !message.isEmpty else { return nil }
+        return (session, message)
+    }
     var sessionId: String
     var preview: String     // Truncated text content
     var index: Int          // 1-based index among user messages
@@ -25,9 +39,11 @@ struct UserMessageEntity: AppEntity {
     /// Build entities from a session's user messages (reads from DB).
     static func loadFromDB(sessionId: String, sessionTitle: String) async -> [UserMessageEntity] {
         guard await SessionLockStore.shared.permitsShortcut(sessionId) else { return [] }
+        guard let session = await ChatStore.shared.getSession(sessionId), !session.isChild,
+              session.source != "room" else { return [] }
         let messages = await ChatStore.shared.loadMessages(sessionId: sessionId)
         guard await SessionLockStore.shared.permitsShortcut(sessionId) else { return [] }
-        let userMessages = messages.filter { $0.role == .user && !$0.isToolResultOnly }
+        let userMessages = messages.filter { $0.role == .user && !$0.isToolResultOnly && !$0.isInternalBridge }
         return userMessages.enumerated().map { idx, msg in
             let texts = msg.parts.compactMap { part -> String? in
                 if case .text(let t) = part { return t }
@@ -41,7 +57,7 @@ struct UserMessageEntity: AppEntity {
                 preview = joined.isEmpty ? "(attachment)" : joined
             }
             return UserMessageEntity(
-                id: "\(sessionId):\(idx)",
+                id: identifier(session: sessionId, message: msg.id),
                 sessionId: sessionId,
                 preview: preview,
                 index: idx + 1,
@@ -59,19 +75,17 @@ struct UserMessageEntityQuery: EntityQuery {
     var retryIntent
 
     func entities(for identifiers: [String]) async throws -> [UserMessageEntity] {
-        var bySession: [String: [Int]] = [:]
+        var bySession: [String: Set<String>] = [:]
         for identifier in identifiers {
-            let parts = identifier.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2, let idx = Int(parts[1]) else { continue }
-            bySession[String(parts[0]), default: []].append(idx)
+            guard let pair = UserMessageEntity.decode(identifier) else { continue }
+            bySession[pair.session, default: []].insert(identifier)
         }
-
         var results: [UserMessageEntity] = []
-        for (sessionId, indices) in bySession {
+        for (sessionId, ids) in bySession {
+            guard await SessionLockStore.shared.permitsShortcut(sessionId) else { continue }
             let session = await ChatStore.shared.getSession(sessionId)
-            let title = session?.title ?? "Untitled"
-            let all = await UserMessageEntity.loadFromDB(sessionId: sessionId, sessionTitle: title)
-            results.append(contentsOf: all.filter { indices.contains($0.index - 1) })
+            let all = await UserMessageEntity.loadFromDB(sessionId: sessionId, sessionTitle: session?.title ?? "Untitled")
+            results.append(contentsOf: all.filter { ids.contains($0.id) })
         }
         return results
     }

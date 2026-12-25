@@ -700,7 +700,6 @@ final class MarkdownNSRenderer {
         let attachment: ImageAttachment
         if let cached = imageAttachmentCache[source] {
             AppLogger(category: "AttachHotPath").info("[IMG][RENDER] REUSE src=\(ImageAttachment.shortSrc(source)) ptr=\(ObjectIdentifier(cached).hashValue & 0xFFFFFF) loaded=\(cached.loadedImage != nil)")
-            imgLogger.info("[PsycheImage][RenderAttach] REUSE cached attachment src=\(source) loaded=\(cached.loadedImage != nil) imgSize=\(cached.loadedImage.map { "\($0.size.width)x\($0.size.height)" } ?? "nil")")
             // Keep messageId fresh on reused attachments — the same renderer
             // instance may survive across different messages during cell reuse.
             cached.messageId = messageId
@@ -709,14 +708,12 @@ final class MarkdownNSRenderer {
             // cached bitmap so the next draw re-reads from disk.
             let currentFp = psycheMediaCacheKey(for: source)
             if let loadedFp = cached.loadedFingerprint, loadedFp != currentFp {
-                AppLogger(category: "AttachHotPath").info("[IMG][RENDER] FINGERPRINT-DROP src=\(ImageAttachment.shortSrc(source)) old=\(loadedFp) new=\(currentFp) — bitmap invalidated, will reload")
-                imgLogger.info("[PsycheImage][RenderAttach] FINGERPRINT CHANGED src=\(source) old=\(loadedFp) new=\(currentFp) — invalidating cached image")
+                AppLogger(category: "AttachHotPath").info("[IMG][RENDER] FINGERPRINT-DROP src=\(ImageAttachment.shortSrc(source)) — bitmap invalidated, will reload")
                 cached.invalidateLoadedImage()
             }
             attachment = cached
         } else {
             AppLogger(category: "AttachHotPath").info("[IMG][RENDER] CREATE src=\(ImageAttachment.shortSrc(source)) cacheCount=\(self.imageAttachmentCache.count) — fresh ImageAttachment, ObjectIdentifier changed, view WILL be rebuilt")
-            imgLogger.info("[PsycheImage][RenderAttach] CREATE new ImageAttachment src=\(source) cacheCount=\(self.imageAttachmentCache.count)")
             attachment = ImageAttachment(source: source, theme: theme, messageId: messageId)
             imageAttachmentCache[source] = attachment
         }
@@ -944,20 +941,16 @@ final class MarkdownNSRenderer {
             linkAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
             return renderInlines(children, baseAttributes: linkAttrs)
 
-        case .image(let source, let children):
+        case .image(let source, _):
             let ext = URL(string: source)?.pathExtension.lowercased() ?? ""
-            let altText = children.plainText
-            imgLogger.info("[PsycheImage][InlineParse] .image node src=\(source) ext=\(ext) alt=\(altText)")
             if nativeAudioExts.contains(ext) {
                 return renderAudioAttachment(source: source)
             } else if nativeVideoExts.contains(ext) {
                 return renderVideoAttachment(source: source)
             } else if nativeImageExts.contains(ext) || ext.isEmpty {
-                imgLogger.info("[PsycheImage][InlineParse] routing to IMAGE attachment src=\(source)")
                 return renderImageAttachment(source: source)
             } else {
                 // Unknown extension — render as image attachment (best guess)
-                imgLogger.info("[PsycheImage][InlineParse] unknown ext=\(ext), routing to IMAGE attachment (best guess) src=\(source)")
                 return renderImageAttachment(source: source)
             }
 

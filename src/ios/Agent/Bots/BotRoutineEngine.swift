@@ -331,6 +331,7 @@ actor BotRoutineEngine {
     private let store: BotRoutineStore
     private var claimedRuns = Set<String>()
     private var ticking = false
+    private var startupScheduled = false
     private let fire: BotRoutineFireHandler
     private let postRoom: BotRoutineRoomPoster?
     private let checkRunner: BotRoutineCheckRunner?
@@ -871,6 +872,29 @@ actor BotRoutineEngine {
 
     // MARK: Manual run
 
+    /// Schedule startup work once per engine lifetime. Normal scheduled
+    /// occurrences retain their own nextRunAt and overlap policy.
+    func runStartupRoutines(now: Date = Date()) async throws {
+        guard !startupScheduled else { return }
+        startupScheduled = true
+        for routine in await store.listRoutines() where routine.enabled && routine.pause == nil && routine.runOnStartup {
+            let running = await store.activeRuns(status: .running)
+            let pending = await store.activeRuns(status: .pending, dueBy: now)
+            let active = running.contains { $0.routineId == routine.id }
+                || pending.contains { $0.routineId == routine.id }
+            let run = BotRoutineRun(
+                id: "run_\(idGenerator())", routineId: routine.id, routineName: routine.name,
+                botId: routine.botId, target: routine.target, scheduledFor: now,
+                trigger: .startup, status: active && routine.overlap == .skip ? .skipped : .pending,
+                finishedAt: active && routine.overlap == .skip ? now : nil,
+                error: active && routine.overlap == .skip ? "An earlier run is still active." : nil,
+                createdAt: now, updatedAt: now
+            )
+            _ = try await store.recordRun(run, ifCurrent: routine)
+        }
+        _ = try await drainPendingRuns(now: now)
+    }
+
     func runNow(routineId: String, now: Date = Date()) async throws -> BotRoutineRun? {
         guard let routine = await store.routine(id: routineId) else { return nil }
         let run = BotRoutineRun(
@@ -1051,12 +1075,35 @@ actor BotRoutineEngine {
                         runId: run.id,
                         botId: routine.botId,
                         roomId: roomId,
-                        text: prompt,
+                        text: run.promptOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                            ? (run.promptOverride ?? routine.prompt) : routine.prompt,
                         mentions: routine.target.mentions
                     )
                     fireResult = try await postRoom(post)
                 }
-                try await applyFireSuccess(run: run, routine: routine, result: fireResult, now: now)
+                var result = fireResult
+                if routine.target.kind == .bot, fireResult.attention == nil,
+                   fireResult.goalStatus == nil || fireResult.goalStatus == .completed,
+                   let roomId = routine.deliverToRoomId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !roomId.isEmpty {
+                    let output = fireResult.output?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    guard await store.run(id: run.id)?.status == .running else { continue }
+                    do {
+                        guard !output.isEmpty, let postRoom else {
+                            throw BotRoutineFireError.setup("No result or room poster is available.")
+                        }
+                        _ = try await postRoom(BotRoutineRoomPost(
+                            routineId: routine.id, runId: run.id, botId: routine.botId,
+                            roomId: roomId, text: output, mentions: routine.target.mentions
+                        ))
+                    } catch {
+                        // The model already ran. Keep its output and require
+                        // attention instead of retrying the whole instruction.
+                        result = .needsAttention("Room delivery failed: \(BotRoutineEngine.failureMessage(error))",
+                                                 output: fireResult.output)
+                    }
+                }
+                try await applyFireSuccess(run: run, routine: routine, result: result, now: now)
                 processed.append(await store.run(id: run.id) ?? run)
             } catch {
                 try await handleFireFailure(run: run, routine: routine, error: error, now: now)

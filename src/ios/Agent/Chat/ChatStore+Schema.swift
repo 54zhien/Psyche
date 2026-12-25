@@ -490,6 +490,53 @@ extension ChatStore {
                 room_id TEXT PRIMARY KEY, last_version TEXT NOT NULL
             )
         """)
+        // Keep sync checkpoints scoped to the iCloud account. The legacy
+        // table remains intact for older installations and downgrades.
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_cloud_accounts (
+                account_id TEXT NOT NULL, room_id TEXT NOT NULL,
+                last_version TEXT NOT NULL, local_revision INTEGER NOT NULL,
+                verified_at REAL NOT NULL, file_policy TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (account_id, room_id)
+            )
+        """)
+        exec("""
+            CREATE TABLE IF NOT EXISTS bot_room_sync_revisions (
+                room_id TEXT PRIMARY KEY, revision INTEGER NOT NULL
+            )
+        """)
+        // Revisions make unchanged room checks cheap. Track database writes
+        // transactionally so an interrupted edit cannot be missed.
+        let revisionEvents: [(String, String, String)] = [
+            ("room_insert", "AFTER INSERT ON bot_rooms", "NEW.id"),
+            ("room_update", "AFTER UPDATE ON bot_rooms", "NEW.id"),
+            ("room_delete", "AFTER DELETE ON bot_rooms", "OLD.id"),
+            ("message_insert", "AFTER INSERT ON bot_room_messages", "NEW.room_id"),
+            ("message_update", "AFTER UPDATE ON bot_room_messages", "NEW.room_id"),
+            ("message_delete", "AFTER DELETE ON bot_room_messages", "OLD.room_id"),
+            ("member_insert", "AFTER INSERT ON bot_room_members", "NEW.room_id"),
+            ("member_delete", "AFTER DELETE ON bot_room_members", "OLD.room_id")
+        ]
+        for (name, event, room) in revisionEvents {
+            exec("""
+                CREATE TRIGGER IF NOT EXISTS bot_room_revision_\(name) \(event)
+                BEGIN
+                    INSERT INTO bot_room_sync_revisions (room_id, revision) VALUES (\(room), 1)
+                    ON CONFLICT(room_id) DO UPDATE SET revision = revision + 1;
+                END
+            """)
+        }
+        exec("""
+            CREATE TRIGGER IF NOT EXISTS bot_room_revision_profile AFTER UPDATE ON bots
+            WHEN OLD.name IS NOT NEW.name OR OLD.role_summary IS NOT NEW.role_summary
+              OR OLD.flat_color IS NOT NEW.flat_color OR OLD.flat_shape IS NOT NEW.flat_shape
+              OR OLD.flat_expression IS NOT NEW.flat_expression OR OLD.is_private IS NOT NEW.is_private
+            BEGIN
+                INSERT INTO bot_room_sync_revisions (room_id, revision)
+                SELECT room_id, 1 FROM bot_room_members WHERE bot_id = NEW.id
+                ON CONFLICT(room_id) DO UPDATE SET revision = revision + 1;
+            END
+        """)
         // A delayed update must not be able to re-create a deleted conversation.
         exec("""
             CREATE TABLE IF NOT EXISTS bot_room_deletions (

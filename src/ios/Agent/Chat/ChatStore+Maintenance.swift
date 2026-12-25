@@ -2,7 +2,7 @@
 //  ChatStore+Maintenance.swift
 //  Psyche - chat persistence (Agent/Chat)
 //
-//  ChatStore, housekeeping: pruning old messages and compaction markers, and
+//  ChatStore, housekeeping: compaction markers and
 //  session repair (detect and fix inconsistent sessions).
 //
 //  Map of the ChatStore files: ChatStore.swift.
@@ -17,66 +17,8 @@ import os.log
 private let logger = AppLogger(category: "ChatStore")
 
 extension ChatStore {
-    /// Maximum messages per session. Oldest messages beyond this limit are
-    /// deleted after each appendMessages call.
-    private static let pruneThreshold = 2048
-
-    /// Delete the oldest messages when a session exceeds `pruneThreshold`.
-    ///
-    /// Safety rules:
-    /// - Only runs when message count strictly exceeds the threshold.
-    /// - Uses `DELETE ... WHERE id IN (SELECT id ... LIMIT N)` to delete an
-    ///   exact number of rows, immune to duplicate sort_order values.
-    /// - Never deletes more than `totalCount - pruneThreshold` rows.
-    /// - Verifies the count-to-delete is positive and less than totalCount
-    ///   (always keeps at least `pruneThreshold` messages).
-    /// - Also cleans up stale compact markers.
-    func pruneOldMessages(sessionId: String) {
-        // 1. Count total messages
-        var countStmt: OpaquePointer?
-        let countSql = "SELECT COUNT(*) FROM messages WHERE session_id = ?"
-        guard sqlite3_prepare_v2(db, countSql, -1, &countStmt, nil) == SQLITE_OK else { return }
-        sqlite3_bind_text(countStmt, 1, (sessionId as NSString).utf8String, -1, nil)
-        guard sqlite3_step(countStmt) == SQLITE_ROW else {
-            sqlite3_finalize(countStmt)
-            return
-        }
-        let totalCount = Int(sqlite3_column_int64(countStmt, 0))
-        sqlite3_finalize(countStmt)
-
-        // Phase A: DO NOT call deleteOldCompactMarkers here. Compact markers are
-        // append-only archive and must survive appendMessages. Old markers are only
-        // removed when the session itself is deleted (deleteSession path).
-
-        guard totalCount > Self.pruneThreshold else { return }
-
-        let deleteCount = totalCount - Self.pruneThreshold
-
-        // 2. Safety: deleteCount must be positive and must keep at least pruneThreshold rows
-        guard deleteCount > 0 && deleteCount < totalCount else {
-            logger.warning("[Prune] Unexpected deleteCount=\(deleteCount) total=\(totalCount) — skipping")
-            return
-        }
-
-        // 3. Delete exactly deleteCount oldest rows by id (immune to sort_order duplicates)
-        let delSql = """
-            DELETE FROM messages WHERE id IN (
-                SELECT id FROM messages WHERE session_id = ?
-                ORDER BY sort_order ASC, created_at ASC, id ASC
-                LIMIT ?
-            )
-        """
-        var delStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, delSql, -1, &delStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(delStmt, 1, (sessionId as NSString).utf8String, -1, nil)
-            sqlite3_bind_int64(delStmt, 2, Int64(deleteCount))
-            sqlite3_step(delStmt)
-        }
-        sqlite3_finalize(delStmt)
-
-        let deleted = Int(sqlite3_changes(db))
-        logger.info("[Prune] session \(sessionId.prefix(8)): deleted \(deleted) oldest messages (was \(totalCount), threshold \(Self.pruneThreshold))")
-    }
+    // Retention is independent of model context. Only explicit user actions
+    // may remove history. Compaction limits requests without pruning the DB.
 
     /// Delete all compact markers except the latest one.
     private func deleteOldCompactMarkers(sessionId: String) {

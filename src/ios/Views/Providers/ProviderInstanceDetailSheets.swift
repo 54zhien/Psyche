@@ -659,16 +659,22 @@ struct ModelEntryDetailSheet: View {
         let trimmedContextWindow = contextWindowText.trimmingCharacters(in: .whitespaces)
         let typedContextWindow: Int? = trimmedContextWindow.isEmpty ? nil : Int(trimmedContextWindow)
 
-        let updatedBaseModel = LLMModel(
-            id: finalId,
-            displayName: entry.baseModel.displayName,
-            provider: entry.baseModel.provider,
-            modalityOverride: entry.baseModel.modalityOverride,
-            contextWindow: entry.baseModel.contextWindow,
-            maxOutputTokens: entry.baseModel.maxOutputTokens,
-            supportsReasoning: entry.baseModel.supportsReasoning,
-            interleavedReasoningField: entry.baseModel.interleavedReasoningField
-        )
+        guard let current = store.entry(for: entry.uuid), current.uuid == entry.uuid else { return }
+        var updatedBaseModel = current.baseModel
+        if finalId != entry.baseModel.id {
+            let base = current.baseModel
+            updatedBaseModel = LLMModel(
+                id: finalId, displayName: base.displayName, provider: base.provider,
+                modalityOverride: base.modalityOverride, contextWindow: base.contextWindow,
+                maxOutputTokens: base.maxOutputTokens, supportsReasoning: base.supportsReasoning,
+                interleavedReasoningField: base.interleavedReasoningField,
+                reasoningEffortValues: base.reasoningEffortValues, declaresNoEffortTiers: base.declaresNoEffortTiers
+            )
+            updatedBaseModel.effortDeclarationIsAuthoritative = base.effortDeclarationIsAuthoritative
+            updatedBaseModel.reasoningReportedByEndpoint = base.reasoningReportedByEndpoint
+            updatedBaseModel.limitsReportedByEndpoint = base.limitsReportedByEndpoint
+            updatedBaseModel.voiceRole = base.voiceRole
+        }
 
         // Build overrides.
         //
@@ -688,12 +694,13 @@ struct ModelEntryDetailSheet: View {
         // auto-detected value" — so EMPTY is the way back to auto, and a filled field
         // is a choice that must persist. baseModel stays API truth either way (see the
         // comment above): overrides is the only place a refresh preserves verbatim.
-        var newOverrides = ModelOverrides()
+        // Preserve settings this sheet does not edit (including request
+        // headers, body, sampling and the thinking ceiling). Read the latest
+        // entry so an explicit Reset, or a concurrent refresh, is respected.
+        var newOverrides = current.overrides
 
         let effectiveTypedName = trimmedName.isEmpty ? updatedBaseModel.displayName : trimmedName
-        if effectiveTypedName != updatedBaseModel.displayName {
-            newOverrides.displayName = effectiveTypedName
-        }
+        newOverrides.displayName = effectiveTypedName != updatedBaseModel.displayName ? effectiveTypedName : nil
 
         newOverrides.maxOutputTokens = parsedMaxTokens
 
@@ -715,7 +722,9 @@ struct ModelEntryDetailSheet: View {
 
         // Filled → record it, even when equal to the current auto value. Empty → nil,
         // which is the documented way back to auto-detection.
-        newOverrides.contextWindow = typedContextWindow
+        if typedContextWindow != entry.model.contextWindow || current.overrides.contextWindow != nil {
+            newOverrides.contextWindow = typedContextWindow
+        }
 
         let baselineThinking = entry.model.supportsReasoning ?? false
         if supportsThinking != baselineThinking || entry.overrides.supportsReasoning != nil {

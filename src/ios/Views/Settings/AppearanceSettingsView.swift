@@ -106,6 +106,7 @@ private struct FontScaleRow: View {
 }
 
 struct AppearanceSettingsView: View {
+    @AppStorage(ChatImageLoader.autoLoadKey) private var autoLoadRemoteImages = false
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @AppStorage("appLanguage") private var appLanguage: String = ""
     /// 0 = Return inserts a newline (default), 1 = Return sends the message.
@@ -220,6 +221,10 @@ struct AppearanceSettingsView: View {
             }
             PsycheSettingsNovaDivider()
             Toggle(AppLocalized("Auto-Focus Input After Reply"), isOn: $autoFocusAfterReply)
+                .tint(.green)
+                .settingsNovaControlRow()
+            PsycheSettingsNovaDivider()
+            Toggle(AppLocalized("Automatically load remote images"), isOn: $autoLoadRemoteImages)
                 .tint(.green)
                 .settingsNovaControlRow()
             PsycheSettingsNovaDivider()

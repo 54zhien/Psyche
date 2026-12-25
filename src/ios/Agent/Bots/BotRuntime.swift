@@ -21,6 +21,7 @@ struct BotTurnRequest: Sendable {
     let initiator: BotRunInitiator
     let handoffId: String?
     let attachments: [URL]
+    let resetRoomContext: Bool
 
     init(
         botId: String,
@@ -28,7 +29,8 @@ struct BotTurnRequest: Sendable {
         prompt: String,
         initiator: BotRunInitiator = .person,
         handoffId: String? = nil,
-        attachments: [URL] = []
+        attachments: [URL] = [],
+        resetRoomContext: Bool = false
     ) {
         self.botId = botId
         self.sessionId = sessionId
@@ -36,6 +38,7 @@ struct BotTurnRequest: Sendable {
         self.initiator = initiator
         self.handoffId = handoffId
         self.attachments = attachments
+        self.resetRoomContext = resetRoomContext
     }
 }
 

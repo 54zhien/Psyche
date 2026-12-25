@@ -3,6 +3,13 @@ import Combine
 import CryptoKit
 import Foundation
 
+private enum RoomCloudAccountError: LocalizedError {
+    case changed
+    var errorDescription: String? {
+        AppLocalized("The iCloud account changed. Group sync is paused until you choose an account.")
+    }
+}
+
 /// Room sync is opt-in even for someone who already syncs personal chats.
 /// A changed room and its catalog entry commit atomically in a private zone.
 @MainActor
@@ -10,6 +17,7 @@ final class RoomCloudSync: ObservableObject {
     static let shared = RoomCloudSync()
     static let preference = "cloudSync.v2.rooms"
     @Published private(set) var status = ""
+    @Published private(set) var accountChanged = false
     private var scheduled: Task<Void, Never>?
     private var running: Task<Void, Never>?
     private var needsAnotherPass = false
@@ -35,6 +43,21 @@ final class RoomCloudSync: ObservableObject {
         if !status.isEmpty { status = "" }
     }
 
+    /// Explicit user action. Existing checkpoints remain associated with
+    /// their original account, and the next sync checks the new catalog.
+    func rebindToCurrentAccount() async {
+        stop()
+        await running?.value
+        do {
+            try await transport.rebindToCurrentAccount()
+            accountChanged = false
+            status = AppLocalized("Group sync is connected to the current iCloud account.")
+            schedule(immediate: true)
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
     private func perform() async {
         defer {
             running = nil
@@ -47,8 +70,13 @@ final class RoomCloudSync: ObservableObject {
         do {
             let skipped = try await transport.sync()
             guard !Task.isCancelled else { return }
+            accountChanged = false
             status = skipped == 0 ? AppLocalized("Group chats synced") :
                 AppLocalized("Some files were excluded by your upload settings or are unavailable.")
+        } catch RoomCloudAccountError.changed {
+            guard !Task.isCancelled else { return }
+            accountChanged = true
+            status = RoomCloudAccountError.changed.localizedDescription
         } catch {
             guard !Task.isCancelled else { return }
             status = AppLocalized("Group chat sync incomplete. Try again.") + " " + error.localizedDescription
@@ -84,15 +112,36 @@ private actor RoomCloudTransport {
         SHA256.hash(data: try encode(value)).map { String(format: "%02x", $0) }.joined()
     }
 
+    private func migrateLegacyCheckpointsIfNeeded() async throws {
+        let defaults = UserDefaults.standard
+        let migrated = "cloudSync.rooms.legacyMigrated"
+        guard !defaults.bool(forKey: migrated) else { return }
+        if let original = defaults.string(forKey: "cloudSync.rooms.account") {
+            guard await store.migrateLegacyRoomCheckpoints(account: original) else {
+                throw Issue.changedLocally
+            }
+        }
+        defaults.set(true, forKey: migrated)
+    }
+
+    func rebindToCurrentAccount() async throws {
+        let container = try await SyncCloudKit.container()
+        let user = try await container.userRecordID().recordName
+        try await migrateLegacyCheckpointsIfNeeded()
+        UserDefaults.standard.set(user, forKey: "cloudSync.rooms.account")
+    }
+
     func sync() async throws -> Int {
         try checkEnabled()
         let container = try await SyncCloudKit.container()
         let user = try await container.userRecordID().recordName
         let key = "cloudSync.rooms.account"
         if let original = UserDefaults.standard.string(forKey: key), original != user {
-            throw Issue.changedLocally
+            throw RoomCloudAccountError.changed
         }
+        try await migrateLegacyCheckpointsIfNeeded()
         UserDefaults.standard.set(user, forKey: key)
+        let filePolicy = "\(UploadPolicy.isEnabled(.sessionFiles)):\(UploadPolicy.maxFileSizeBytes)"
         let db = container.privateCloudDatabase
         let zones = try await db.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: [])
         _ = try zones.saveResults[zone]?.get()
@@ -115,8 +164,19 @@ private actor RoomCloudTransport {
             try checkEnabled()
             guard BackupRoomArchive.validRoomId(id) else { throw Issue.invalidMember }
             let recordID = CKRecord.ID(recordName: "room-" + id, zoneID: zone)
-            let knownVersion = await store.roomCloudVersion(id)
+            let checkpoint = await store.roomCloudCheckpoint(id, account: user)
+            let knownVersion = checkpoint?.version
+            let revision = await store.roomSyncRevision(id)
             let tombstone = index[id]?.hasPrefix(deleted) == true
+            // A stable database revision and matching cloud catalog entry
+            // avoid loading the complete transcript and hashing old files.
+            // Recheck filesystem contents periodically as a safety net.
+            if !localDeletes.contains(id), !tombstone, revision >= 0,
+               let checkpoint, checkpoint.version == index[id],
+               checkpoint.revision == revision, checkpoint.filePolicy == filePolicy,
+               Date().timeIntervalSince1970 - checkpoint.verifiedAt < 86400 {
+                continue
+            }
             if tombstone {
                 guard let local = try await store.roomDocument(id) else { continue }
                 // A user-restored room or an offline edit is never silently removed.
@@ -157,7 +217,7 @@ private actor RoomCloudTransport {
                         outgoing = draft
                         let version = try digest(draft)
                         if version == index[id] {
-                            if knownVersion != version { await store.markRoomSynced(id, version: version) }
+                            await store.markRoomSynced(id, account: user, version: version, revision: revision, filePolicy: filePolicy)
                             continue
                         }
                     }
@@ -183,7 +243,7 @@ private actor RoomCloudTransport {
                     }
                     guard let document = outgoing else { continue }
                     if document == remote, let version = index[id] {
-                        await store.markRoomSynced(id, version: version)
+                        await store.markRoomSynced(id, account: user, version: version, revision: revision, filePolicy: filePolicy)
                         continue
                     }
                     let archive = dir.appendingPathComponent("room.zip")
@@ -204,7 +264,7 @@ private actor RoomCloudTransport {
             guard let updated = try changes.saveResults[catalogID]?.get() else { throw Issue.changedLocally }
             catalog = updated
             if removing.isEmpty, let version = index[id] {
-                await store.markRoomSynced(id, version: version)
+                await store.markRoomSynced(id, account: user, version: version, revision: revision, filePolicy: filePolicy)
             }
         }
         if let error = firstFailure { throw error }

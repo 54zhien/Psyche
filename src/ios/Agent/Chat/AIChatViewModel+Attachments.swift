@@ -723,8 +723,12 @@ extension AIChatViewModel {
     func processAttachments(
         _ attachments: [InputAttachment],
         uploadsDir: URL,
-        nowStr: String
+        nowStr: String,
+        onFailure: (String) -> Void = { _ in }
     ) -> (parts: [AgentContentPart], metas: [AttachmentMeta]) {
+        var copied: [URL] = []
+        var complete = false
+        defer { if !complete { for url in copied { try? FileManager.default.removeItem(at: url) } } }
         let fm = FileManager.default
         var parts: [AgentContentPart] = []
         var metas: [AttachmentMeta] = []
@@ -743,9 +747,13 @@ extension AIChatViewModel {
             let fileExists = fm.fileExists(atPath: attachment.cacheURL.path)
             logger.info("📎[QUEUE-DRAIN] attachment[\(i)] kind=\(String(describing: attachment.kind)) file=\(attachment.fileName) cacheExists=\(fileExists)")
 
-            guard fileExists else {
+            guard fileExists, attachment.loadState == .ready, !attachment.fileName.isEmpty,
+                  attachment.fileName == (attachment.fileName as NSString).lastPathComponent,
+                  attachment.fileName != ".", attachment.fileName != "..",
+                  (try? attachment.cacheURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                 logger.error("📎[QUEUE-DRAIN]   FAILED — source missing at \(attachment.cacheURL.path)")
-                continue
+                onFailure(attachment.fileName)
+                return ([], [])
             }
 
             // [T-ios-attachment-oom-bg-kill] Stream the file to the uploads dir
@@ -764,9 +772,11 @@ extension AIChatViewModel {
             let destURL = uploadsDir.appendingPathComponent(safeName)
             do {
                 try fm.copyItem(at: attachment.cacheURL, to: destURL)
+                copied.append(destURL)
             } catch {
                 logger.error("📎[QUEUE-DRAIN]   FAILED to copy \(attachment.cacheURL.lastPathComponent) → \(destURL.path): \(error.localizedDescription)")
-                continue
+                onFailure(attachment.fileName)
+                return ([], [])
             }
             try? fm.setAttributes([.creationDate: fileDate, .modificationDate: fileDate], ofItemAtPath: destURL.path)
             let linuxPath = "/var/psyche/attachments/uploads/\(safeName)"
@@ -777,9 +787,10 @@ extension AIChatViewModel {
             // [T-ios-attachment-oom-bg-kill] Only IMAGES need bytes in memory
             // (resize/inline). Non-image attachments are already persisted above.
             guard attachment.kind == .image else { continue }
-            guard let data = try? Data(contentsOf: attachment.cacheURL) else {
+            guard let data = try? Data(contentsOf: destURL), !data.isEmpty else {
                 logger.error("📎[QUEUE-DRAIN]   image load failed (kept on disk) \(attachment.cacheURL.path)")
-                continue
+                onFailure(attachment.fileName)
+                return ([], [])
             }
 
             if attachment.kind == .image {
@@ -825,6 +836,7 @@ extension AIChatViewModel {
             ))
         }
 
+        complete = true
         return (parts, metas)
     }
 }

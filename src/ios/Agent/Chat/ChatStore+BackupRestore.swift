@@ -161,7 +161,8 @@ extension ChatStore {
                         // restore so a restored package keeps its attribution.
                         // nil for packages written before the fields existed.
                         modelId: String? = nil, modelDisplayName: String? = nil,
-                        providerType: String? = nil, providerInstanceId: String? = nil) -> RestoreOutcome {
+                        providerType: String? = nil, providerInstanceId: String? = nil,
+                        errorInfo: String? = nil, reasoningEchoJSON: String? = nil) -> RestoreOutcome {
         var exists = false
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, "SELECT id FROM sessions WHERE id = ?", -1, &stmt, nil) == SQLITE_OK {
@@ -188,11 +189,24 @@ extension ChatStore {
         // computed from parts_json by the same SQL expression the sync backfill
         // uses, so restored rows behave identically in listSessions.
         let sql = """
-            INSERT OR REPLACE INTO messages
+            INSERT INTO messages
               (id, session_id, role, parts_json, created_at, token_usage, sort_order,
                reasoning_content, stream_interrupt_count, updated_at, part_flags,
-               model_id, model_display_name, provider_type, provider_instance_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \(Self.partFlagsSQLExpr("?4")), ?, ?, ?, ?)
+               model_id, model_display_name, provider_type, provider_instance_id, error_info, reasoning_echo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \(Self.partFlagsSQLExpr("?4")), ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              session_id = excluded.session_id, role = excluded.role,
+              parts_json = excluded.parts_json, created_at = excluded.created_at,
+              token_usage = excluded.token_usage, sort_order = excluded.sort_order,
+              reasoning_content = excluded.reasoning_content,
+              stream_interrupt_count = excluded.stream_interrupt_count,
+              updated_at = excluded.updated_at, part_flags = excluded.part_flags,
+              model_id = COALESCE(excluded.model_id, messages.model_id),
+              model_display_name = COALESCE(excluded.model_display_name, messages.model_display_name),
+              provider_type = COALESCE(excluded.provider_type, messages.provider_type),
+              provider_instance_id = COALESCE(excluded.provider_instance_id, messages.provider_instance_id),
+              error_info = COALESCE(excluded.error_info, messages.error_info),
+              reasoning_echo = COALESCE(excluded.reasoning_echo, messages.reasoning_echo)
             """
         var ins: OpaquePointer?
         var outcome: RestoreOutcome = localUpdated == nil ? .inserted : .updated
@@ -211,10 +225,14 @@ extension ChatStore {
             bindText(ins, 12, modelDisplayName)
             bindText(ins, 13, providerType)
             bindText(ins, 14, providerInstanceId)
+            bindText(ins, 15, errorInfo)
+            bindText(ins, 16, reasoningEchoJSON)
             if sqlite3_step(ins) != SQLITE_DONE {
                 logger.warning("[Restore] message insert failed id=\(id.prefix(8)): \(String(cString: sqlite3_errmsg(db)))")
                 outcome = .skippedNoParent
             }
+        } else {
+            outcome = .skippedNoParent
         }
         sqlite3_finalize(ins)
         return outcome

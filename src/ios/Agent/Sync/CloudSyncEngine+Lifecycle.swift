@@ -225,6 +225,19 @@ extension CloudSyncEngine {
                     await ChatStore.shared.clearDirtyRecord(recordName: recordName)
                     continue
                 }
+                if dirty.operation != "delete" {
+                    switch await ChatStore.shared.ordinaryUploadScope(
+                        recordType: dirty.recordType, recordId: dirty.recordId
+                    ) {
+                    case .roomExecution, .missing:
+                        await ChatStore.shared.clearDirtyRecord(
+                            recordName: "\(dirty.recordType):\(dirty.recordId)",
+                            ifOperation: dirty.operation, ifCreatedAtAtMost: dirty.createdAt)
+                        continue
+                    case .unavailable: continue
+                    case .ordinary, .unrelated: break
+                    }
+                }
                 if dirty.operation == "delete" {
                     // Sync the deletion to CloudKit so the cloud record is removed.
                     // Other devices will receive the deletion but won't delete local data —

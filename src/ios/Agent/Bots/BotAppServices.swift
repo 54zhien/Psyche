@@ -60,6 +60,8 @@ final class BotAppServices {
             routineDriver = BotRoutineTickDriver(engine: routineEngine, interval: 30)
         }
         routineDriver?.start()
+        let engine = routineEngine
+        Task { try? await engine.runStartupRoutines() }
         memoryUpkeepService.start()
         BotAPIService.shared.start()
         let coordinator = BotHandoffCoordinator.shared
@@ -168,7 +170,14 @@ final class BotAppServices {
             ) else {
                 return unavailable("Calendar permission was not granted.")
             }
-            guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+            let status = EKEventStore.authorizationStatus(for: .event)
+            let hasCalendarAccess: Bool
+            if #available(iOS 17.0, *) {
+                hasCalendarAccess = status == .fullAccess
+            } else {
+                hasCalendarAccess = status == .authorized
+            }
+            guard hasCalendarAccess else {
                 return unavailable("Full calendar access is required. Grant calendar access before running this routine.")
             }
         }
@@ -227,7 +236,8 @@ final class BotAppServices {
             roomId: post.roomId,
             fromBot: bot,
             text: post.text,
-            triggerResponders: false
+            triggerResponders: !post.mentions.isEmpty,
+            explicitMentionIds: post.mentions
         )
         guard outcome.ok else {
             throw BotRoutineFireError.setup(outcome.message)

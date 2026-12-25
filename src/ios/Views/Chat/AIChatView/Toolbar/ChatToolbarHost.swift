@@ -150,7 +150,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
                 UIAction(title: AppLocalized("Force iCloud Sync"),
                          image: PsycheIcon.cloudUpload.uiImage(pointSize: menuIconPointSize),
                          attributes: disabled) { _ in coordinator.parent.onForceSync() },
-                UIAction(title: AppLocalized("Force Pull Messages"),
+                UIAction(title: AppLocalized("Merge iCloud Messages"),
                          image: PsycheIcon.cloudDownload.uiImage(pointSize: menuIconPointSize),
                          attributes: disabled) { _ in coordinator.parent.onForcePull() },
             ]))

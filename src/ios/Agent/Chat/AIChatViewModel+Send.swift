@@ -34,7 +34,7 @@ extension AIChatViewModel {
     func send(overrideText: String? = nil, submittedAttachments: [InputAttachment] = []) {
         settlePendingStop(before: "send")  // [T-stop-cleanup-before-new-turn]
         // Read-only mode — cannot send messages
-        guard remoteDeviceId == nil else { return }
+        guard remoteDeviceId == nil, !isTruncatingForRetry else { return }
         // Every `inputText = ""` below is guarded by this: the composer is
         // emptied only when the composer is what was sent.
         let usingComposer = overrideText == nil
@@ -51,7 +51,10 @@ extension AIChatViewModel {
         // files are sent. `canSend` already blocks sending while anything loads,
         // so in practice this just prunes failed chips the user left in place.
         if usingComposer && hasLoadingAttachments { return }
-        if usingComposer { attachments.removeAll { $0.loadState != .ready } }
+        if let failed = (usingComposer ? attachments : submittedAttachments).first(where: { $0.loadState != .ready }) {
+            errorMessage = AppLocalized("Attachment unavailable") + " · " + failed.fileName
+            return
+        }
 
         // [T-paste-mediaref] The draft's `[Pasted#N]` literals are NO LONGER
         // expanded here. They now survive into agentHistory and the stored
@@ -366,7 +369,13 @@ extension AIChatViewModel {
 
             // Copy attachment files to session uploads dir and build metadata
             let fm = FileManager.default
-            let sid = self.sessionId ?? "unknown"
+            guard let sid = self.sessionId else {
+                rejectSend(AppLocalized("Could not save message. Nothing was sent."))
+                return
+            }
+            var copied: [URL] = []
+            var keepUploads = false
+            defer { if !keepUploads { for url in copied { try? fm.removeItem(at: url) } } }
             let uploadsDir = Self.psycheUploadsDir(for: sid)
             try? fm.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
 
@@ -397,9 +406,13 @@ extension AIChatViewModel {
                 let fileExists = fm.fileExists(atPath: attachment.cacheURL.path)
                 logger.info("📎[SEND-ASYNC] attachment[\(i)] kind=\(String(describing: attachment.kind)) file=\(attachment.fileName) cacheExists=\(fileExists)")
 
-                guard fileExists else {
+                guard fileExists, !attachment.fileName.isEmpty,
+                      attachment.fileName == (attachment.fileName as NSString).lastPathComponent,
+                      attachment.fileName != ".", attachment.fileName != "..",
+                      (try? attachment.cacheURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                     logger.error("📎[SEND-ASYNC]   FAILED — source missing at \(attachment.cacheURL.path)")
-                    continue
+                    rejectSend(AppLocalized("Attachment unavailable") + " · " + attachment.fileName)
+                    return
                 }
 
                 // [T-ios-attachment-oom-bg-kill] Read file metadata (date + size)
@@ -423,9 +436,11 @@ extension AIChatViewModel {
                 // uniqueFileName already guarantees a fresh name, so no clobber.
                 do {
                     try fm.copyItem(at: attachment.cacheURL, to: destURL)
+                    copied.append(destURL)
                 } catch {
                     logger.error("📎[SEND-ASYNC]   FAILED to copy \(attachment.cacheURL.lastPathComponent) → \(destURL.path): \(error.localizedDescription)")
-                    continue
+                    rejectSend(AppLocalized("Attachment unavailable") + " · " + attachment.fileName)
+                    return
                 }
                 try? fm.setAttributes([.creationDate: fileDate, .modificationDate: fileDate], ofItemAtPath: destURL.path)
                 let linuxPath = "/var/psyche/attachments/uploads/\(safeName)"
@@ -439,9 +454,10 @@ extension AIChatViewModel {
                 // them into RAM. Images are small (camera/screenshot/photo), so
                 // loading them here is bounded and safe.
                 guard attachment.kind == .image else { continue }
-                guard let data = try? Data(contentsOf: attachment.cacheURL) else {
+                guard let data = try? Data(contentsOf: destURL), !data.isEmpty else {
                     logger.error("📎[SEND-ASYNC]   image load failed (kept on disk) \(attachment.cacheURL.path)")
-                    continue
+                    rejectSend(AppLocalized("Attachment unavailable") + " · " + attachment.fileName)
+                    return
                 }
 
                 // For images: send a resized + size-budgeted copy to the
@@ -597,6 +613,7 @@ extension AIChatViewModel {
                 rejectSend(AppLocalized("Could not save message. Nothing was sent."))
                 return
             }
+            keepUploads = true
             Self.cleanupAttachmentFiles(pendingAttachments)
             if let editID, let editIdx = self.messages.firstIndex(where: { $0.id == editID }),
                let pending = self.messages.firstIndex(where: { $0.id == userMsg.id }), editIdx < pending {

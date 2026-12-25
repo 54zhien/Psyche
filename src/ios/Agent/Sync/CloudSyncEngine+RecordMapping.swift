@@ -14,6 +14,12 @@ extension CloudSyncEngine {
             logger.warning("[CloudSync] buildCKRecord called with empty type or id")
             return nil
         }
+        // Legacy v1 queues can outlive the settings or app version that
+        // created them. Never build an ordinary record for a room worker.
+        switch await ChatStore.shared.ordinaryUploadScope(recordType: type, recordId: id) {
+        case .roomExecution, .missing, .unavailable: return nil
+        case .ordinary, .unrelated: break
+        }
         let recordName = "\(type):\(id)"
         let zoneID = CKRecordZone.ID(zoneName: DeviceIdentity.zoneName)
         // CKRecord.ID throws NSException (not Swift Error) for invalid recordName —

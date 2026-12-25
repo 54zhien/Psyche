@@ -33,7 +33,10 @@ extension AIChatViewModel {
                 let directory = Self.psycheUploadsDir(for: sid)
                 try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let mounted = processAttachments(files, uploadsDir: directory,
-                    nowStr: ISO8601DateFormatter().string(from: bubble.timestamp))
+                    nowStr: ISO8601DateFormatter().string(from: bubble.timestamp)) { name in
+                    bubble.error = AppLocalized("Attachment unavailable") + " · " + name
+                }
+                guard mounted.metas.count == files.count else { return nil }
                 parts += mounted.parts
                 bubble.attachments = mounted.metas + pasted.metas
             }
@@ -87,7 +90,12 @@ extension AIChatViewModel {
             }
             bubble.awaitingHistoryEntry = false
             guard let prepared, sessionId == prepared.raw.sessionId else {
-                bubble.error = AppLocalized("Unable to save this message. Please resend.")
+                bubble.error = bubble.error ?? AppLocalized("Unable to save this message. Please resend.")
+                if !bubble.inputAttachments.isEmpty, editingMessageIndex == nil {
+                    inputText = [bubble.content, inputText].filter { !$0.isEmpty }.joined(separator: "\n")
+                    attachments.insert(contentsOf: bubble.inputAttachments, at: 0)
+                    bubble.inputAttachments = []
+                }
                 errorMessage = bubble.error
                 continue
             }

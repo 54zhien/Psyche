@@ -64,6 +64,12 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
 
     deinit { imageLoad?.cancel() }
     private var isLoading = false
+    private var remoteLoadApproved = false
+    private var blockedRemoteURL: URL? {
+        guard let url = URL(string: source), ChatImageLoader.isRemote(url),
+              !remoteLoadApproved, !ChatImageLoader.autoLoad else { return nil }
+        return url
+    }
     /// Set when a psyche:// file was not found; allows retry on next render.
     private var fileNotFound = false
     /// Number of file-not-found retries remaining (prevents infinite polling).
@@ -394,6 +400,7 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
     }
 
     func beginLoadingIfNeeded() {
+        guard blockedRemoteURL == nil else { return }
         // Canonicalize scheme-less / relative sources to psyche://workspace/…
         // so the rest of the pipeline (cache key, resolve, fingerprint)
         // treats them uniformly. Agents writing plain markdown like
@@ -648,6 +655,21 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
         bg.clipsToBounds = true
         container.addSubview(bg)
 
+        if let url = blockedRemoteURL {
+            let load = UIButton(type: .system)
+            load.frame = bg.bounds
+            load.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            load.setTitle(AppLocalized("Load image") + " · " + (url.host ?? ""), for: .normal)
+            load.titleLabel?.lineBreakMode = .byTruncatingMiddle
+            load.addAction(UIAction { [weak self, weak load] _ in
+                guard let self else { return }
+                self.remoteLoadApproved = true
+                load?.isEnabled = false
+                self.beginLoadingIfNeeded()
+            }, for: .touchUpInside)
+            bg.addSubview(load)
+            return container
+        }
         let icon = UIImageView(image: PsycheIcon.uiImage(for: "photo", pointSize: 32))
         icon.tintColor = .tertiaryLabel
         icon.sizeToFit()
@@ -656,7 +678,11 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
 
         let filename = source.components(separatedBy: "/").last ?? source
         let label = UILabel()
-        label.text = filename
+        if let url = URL(string: source), ChatImageLoader.isRemote(url) {
+            label.text = url.host
+        } else {
+            label.text = filename
+        }
         label.font = .systemFont(ofSize: 12)
         label.textColor = .secondaryLabel
         label.textAlignment = .center

@@ -108,7 +108,9 @@ extension AIChatView {
             CollectionViewMessageListV3(
                 vm: vm,
                 replyOnly: true,
-                onRetryMessage: { vm.retryFromMessage($0); vm.forceScrollToBottom.send() },
+                onRetryMessage: { id in
+                    Task { if await vm.retryFromMessage(id) { vm.forceScrollToBottom.send() } }
+                },
                 // [T-ios-assistant-header-open-soul] Routed through the same
                 // handler every `psyche://` link in the transcript uses, so the
                 // identity row and an agent-authored

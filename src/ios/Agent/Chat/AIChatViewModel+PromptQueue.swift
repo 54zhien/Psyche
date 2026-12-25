@@ -128,6 +128,33 @@ extension AIChatViewModel {
     /// [T-ios-concurrent-stop-double-request]
     /// `internal` (not `private`) so `compactAndSend` in the +Compaction
     /// extension file can drain through this same path after a compact.
+    /// Stage the whole group before consuming a paste or publishing any
+    /// attached files. A partial group must never reach a model.
+    private func stageQueueFiles(_ queued: [QueuedPrompt], in directory: URL, stamp: String)
+        -> [UUID: (parts: [AgentContentPart], metas: [AttachmentMeta])]? {
+        var staged: [UUID: (parts: [AgentContentPart], metas: [AttachmentMeta])] = [:]
+        for prompt in queued where !prompt.attachments.isEmpty {
+            var failed = ""
+            let files = processAttachments(prompt.attachments, uploadsDir: directory, nowStr: stamp) { failed = $0 }
+            guard files.metas.count == prompt.attachments.count else {
+                for existing in staged.values {
+                    for meta in existing.metas {
+                        let name = (meta.path as NSString).lastPathComponent
+                        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+                    }
+                }
+                let reason = AppLocalized("Attachment unavailable") + " · " + failed
+                errorMessage = reason
+                for row in messages where queued.contains(where: { $0.id == row.queuedPromptId }) {
+                    row.error = reason
+                }
+                return nil
+            }
+            staged[prompt.id] = files
+        }
+        return staged
+    }
+
     func drainQueuedPrompts() async {
         guard !self.isDrainingQueue else {
             logger.info("📨[DRAIN] Already draining in another task — skipping duplicate drain")
@@ -218,13 +245,12 @@ extension AIChatViewModel {
                 let nowStr = isoFmt.string(from: Date())
                 try? FileManager.default.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
 
+                guard let staged = self.stageQueueFiles(queued, in: uploadsDir, stamp: nowStr) else { break }
                 var combinedParts: [AgentContentPart] = []
                 var drainPastedParts: [String: [ContentPart]] = [:]
                 for prompt in queued {
-                    if !prompt.attachments.isEmpty {
-                        let (attParts, attMetas) = self.processAttachments(prompt.attachments, uploadsDir: uploadsDir, nowStr: nowStr)
+                    if let (attParts, attMetas) = staged[prompt.id] {
                         combinedParts.append(contentsOf: attParts)
-                        Self.cleanupAttachmentFiles(prompt.attachments)
                         if let chatMsg = self.messages.first(where: { $0.queuedPromptId == prompt.id }) {
                             chatMsg.attachments = attMetas
                             chatMsg.inputAttachments = []
@@ -277,6 +303,7 @@ extension AIChatViewModel {
                 }
                 if let pid = await self.persistAgentMessage(queueAgentMsg, pastedParts: drainPastedParts), qIdx < self.agentHistory.count {
                     self.agentHistory[qIdx].dbMessageId = pid
+                    for prompt in queued { Self.cleanupAttachmentFiles(prompt.attachments) }
                 } else {
                     self.agentHistory.removeAll { $0.anchorId == queueAgentMsg.anchorId }
                     self.errorMessage = AppLocalized("Could not save message. Nothing was sent.")
@@ -398,13 +425,12 @@ extension AIChatViewModel {
         let qNowStr = qIsoFormatter.string(from: Date())
         try? FileManager.default.createDirectory(at: qUploadsDir, withIntermediateDirectories: true)
 
+        guard let staged = stageQueueFiles(queued, in: qUploadsDir, stamp: qNowStr) else { return .none }
         var qCombinedParts: [AgentContentPart] = []
         var qPastedParts: [String: [ContentPart]] = [:]
         for prompt in queued {
-            if !prompt.attachments.isEmpty {
-                let (attParts, attMetas) = processAttachments(prompt.attachments, uploadsDir: qUploadsDir, nowStr: qNowStr)
+            if let (attParts, attMetas) = staged[prompt.id] {
                 qCombinedParts.append(contentsOf: attParts)
-                Self.cleanupAttachmentFiles(prompt.attachments)
                 // Update the corresponding ChatMessage so attachment thumbnails appear in the UI
                 if let chatMsg = messages.first(where: { $0.queuedPromptId == prompt.id }) {
                     chatMsg.attachments = attMetas
@@ -473,6 +499,7 @@ extension AIChatViewModel {
         }
         if let pid = await persistAgentMessage(queueMsg, snapshots: [:], pastedParts: qPastedParts), queueIdx < agentHistory.count {
             agentHistory[queueIdx].dbMessageId = pid
+            for prompt in queued { Self.cleanupAttachmentFiles(prompt.attachments) }
         } else {
             agentHistory.removeAll { $0.anchorId == queueMsg.anchorId }
             errorMessage = AppLocalized("Could not save message. Nothing was sent.")

@@ -2,18 +2,67 @@ import Foundation
 import SQLite3
 
 extension ChatStore {
-    func roomCloudVersion(_ id: String) -> String? {
-        var stmt: OpaquePointer?
-        defer { sqlite3_finalize(stmt) }
-        guard sqlite3_prepare_v2(db, "SELECT last_version FROM bot_room_cloud_state WHERE room_id = ?",
-                                 -1, &stmt, nil) == SQLITE_OK else { return nil }
-        bindText(stmt, index: 1, value: id)
-        return sqlite3_step(stmt) == SQLITE_ROW ? Self.colText(stmt, 0) : nil
+    struct RoomCloudCheckpoint {
+        let version: String
+        let revision: Int64
+        let verifiedAt: Double
+        let filePolicy: String
     }
 
-    func markRoomSynced(_ id: String, version: String) {
+    func roomCloudCheckpoint(_ id: String, account: String) -> RoomCloudCheckpoint? {
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql = "SELECT last_version, local_revision, verified_at, file_policy FROM bot_room_cloud_accounts WHERE account_id = ? AND room_id = ?"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        bindText(stmt, index: 1, value: account)
+        bindText(stmt, index: 2, value: id)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return RoomCloudCheckpoint(version: Self.colText(stmt, 0),
+                                   revision: sqlite3_column_int64(stmt, 1),
+                                   verifiedAt: sqlite3_column_double(stmt, 2),
+                                   filePolicy: Self.colText(stmt, 3))
+    }
+
+    func roomSyncRevision(_ id: String) -> Int64 {
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, "SELECT revision FROM bot_room_sync_revisions WHERE room_id = ?",
+                                 -1, &stmt, nil) == SQLITE_OK else { return -1 }
+        bindText(stmt, index: 1, value: id)
+        let result = sqlite3_step(stmt)
+        if result == SQLITE_ROW { return sqlite3_column_int64(stmt, 0) }
+        return result == SQLITE_DONE ? 0 : -1
+    }
+
+    func migrateLegacyRoomCheckpoints(account: String) -> Bool {
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql = """
+            INSERT OR IGNORE INTO bot_room_cloud_accounts
+                (account_id, room_id, last_version, local_revision, verified_at, file_policy)
+            SELECT ?, room_id, last_version, -1, 0, '' FROM bot_room_cloud_state
+            """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        bindText(stmt, index: 1, value: account)
+        return sqlite3_step(stmt) == SQLITE_DONE
+    }
+
+    func markRoomSynced(_ id: String, account: String, version: String, revision: Int64, filePolicy: String) {
         guard getRoom(id) != nil else { return }
-        roomWrite("INSERT OR REPLACE INTO bot_room_cloud_state VALUES (?,?)", [id, version])
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql = """
+            INSERT OR REPLACE INTO bot_room_cloud_accounts
+            (account_id, room_id, last_version, local_revision, verified_at, file_policy) VALUES (?, ?, ?, ?, ?, ?)
+            """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        bindText(stmt, index: 1, value: account)
+        bindText(stmt, index: 2, value: id)
+        bindText(stmt, index: 3, value: version)
+        sqlite3_bind_int64(stmt, 4, revision)
+        sqlite3_bind_double(stmt, 5, Date().timeIntervalSince1970)
+        bindText(stmt, index: 6, value: filePolicy)
+        sqlite3_step(stmt)
     }
 
     func deletedRoomIDs() -> Set<String> {

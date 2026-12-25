@@ -857,5 +857,21 @@ enum BotRoomEngineChecks {
         rooms.record(threadId: "t6", botId: "scout", tokens: 10_000, window: 100_000)
         rooms.forget(threadId: "t6")
         expect(rooms.forThread("t6") == nil, "forget clears thread")
+
+        let earlier = BotRoomContext.includingEarlierReplies(
+            in: ["Q1"], replies: [(triggerId: "Q1", message: "A1"), (triggerId: "Q2", message: "B1")],
+            id: { $0 }
+        )
+        expect(earlier == ["Q1", "A1"], "queued question includes earlier answer and excludes its own round")
+        let noDuplicates = BotRoomContext.includingEarlierReplies(
+            in: ["Q1", "A1"], replies: [(triggerId: "Q1", message: "A1")], id: { $0 }
+        )
+        expect(noDuplicates == ["Q1", "A1"], "existing answers are not duplicated")
+        rooms.record(threadId: "warm", botId: "A", tokens: 95, window: 100)
+        rooms.record(threadId: "warm", botId: "B", tokens: 25, window: 100)
+        let warm = BotRoomContextSettings(roomCompactAt: 0.9, roomSessions: true)
+        expect(rooms.dispatch(threadId: "warm", botId: "A", settings: warm)?.reason == .threshold,
+               "configured threshold resets the matching Bot")
+        expect(rooms.forThread("warm")?["B"]?.tokens == 25, "warm sessions retain other Bots' readings")
     }
 }

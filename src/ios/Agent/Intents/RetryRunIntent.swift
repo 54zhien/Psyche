@@ -60,7 +60,17 @@ struct RetryRunIntent: AppIntent {
         // Note this deliberately does NOT set `sessionSource = "shortcut"`: this
         // session may have been created by hand in the app, and that tag also
         // drives near-capacity auto-compaction.
-        vm.suppressGeneralCompletionNotification = true
+        let priorSuppression = vm.suppressGeneralCompletionNotification
+        var started = false
+        defer {
+            if !started {
+                vm.suppressGeneralCompletionNotification = priorSuppression
+                ShortcutRunTracker.markCompleted(recordId: pendingId, reason: "retry.notStarted")
+                if eagerResult.armed && !vm.isProcessing {
+                    SessionActivityTracker.shared.setInactive(session.id, source: "RetryRunIntent.notStarted")
+                }
+            }
+        }
         // [T-headless-mount-activation] Resolve external folder mounts and
         // WAIT for them before any agent work (issue #335).
         //
@@ -94,44 +104,13 @@ struct RetryRunIntent: AppIntent {
         }
 
         // Find user messages
-        let userMessages = vm.messages.filter { $0.role == .user }
-        guard !userMessages.isEmpty else {
-            // [T-shortcuts-diag-and-pending] Early-return before any agent
-            // work — clear the pending marker so the next foreground scan
-            // doesn't flag this as orphaned.
-            ShortcutRunTracker.markCompleted(recordId: pendingId, reason: "earlyReturn.noUserMessages")
-            // [T-ios-session-status-mismatch] The eager setActive above added
-            // this session id to the tracker before we knew we'd bail. The VM
-            // sink pairs setActive/setInactive on $isProcessing transitions,
-            // but we're returning without ever flipping isProcessing → the
-            // sink never fires setInactive and the tracker leaks a phantom
-            // "running" session (home spinner stuck, chat.session.status
-            // false-positive). Drop it here.
-            if eagerResult.armed {
-                SessionActivityTracker.shared.setInactive(session.id,
-                    source: "RetryRunIntent.eager.earlyReturnNoUserMessages")
-            }
+        let entities = await UserMessageEntity.loadFromDB(sessionId: session.id, sessionTitle: session.displayName)
+        guard !entities.isEmpty else {
             return .result(
                 value: SendPromptResult(sessionId: session.id, modelName: "N/A", status: "Error", isNewSession: false),
                 dialog: IntentDialog(stringLiteral: AppLocalized("No user messages found in this session."))
             )
         }
-
-        // Build entity list from this session's user messages
-        let sessionTitle = session.displayName
-        let entities = userMessages.enumerated().map { idx, msg -> UserMessageEntity in
-            let text = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            let preview = text.isEmpty ? "(attachment)" : String(text.prefix(80))
-            return UserMessageEntity(
-                id: "\(session.id):\(idx)",
-                sessionId: session.id,
-                preview: preview,
-                index: idx + 1,
-                sessionTitle: sessionTitle
-            )
-        }
-
-        // Resolve which message to retry from
         let chosenEntity: UserMessageEntity
         try SessionLockStore.shared.requireShortcutAccess(session.id)
         if let provided = message {
@@ -147,14 +126,17 @@ struct RetryRunIntent: AppIntent {
         }
 
         // Map entity index back to ChatMessage
-        let targetIdx = chosenEntity.index - 1
-        let targetMessage: ChatMessage
-        if targetIdx >= 0 && targetIdx < userMessages.count {
-            targetMessage = userMessages[targetIdx]
-        } else {
-            targetMessage = userMessages.last!
+        try SessionLockStore.shared.requireShortcutAccess(session.id)
+        let stale = NSError(domain: "Psyche.Retry", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: AppLocalized("Conversation changed. Select the message again.")])
+        guard !vm.isProcessing, vm.sessionId == session.id, chosenEntity.sessionId == session.id,
+              let key = UserMessageEntity.decode(chosenEntity.id), key.session == session.id,
+              entities.contains(where: { $0.id == chosenEntity.id && $0.preview == chosenEntity.preview }) else { throw stale }
+        let targets = vm.messages.filter { bubble in
+            guard bubble.role == .user, !bubble.awaitingHistoryEntry, let anchor = bubble.historyAnchorId else { return false }
+            return vm.agentHistory.contains { $0.anchorId == anchor && $0.dbMessageId == key.message }
         }
-
+        guard targets.count == 1, let targetMessage = targets.first else { throw stale }
         let promptPreview = String(targetMessage.content.prefix(50))
 
         // Convert intent files to InputAttachments for replacement (if provided)
@@ -167,7 +149,10 @@ struct RetryRunIntent: AppIntent {
         }
 
         // Retry from that message (replacement attachments override the original ones)
-        vm.retryFromMessage(targetMessage.id, replacementAttachments: replacementAttachments)
+        vm.suppressGeneralCompletionNotification = true
+        guard await vm.retryFromMessage(targetMessage.id, replacementAttachments: replacementAttachments,
+                                       expectedMessageID: key.message) else { throw stale }
+        started = true
 
         let sid = vm.sessionId ?? session.id
 
@@ -199,6 +184,7 @@ struct RetryRunIntent: AppIntent {
             // [T-shortcuts-diag-and-pending] Loop finished.
             ShortcutRunTracker.markCompleted(recordId: pendingId, reason: "waitForResult.done")
 
+            try SessionLockStore.shared.requireShortcutAccess(sid)
             let responseText = SendPromptIntent.extractResponseText(from: vm)
 
             // Per-run opt-out. ANDs with the app-wide toggle, which
