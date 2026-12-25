@@ -31,7 +31,7 @@ struct BloubStyle: Equatable {
 
     // Same contrast thresholds and sRGB linearisation as Bloub Playground.
     static func luminance(of hex: String) -> Double {
-        let rgb = UInt32(hex.dropFirst(), radix: 16) ?? 0x8b5cf6
+        let rgb = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x8b5cf6
         func channel(_ shift: Int) -> Double {
             let x = Double((rgb >> shift) & 255) / 255
             return x <= 0.04045 ? x/12.92 : pow((x + 0.055)/1.055, 2.4)
@@ -43,6 +43,13 @@ struct BloubStyle: Equatable {
         color(luminance(of: hex) > (dark ? 0.12 : 0.4) ? "#222431" : "#F1F3FE")
     }
 
+    /// Preserve the saved paint, even for a black avatar on the dark canvas.
+    /// This line follows the original path independently of the group cutout.
+    static func edge(for hex: String, dark: Bool) -> UIColor? {
+        guard dark, luminance(of: hex) < 0.032 else { return nil }
+        return color("#858891")
+    }
+
     let shape: BotAvatarShape
     let expression: BotAvatarExpression
     let ink: UIColor
@@ -51,4 +58,8 @@ struct BloubStyle: Equatable {
     let scale: CGFloat
     let border: UIColor
     let width: CGFloat
+    var edgeInk: UIColor? = nil
+
+    var edgeWidth: CGFloat { min(1.05, max(0.7, size * 0.016)) }
+    var particleInk: UIColor { edgeInk == nil ? ink : paper }
 }

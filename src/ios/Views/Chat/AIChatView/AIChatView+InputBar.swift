@@ -13,13 +13,29 @@
 import AVFoundation
 import AVKit
 import Combine
-import GameController
 import PhotosUI
 import QuickLook
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
+
+/// Limit keyboard animation to the margin on systems that support scoped
+/// animation. Older systems retain the value-based animation API.
+private struct ComposerKeyboardBottomInset: ViewModifier {
+    let bottom: CGFloat
+    let animation: Animation?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.animation(animation) { $0.padding(.bottom, bottom) }
+        } else {
+            content
+                .padding(.bottom, bottom)
+                .animation(animation, value: bottom)
+        }
+    }
+}
 
 extension AIChatView {
     // MARK: - Input keyboard handlers (extracted to avoid inflating the
@@ -106,10 +122,11 @@ extension AIChatView {
     }
 
     var inputBar: some View {
+        // Focus can precede the keyboard frame notification by several frames.
+        // Only move the bottom margin when the keyboard actually changes,
+        // so its animation follows the system safe-area transition.
         let raised = !voiceInputActive && speechManager.state != .recording
-            && (composerAttachmentPanel.keyboardExpected
-                || (inputFocused && (composerAttachmentPanel.keyboardVisible || GCKeyboard.coalesced != nil))
-                || composerAttachmentPanel.keyboardReservation > 0)
+            && (composerAttachmentPanel.keyboardVisible || composerAttachmentPanel.keyboardReservation > 0)
         let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && maxContentWidth == nil
         let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: raised)
         let showsSend = showsComposerSendControl
@@ -208,8 +225,10 @@ extension AIChatView {
             .frame(maxWidth: maxContentWidth)
             .padding(.horizontal, insets.leading)
             .padding(.top, PsycheSpacing.xs)
-            .padding(.bottom, insets.bottom)
-            .animation(reduceMotion ? nil : composerAttachmentPanel.raisedAnimation, value: raised)
+            .modifier(ComposerKeyboardBottomInset(
+                bottom: insets.bottom,
+                animation: reduceMotion ? nil : composerAttachmentPanel.raisedAnimation
+            ))
             // Include the floating notice in the existing composer measurement.
             // Keyboard and attachment changes then keep the last bubble visible.
             .modifier(ConversationRecoveryNotice(vm: vm, maxWidth: maxContentWidth, horizontalInset: insets.leading) {

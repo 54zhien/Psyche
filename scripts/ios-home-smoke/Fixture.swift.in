@@ -19,6 +19,8 @@ struct FixtureApp: App {
             if ProcessInfo.processInfo.arguments.contains("-checkIntelligentUI")
                 || ProcessInfo.processInfo.arguments.contains("-checkIntelligentUIOff") {
                 IntelligentUIFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkDarkPortraits") {
+                DarkPortraitFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkComposer") {
                 ComposerGeometryFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkFilePaths") {

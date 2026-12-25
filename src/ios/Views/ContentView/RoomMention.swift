@@ -68,7 +68,7 @@ struct RoomMention: Equatable, Identifiable {
     func portrait(dark: Bool, scale: CGFloat, size: CGFloat) async -> UIImage {
         let style = BloubStyle(shape: shape, expression: expression, ink: BloubStyle.color(hex),
                                paper: BloubStyle.paper(for: hex, dark: dark), size: size,
-                               scale: scale, border: .clear, width: 0)
+                               scale: scale, border: .clear, width: 0, edgeInk: BloubStyle.edge(for: hex, dark: dark))
         return await BloubEngine.Still(style, .idle).load()
     }
 }

@@ -9,6 +9,7 @@ struct BloubAvatar: View {
     var ringWidth: CGFloat? = nil
     var activity: BloubActivity = .idle
     var live: Bool? = nil
+    var thinkingPose = false
     var shape: BotAvatarShape?
     var expression: BotAvatarExpression?
     var hex: String?
@@ -30,10 +31,11 @@ struct BloubAvatar: View {
         let style = BloubStyle(shape: shape ?? bot?.flatShape ?? .ghost,
                                expression: expression ?? bot?.flatExpression ?? .curious,
                                ink: BloubStyle.color(color), paper: BloubStyle.paper(for: color, dark: scheme == .dark),
-                               size: canvas, scale: displayScale, border: ring, width: ringWidth ?? 0)
+                               size: canvas, scale: displayScale, border: ring, width: ringWidth ?? 0,
+                               edgeInk: BloubStyle.edge(for: color, dark: scheme == .dark))
         Group {
             if !snapshot && !reduceMotion && (live ?? (size >= 40 || activity != .idle)) {
-                AnimatedPortrait(style: style, activity: activity, identity: botID ?? name,
+                AnimatedPortrait(style: style, activity: activity, identity: botID ?? name, thinkingPose: thinkingPose,
                                  enabled: scene == .active)
             } else if snapshot {
                 Image(uiImage: BloubEngine.Still(style, activity).snapshot()).resizable()
@@ -104,12 +106,13 @@ private struct AnimatedPortrait: UIViewRepresentable {
     let style: BloubStyle
     let activity: BloubActivity
     let identity: String
+    let thinkingPose: Bool
     let enabled: Bool
 
     func makeUIView(context: Context) -> BloubMotionView { BloubMotionView(frame: .zero) }
 
     func updateUIView(_ view: BloubMotionView, context: Context) {
-        view.update(style: style, activity: activity, identity: identity, enabled: enabled)
+        view.update(style: style, activity: activity, identity: identity, thinkingPose: thinkingPose, enabled: enabled)
     }
 }
 
@@ -119,12 +122,7 @@ struct BloubPillPortrait: View {
     let bot: BotProfile
     let size: CGFloat
     let mode: BloubActivity
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var poseIndex = 0
-    private let bodyPoses: [BloubActivity] = [.wide, .wink, .egg, .hexagon]
-
-    private var cyclesBody: Bool {
-        guard !reduceMotion else { return false }
+    private var thinking: Bool {
         switch mode {
         case .thinking, .play, .orbit, .hexagon, .swirl, .comet: return true
         default: return false
@@ -133,17 +131,7 @@ struct BloubPillPortrait: View {
 
     var body: some View {
         BloubAvatar(name: bot.name, size: size, botID: bot.id,
-                    activity: cyclesBody ? bodyPoses[poseIndex] : (mode == .thinking ? .idle : mode), live: true,
+                    activity: thinking ? .idle : mode, live: true, thinkingPose: thinking,
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
-            .task(id: cyclesBody) {
-                guard cyclesBody else { poseIndex = 0; return }
-                while !Task.isCancelled {
-                    let duration = bodyPoses[poseIndex].duration
-                    do { try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000)) }
-                    catch { return }
-                    guard !Task.isCancelled else { return }
-                    poseIndex = (poseIndex + 1) % bodyPoses.count
-                }
-            }
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 struct RoomReplyIndicator: View {
     let participants: [BotProfile]
     let speakerID: String?
+    var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var expanded = false
@@ -15,9 +16,25 @@ struct RoomReplyIndicator: View {
     private var spring: Animation { .spring(response: 0.38, dampingFraction: 0.86) }
 
     var body: some View {
+        // Keep this view mounted when a round ends. Its previous content can
+        // then finish the exit even if the queue has already been cleared.
+        ZStack(alignment: .bottom) {
+            if active {
+                indicator
+                    .transition(reduceMotion ? .identity :
+                        .scale(scale: 0.86, anchor: .bottom)
+                        .combined(with: .offset(y: 8))
+                        .combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : spring, value: active)
+        .onChange(of: active) { if !$0 { expanded = false } }
+    }
+
+    private var indicator: some View {
         let queue = expanded ? Array(participants.dropFirst()) : []
         let visible = min(queue.count, verticalSizeClass == .compact ? 1 : 3)
-        PsycheLiquidGlassContainer(spacing: 5) {
+        return PsycheLiquidGlassContainer(spacing: 5) {
             ZStack(alignment: .bottom) {
                 if expanded {
                     collapseButton
@@ -50,7 +67,8 @@ struct RoomReplyIndicator: View {
             .frame(height: pillHeight + (expanded ? step * CGFloat(visible + 1) : 0), alignment: .bottom)
         }
         .animation(reduceMotion ? nil : spring, value: participants.map(\.id))
-        .onChange(of: participants.isEmpty) { if $0 { expanded = false } }
+        .animation(reduceMotion ? nil : spring, value: speakerID)
+        .onChange(of: participants.isEmpty) { if $0 && active { expanded = false } }
     }
 
     // Cancel each pill's resting offset so it starts and ends at the speaker.
@@ -159,6 +177,8 @@ struct RoomReplyIndicator: View {
                     }
                     portrait(bot)
                 }
+                .transition(reduceMotion ? .identity :
+                    .scale(scale: 0.55).combined(with: .opacity))
             }
             if !expanded, participants.count > visible.count {
                 Text(verbatim: "+\(participants.count - visible.count)")
@@ -171,11 +191,15 @@ struct RoomReplyIndicator: View {
 
     @ViewBuilder
     private func portrait(_ bot: BotProfile, rim: CGFloat = 0) -> some View {
-        if rim == 0 && bot.id == speakerID {
-            BloubPillPortrait(bot: bot, size: 27, mode: .thinking)
-        } else {
-            BloubAvatar(name: bot.name, size: 27, botID: bot.id, ringColor: .black, ringWidth: rim,
-                        live: false, shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+        ZStack {
+            if rim == 0 && bot.id == speakerID {
+                BloubPillPortrait(bot: bot, size: 27, mode: .thinking)
+                    .transition(.opacity)
+            } else {
+                BloubAvatar(name: bot.name, size: 27, botID: bot.id, ringColor: .black, ringWidth: rim,
+                            live: false, shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                    .transition(.opacity)
+            }
         }
     }
 }

@@ -35,7 +35,13 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             // Follow the actual viewport through keyboard and accessory changes.
             // scrollToBottomNow preserves the reading position while browsing.
-            vc.onViewportChange = { [weak self] in self?.scrollToBottomNow() }
+            vc.onViewportChange = { [weak self] in
+                guard let self, !self.transcriptHidden, self.scrollMode == .autoScrolling,
+                      let cv = self.viewController?.collectionView, !self.isInteracting(cv),
+                      !self.isAnimatingScrollToBottom else { return false }
+                self.scrollToBottomNow()
+                return true
+            }
             self.vm = vm
             vc.loadViewIfNeeded()
             guard let collectionView = vc.collectionView else { return }

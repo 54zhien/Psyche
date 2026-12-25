@@ -5,28 +5,54 @@ import CoreGraphics
 
 /// One continuous progress value drives both axes and the destination reveal.
 struct ConversationSendMotion {
-    static let duration: TimeInterval = 0.36
-    private let progress: CGFloat
+    static let duration: TimeInterval = 0.39
+    static let handoff: TimeInterval = 0.30
+    private let horizontal: CGFloat
+    private let vertical: CGFloat
+    let scale: CGFloat
+    let bubbleMix: CGFloat
     let reveal: Double
     let finished: Bool
 
     init(elapsed: TimeInterval) {
         let t = min(1, max(0, elapsed / Self.duration))
-        // Cubic ease-out with a short ease-in at the start.
-        let eased = t * t * (3 - 2 * t)
-        progress = CGFloat(eased)
-        let fade = min(1, max(0, (elapsed - 0.16) / (Self.duration - 0.16)))
-        reveal = fade * fade * (3 - 2 * fade)
+        // Independent, critically damped axes. The message gathers to the
+        // outgoing edge first, then settles vertically with the list.
+        func travel(_ rate: Double) -> CGFloat {
+            let x = t * rate
+            return CGFloat((1 - (1 + x) * exp(-x)) / (1 - (1 + rate) * exp(-rate)))
+        }
+        func ramp(_ start: Double, _ end: Double) -> Double {
+            let p = min(1, max(0, (elapsed - start) / (end - start)))
+            return p * p * (3 - 2 * p)
+        }
+        horizontal = travel(9.2)
+        vertical = travel(6.1)
+        scale = 1 - 0.045 * CGFloat(ramp(0, 0.082) * (1 - ramp(0.082, 0.29)))
+        bubbleMix = CGFloat(ramp(0.018, 0.145))
+        reveal = ramp(Self.handoff, Self.duration)
         finished = elapsed >= Self.duration
     }
 
     func frame(from source: CGRect, to target: CGRect) -> CGRect {
         if finished { return target }
-        let w = source.width + (target.width - source.width) * progress
-        let h = source.height + (target.height - source.height) * progress
-        let centerX = source.midX + (target.midX - source.midX) * progress
-        let centerY = source.midY + (target.midY - source.midY) * progress
-        return CGRect(x: centerX - w / 2, y: centerY - h / 2, width: w, height: h)
+        let w = source.width + (target.width - source.width) * vertical
+        let h = source.height + (target.height - source.height) * vertical
+        let x = source.minX + (target.minX - source.minX) * horizontal
+        let y = source.minY + (target.minY - source.minY) * vertical
+        return CGRect(x: x, y: y, width: w, height: h)
+    }
+
+    /// The bottom line of the visible draft and the bottom line in its
+    /// outgoing bubble stay registered, even when their line wraps differ.
+    func textFrames(from source: CGRect, to bubble: CGRect, inset: CGSize) -> (draft: CGRect, bubble: CGRect) {
+        let x = source.minX + (bubble.minX + inset.width - source.minX) * horizontal
+        let y = source.maxY + (bubble.maxY - inset.height - source.maxY) * vertical
+        let draft = CGRect(x: x, y: y - source.height * scale,
+                           width: source.width * scale, height: source.height * scale)
+        let result = CGRect(x: x - inset.width * scale, y: y - (bubble.height - inset.height) * scale,
+                            width: bubble.width * scale, height: bubble.height * scale)
+        return (draft, finished ? bubble : result)
     }
 }
 
@@ -110,6 +136,30 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         let start: CGRect
         let view: UIView
         weak var target: UIView?
+        var bubble: UIImageView?
+        var render: (@MainActor (CGSize) -> UIImage?)?
+        var attemptedRender = false
+
+        func remove() {
+            view.removeFromSuperview()
+            bubble?.removeFromSuperview()
+        }
+
+        func mountBubble(in window: UIWindow, size: CGSize) {
+            guard !attemptedRender, let render else { return }
+            attemptedRender = true
+            self.render = nil
+            // Do not rasterize a whole document for a single send.
+            guard size.width <= window.bounds.width, size.height <= window.bounds.height,
+                  size.width * size.height <= 160_000, let image = render(size) else { return }
+            let imageView = UIImageView(image: image)
+            imageView.contentMode = .scaleToFill
+            imageView.accessibilityIdentifier = "chat.send.bubblePreview"
+            imageView.isUserInteractionEnabled = false
+            imageView.accessibilityElementsHidden = true
+            imageView.isAccessibilityElement = false
+            bubble = imageView
+        }
 
         init(_ view: UIView, at frame: CGRect) {
             self.start = frame
@@ -139,8 +189,9 @@ final class ConversationSendFlight: NSObject, ObservableObject {
     }
 
     fileprivate func addText(_ text: String, field: UITextView, window: UIWindow) {
-        let frame = field.convert(field.bounds, to: window)
-        guard !frame.isEmpty else { return }
+        guard !field.bounds.isEmpty else { return }
+        let frame = Self.renderedFrame(field, in: window)
+        guard !frame.isEmpty, window.bounds.intersects(frame) else { return }
         let view: UIView
         if let snapshot = field.snapshotView(afterScreenUpdates: false) {
             view = snapshot
@@ -193,7 +244,8 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         Self.pending[messageID] = self
         deadline = CACurrentMediaTime() + 0.85
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        link.preferredFramesPerSecond = 0
+        let refresh = Float(window?.screen.maximumFramesPerSecond ?? 60)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, refresh), maximum: refresh, preferred: refresh)
         self.link = link
         link.add(to: .main, forMode: .common)
     }
@@ -207,8 +259,21 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         for flight in Array(pending.values) where flight.source === source { flight.finish() }
     }
 
-    fileprivate func connect(_ view: UIView, part: Part) {
-        previews[part]?.target = view
+    fileprivate func connect(_ view: UIView, part: Part, render: (@MainActor (CGSize) -> UIImage?)?) {
+        guard let preview = previews[part] else { return }
+        preview.target = view
+        if !preview.attemptedRender { preview.render = render }
+    }
+
+    /// During an animated keyboard or list inset update, UIView.convert reports
+    /// the final model geometry. Sample both ends in the same presentation tree.
+    private static func renderedFrame(_ view: UIView, in window: UIWindow) -> CGRect {
+        if let layer = view.layer.presentation(), layer.superlayer != nil,
+           let root = window.layer.presentation(), !layer.bounds.isEmpty {
+            let frame = layer.convert(layer.bounds, to: root)
+            if !frame.isNull, !frame.isInfinite, !frame.isEmpty { return frame }
+        }
+        return view.convert(view.bounds, to: window)
     }
 
     func finish() {
@@ -217,7 +282,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         if let messageID, Self.pending[messageID] === self {
             Self.pending.removeValue(forKey: messageID)
         }
-        for preview in previews.values { preview.view.removeFromSuperview() }
+        for preview in previews.values { preview.remove() }
         previews.removeAll()
         if reveal < 1 { reveal = 1 }
     }
@@ -232,35 +297,47 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         for (part, preview) in previews {
             let view = preview.view
             guard let target = preview.target, target.window === window, !target.bounds.isEmpty else {
-                // Keep the captured source visible until the new row mounts.
-                if began == nil {
+                // Do not freeze a draft above a newly typed message while waiting
+                // for a deferred attachment or a remounted/recycled cell.
+                if began == nil, deadline - link.timestamp > 0.76 {
                     if view.superview == nil { window.addSubview(view) }
                     view.frame = preview.start
+                } else {
+                    preview.remove()
                 }
                 continue
             }
-            var rect = target.convert(target.bounds, to: window)
-            guard window.bounds.intersects(rect) else { view.removeFromSuperview(); continue }
-            if part == .text {
-                rect = rect.insetBy(dx: UserMessageBubbleMetrics.horizontalPadding,
-                                    dy: UserMessageBubbleMetrics.verticalPadding)
-                // Move the captured layout to the destination's text origin.
-                // The destination performs its own layout underneath the fade.
-                rect.size = preview.start.size
-            }
-            guard !rect.isEmpty else { continue }
+            let rect = Self.renderedFrame(target, in: window)
+            guard !rect.isEmpty, window.bounds.intersects(rect) else { preview.remove(); continue }
             visible = true
             if view.superview == nil { window.addSubview(view) }
-            let frame = motion.frame(from: preview.start, to: rect)
-            view.frame = frame
-            view.alpha = 1 - motion.reveal
+            let opacity = CGFloat(1 - motion.reveal)
+            if part == .text {
+                preview.mountBubble(in: window, size: target.bounds.size)
+                let padding = CGSize(width: UserMessageBubbleMetrics.horizontalPadding,
+                                     height: UserMessageBubbleMetrics.verticalPadding)
+                let frames = motion.textFrames(from: preview.start, to: rect, inset: padding)
+                view.frame = frames.draft
+                if let bubble = preview.bubble {
+                    if bubble.superview == nil { window.addSubview(bubble) }
+                    bubble.frame = frames.bubble
+                    bubble.alpha = opacity * motion.bubbleMix
+                    view.alpha = opacity * (1 - motion.bubbleMix)
+                } else {
+                    view.alpha = opacity
+                }
+            } else {
+                view.frame = motion.frame(from: preview.start, to: rect)
+                view.alpha = opacity
+            }
         }
         if visible, began == nil {
             began = link.timestamp
             deadline = link.timestamp + ConversationSendMotion.duration + 0.15
-            // Publish once. SwiftUI interpolates the destination opacity on
-            // its own, avoiding a message subtree update on every display tick.
-            withAnimation(.easeInOut(duration: ConversationSendMotion.duration - 0.16).delay(0.16)) {
+            // Keep SwiftUI layout off the display-link path. The last frames
+            // blend the moving bubble into the live row at the same location.
+            let delay = ConversationSendMotion.handoff
+            withAnimation(.easeInOut(duration: ConversationSendMotion.duration - delay).delay(delay)) {
                 reveal = 1
             }
         }
@@ -270,6 +347,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
 private struct SendDestinationAnchor: UIViewRepresentable {
     let flight: ConversationSendFlight
     let part: ConversationSendFlight.Part
+    let renderer: (@MainActor (CGSize, EnvironmentValues) -> UIImage?)?
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
@@ -277,18 +355,24 @@ private struct SendDestinationAnchor: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: UIView, context: Context) {
-        flight.connect(view, part: part)
+        if let renderer {
+            let environment = context.environment
+            flight.connect(view, part: part) { size in renderer(size, environment) }
+        } else {
+            flight.connect(view, part: part, render: nil)
+        }
     }
 }
 
 private struct SendingContent: ViewModifier {
     @ObservedObject var flight: ConversationSendFlight
     let part: ConversationSendFlight.Part
+    let renderer: (@MainActor (CGSize, EnvironmentValues) -> UIImage?)?
 
     func body(content: Content) -> some View {
         content
             .opacity(flight.reveal)
-            .background { SendDestinationAnchor(flight: flight, part: part) }
+            .background { SendDestinationAnchor(flight: flight, part: part, renderer: renderer) }
     }
 }
 
@@ -296,7 +380,22 @@ extension View {
     @MainActor @ViewBuilder
     func sendDestination(_ messageID: String?, part: ConversationSendFlight.Part) -> some View {
         if let messageID, let flight = ConversationSendFlight.lookup(id: messageID, part: part) {
-            modifier(SendingContent(flight: flight, part: part))
+            if part == .text {
+                modifier(SendingContent(flight: flight, part: part) { size, environment in
+                    // Render just the final text bubble once. This preserves its actual
+                    // SwiftUI font, line wrapping, mentions and neighboring corners.
+                    let renderer = ImageRenderer(content: self
+                        .environment(\.colorScheme, environment.colorScheme)
+                        .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
+                        .environment(\.layoutDirection, environment.layoutDirection)
+                        .environment(\.displayScale, environment.displayScale))
+                    renderer.proposedSize = ProposedViewSize(size)
+                    renderer.scale = environment.displayScale
+                    return renderer.uiImage
+                })
+            } else {
+                modifier(SendingContent(flight: flight, part: part, renderer: nil))
+            }
         } else {
             self
         }

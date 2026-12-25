@@ -1080,8 +1080,15 @@ final class NoAnimationCollectionView: UICollectionView {
 final class MessageListViewController: UIViewController, UIGestureRecognizerDelegate {
     var usesConversationHeader = false
     var onTranscriptVisibilityChange: ((Bool) -> Void)?
-    var onViewportChange: (() -> Void)?
+    var onViewportChange: (() -> Bool)?
     private var transcriptViewportHeight: CGFloat = 0
+    private struct KeyboardViewportTransition {
+        var start: CFTimeInterval
+        var duration: TimeInterval
+        var curve: Int
+        var initialOffset: CGFloat?
+    }
+    private var keyboardViewportTransition: KeyboardViewportTransition?
     var collectionView: UICollectionView!
     var messageListLayout: MessageListLayout!
     // An optional height distinguishes the conversation from helper transcripts.
@@ -1165,7 +1172,11 @@ final class MessageListViewController: UIViewController, UIGestureRecognizerDele
         cv.addGestureRecognizer(selectionTap)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
-        collectionView.keyboardDismissMode = .onDrag
+        collectionView.keyboardDismissMode = usesConversationHeader ? .interactive : .onDrag
+        if usesConversationHeader {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardViewportWillChange(_:)),
+                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        }
         collectionView.alwaysBounceVertical = true
         collectionView.contentInsetAdjustmentBehavior = .automatic
         // [T-chat-statusbar-scrolltotop-mistap] `scrollsToTop` is left at its
@@ -1193,8 +1204,12 @@ final class MessageListViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        keyboardViewportTransition = nil
+        collectionView?.layer.removeAnimation(forKey: "keyboardViewportGlide")
         onTranscriptVisibilityChange?(false)
     }
 
@@ -1216,13 +1231,72 @@ final class MessageListViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
+    @objc private func keyboardViewportWillChange(_ notification: Notification) {
+        guard let window = viewIfLoaded?.window, window.isKeyWindow,
+              notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false,
+              let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber else { return }
+        if let screen = notification.object as? UIScreen, screen !== window.screen { return }
+        let seconds = duration.doubleValue
+        guard seconds > 0, !UIAccessibility.isReduceMotionEnabled else {
+            keyboardViewportTransition = nil
+            collectionView.layer.removeAnimation(forKey: "keyboardViewportGlide")
+            return
+        }
+        let curve = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 0
+        let offset = collectionView.layer.presentation()?.bounds.origin.y ?? collectionView.contentOffset.y
+        keyboardViewportTransition = KeyboardViewportTransition(
+            start: CACurrentMediaTime(), duration: seconds, curve: curve, initialOffset: offset)
+    }
+
+    // Keep the bottom anchor in step with the keyboard. The collection's
+    // model offset is updated immediately, while the presentation layer
+    // travels with the keyboard. No pin is made while the user is browsing
+    // or dragging, because the coordinator declines the viewport callback.
+    private func updateViewportAnchor() {
+        guard let transition = keyboardViewportTransition else {
+            _ = onViewportChange?()
+            return
+        }
+        let remaining = transition.duration - (CACurrentMediaTime() - transition.start)
+        guard remaining > 0.02 else {
+            keyboardViewportTransition = nil
+            _ = onViewportChange?()
+            return
+        }
+        let layer = collectionView.layer
+        let visualOffset = transition.initialOffset ?? layer.presentation()?.bounds.origin.y
+            ?? collectionView.contentOffset.y
+        var followed = false
+        UIView.performWithoutAnimation {
+            followed = onViewportChange?() == true
+        }
+        keyboardViewportTransition?.initialOffset = nil
+        guard followed else { return }
+        let delta = visualOffset - collectionView.contentOffset.y
+        guard delta.isFinite, abs(delta) > 0.5 else { return }
+        let glide = CABasicAnimation(keyPath: "bounds.origin.y")
+        glide.isAdditive = true
+        glide.fromValue = NSNumber(value: Double(delta))
+        glide.toValue = NSNumber(value: 0)
+        glide.duration = remaining
+        let timing: CAMediaTimingFunctionName
+        switch transition.curve {
+        case 1: timing = .easeIn
+        case 2: timing = .easeOut
+        case 3: timing = .linear
+        default: timing = .easeInEaseOut
+        }
+        glide.timingFunction = CAMediaTimingFunction(name: timing)
+        layer.add(glide, forKey: "keyboardViewportGlide")
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let height = collectionView.bounds.height - collectionView.adjustedContentInset.bottom
         if height > 0, abs(height - transcriptViewportHeight) > 0.5 {
             let hadViewport = transcriptViewportHeight > 0
             transcriptViewportHeight = height
-            if hadViewport { onViewportChange?() }
+            if hadViewport { updateViewportAnchor() }
         }
         updateTopScrollEdgeHostFrame()
         updateBottomScrollEdgeHostFrame()

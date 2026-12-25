@@ -26,14 +26,14 @@ enum PsycheUIColors {
 
     // MARK: - Surfaces
 
-    static let bgCanvas = dynamic(light: 0xFFFFFF, dark: 0x000000)
-    static let bgCanvasSubtle = dynamic(light: 0xFCFCFC, dark: 0x000000)
+    static let bgCanvas = dynamic(light: 0xFFFFFF, dark: 0x191A1E)
+    static let bgCanvasSubtle = dynamic(light: 0xFCFCFC, dark: 0x17181C)
     static let bgPrimary = dynamic(light: 0xFFFFFF, dark: 0x212121)
     static let bgSecondary = dynamic(light: 0xE8E8E8, dark: 0x303030)
     static let bgTertiary = dynamic(light: 0xF3F3F3, dark: 0x414141)
     static let bgElevatedPrimary = dynamic(light: 0xFFFFFF, dark: 0x303030)
     static let bgElevatedSecondary = dynamic(light: 0xF3F3F3, dark: 0x212121)
-    static let bgGrouped = dynamic(light: 0xF2F2F7, dark: 0x000000)
+    static let bgGrouped = dynamic(light: 0xF2F2F7, dark: 0x16171B)
     static let bgGroupedSurface = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
     static let bgSystemElevated = dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
     static let bgListIcon = dynamic(light: 0xF9F9F9, dark: 0x181818)

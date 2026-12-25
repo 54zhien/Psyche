@@ -68,12 +68,15 @@ enum ConversationSurfaceChecks {
         precondition(floating.minY < field.minY && floating.minY > bubble.minY && early.reveal == 0)
         let xProgress = (floating.minX - field.minX) / (bubble.minX - field.minX)
         let yProgress = (floating.minY - field.minY) / (bubble.minY - field.minY)
-        precondition(abs(xProgress - yProgress) < 0.0001)
+        precondition(xProgress > yProgress + 0.1)
+        precondition(early.scale < 1 && early.scale > 0.94)
+        precondition(early.bubbleMix > 0 && early.bubbleMix < 1)
         let midway = ConversationSendMotion(elapsed: 0.17)
         let growing = midway.frame(from: tile, to: media)
         precondition(growing.width > tile.width && growing.width < media.width)
         precondition(growing.minX > tile.minX && growing.minY < tile.minY)
-        let late = ConversationSendMotion(elapsed: 0.27)
+        precondition(midway.bubbleMix == 1 && midway.reveal == 0)
+        let late = ConversationSendMotion(elapsed: 0.345)
         precondition(late.reveal > 0 && late.reveal < 1)
         let end = ConversationSendMotion(elapsed: 0.55)
         let moved = media.offsetBy(dx: 0, dy: 32)
@@ -92,7 +95,21 @@ enum ConversationSurfaceChecks {
         }
         precondition(previous == bubble && previousReveal == 1)
         let halfway = ConversationSendMotion(elapsed: ConversationSendMotion.duration / 2)
-        precondition(abs(halfway.frame(from: field, to: bubble).minX - 170) < 0.0001)
+        let mid = halfway.frame(from: field, to: bubble)
+        precondition(mid.midX > 0.85 * bubble.midX && mid.minY > bubble.minY)
+        let padding = CGSize(width: 14, height: 9)
+        let multiline = CGRect(x: 128, y: 96, width: 220, height: 88)
+        precondition(start.textFrames(from: field, to: multiline, inset: padding).draft == field)
+        for hz in [60, 120] {
+            for i in 0...hz {
+                let pose = ConversationSendMotion(elapsed: Double(i) / Double(hz))
+                let scroll = multiline.offsetBy(dx: 0, dy: -CGFloat(i) * 60 / CGFloat(hz))
+                let frames = pose.textFrames(from: field, to: scroll, inset: padding)
+                precondition(abs(frames.draft.minX - frames.bubble.minX - padding.width * pose.scale) < 0.0001)
+                precondition(abs(frames.bubble.maxY - frames.draft.maxY - padding.height * pose.scale) < 0.0001)
+                if pose.finished { precondition(frames.bubble == scroll && pose.scale == 1) }
+            }
+        }
         precondition(ConversationSendMotion(elapsed: -1).frame(from: field, to: bubble) == field)
         print("Address entry, room timeline and send motion checks passed")
     }

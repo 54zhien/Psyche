@@ -134,7 +134,8 @@ private final class BloubVectorLayer {
         layer.add(animation, forKey: key)
     }
 
-    func show(_ sequence: BloubVectorSequence, style: BloubStyle, activity: BloubActivity, seed: UInt32) {
+    func show(_ sequence: BloubVectorSequence, style: BloubStyle, activity: BloubActivity,
+              thinkingPose: Bool, seed: UInt32) {
         guard let first = sequence.poses.first else { return }
         let wasVisible = !canvas.isHidden && body.path != nil
         hide()
@@ -145,11 +146,14 @@ private final class BloubVectorLayer {
             layer.contentsScale = max(1, style.scale)
         }
         body.fillColor = style.ink.cgColor
+        body.strokeColor = style.edgeInk?.cgColor
+        body.lineJoin = .round
+        body.lineWidth = style.size > 0 ? style.edgeWidth * 316 / style.size : 0
         border.fillColor = UIColor.clear.cgColor
         border.strokeColor = style.border.cgColor
         border.lineWidth = style.size > 0 ? 2 * style.width * 316 / style.size : 0
         for eye in eyes { eye.fillColor = style.paper.cgColor }
-        for dot in dots { dot.fillColor = style.ink.cgColor }
+        for dot in dots { dot.fillColor = style.particleInk.cgColor }
         notch.fillColor = style.paper.cgColor
         notch.path = first.notch
         notchMask.path = first.body
@@ -200,9 +204,10 @@ private final class BloubVectorLayer {
                 eye.add(blinkAnimation, forKey: "blink")
             }
             let sway = CAKeyframeAnimation(keyPath: "transform")
+            let movement = thinkingPose ? 4.0 : 0.8
             sway.values = [0.0, 1.0, 0.0, -1.0, 0.0].map { x -> NSValue in
-                var t = CATransform3DMakeTranslation(CGFloat(x * 0.8), CGFloat(x * 0.5), 0)
-                t = CATransform3DRotate(t, CGFloat(x * 0.008), 0, 0, 1)
+                var t = CATransform3DMakeTranslation(CGFloat(x * movement), CGFloat(x * movement * 0.55), 0)
+                t = CATransform3DRotate(t, CGFloat(x * (thinkingPose ? 0.028 : 0.008)), 0, 0, 1)
                 t = CATransform3DScale(t, CGFloat(1 + x * 0.003), CGFloat(1 - x * 0.003), 1)
                 return NSValue(caTransform3D: t)
             }
@@ -211,6 +216,22 @@ private final class BloubVectorLayer {
             sway.calculationMode = .cubic
             sway.timeOffset = phase * sway.duration
             content.add(sway, forKey: "sway")
+            if thinkingPose {
+                // Move the eyes together within the original silhouette. The
+                // body never switches poses, including at the loop boundary.
+                let glance = CAKeyframeAnimation(keyPath: "transform.translation")
+                let offsets: [(CGFloat, CGFloat)] = [
+                    (0, 0), (0, 0), (-7, -3), (-7, -3),
+                    (5, -5), (5, -5), (0, 0), (0, 0)
+                ]
+                glance.values = offsets.map { NSValue(cgSize: CGSize(width: $0.0, height: $0.1)) }
+                glance.keyTimes = [0, 0.15, 0.24, 0.43, 0.55, 0.72, 0.84, 1]
+                glance.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 7)
+                glance.duration = 3.8 + phase * 1.8
+                glance.repeatCount = .infinity
+                glance.timeOffset = phase * glance.duration
+                for eye in eyes { eye.add(glance, forKey: "thinkingGlance") }
+            }
             return
         }
         guard sequence.poses.count > 1 else { return }
@@ -294,6 +315,7 @@ final class BloubMotionView: UIView {
     private var vector: BloubVectorLayer!
     private var style: BloubStyle?
     private var activity: BloubActivity = .idle
+    private var thinkingPose = false
     private var identity = ""
     private var enabled = false
     private var generation = 0
@@ -315,11 +337,13 @@ final class BloubMotionView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(style: BloubStyle, activity: BloubActivity, identity: String, enabled: Bool) {
+    func update(style: BloubStyle, activity: BloubActivity, identity: String, thinkingPose: Bool, enabled: Bool) {
         let changed = self.style != style || self.activity != activity || self.identity != identity
+            || self.thinkingPose != thinkingPose
         self.style = style
         self.activity = activity
         self.identity = identity
+        self.thinkingPose = thinkingPose
         let enabledChanged = self.enabled != enabled
         self.enabled = enabled
         if changed || enabledChanged { refresh() }
@@ -367,7 +391,8 @@ final class BloubMotionView: UIView {
             }
             self.raster.isHidden = true
             self.vector.layout(in: self.bounds)
-            self.vector.show(sequence, style: style, activity: activity, seed: BloubMotionSeed.value(self.identity))
+            self.vector.show(sequence, style: style, activity: activity, thinkingPose: self.thinkingPose,
+                             seed: BloubMotionSeed.value(self.identity))
         }
     }
 

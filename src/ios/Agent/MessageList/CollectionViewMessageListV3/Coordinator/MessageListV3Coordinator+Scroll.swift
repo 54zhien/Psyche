@@ -256,6 +256,7 @@ extension CollectionViewMessageListV3.Coordinator {
             idleSettleTimer = nil
             pendingScrollWork?.cancel()
             viewController?.collectionView?.layer.removeAnimation(forKey: "composerShrinkGlide")
+            viewController?.collectionView?.layer.removeAnimation(forKey: "keyboardViewportGlide")
         }
 
         func scrollToBottomNow(animated: Bool = false) {

@@ -30,7 +30,7 @@ final class BloubEngine: @unchecked Sendable {
         init(_ style: BloubStyle, _ face: BloubActivity) {
             self.style = style
             self.face = face
-            key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width)"
+            key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width):\(style.edgeInk?.description ?? "-")"
         }
 
         var cached: UIImage? { BloubEngine.cache.object(forKey: key as NSString) }
@@ -175,7 +175,7 @@ struct BloubFrame: Decodable {
                     c.fillEllipse(in: CGRect(x: -dot.r, y: -dot.r, width: dot.r*2, height: dot.r*2))
                     c.setAlpha(dot.opacity * depth)
                 }
-                c.setFillColor((dot.color.map(BloubStyle.color) ?? style.ink).cgColor)
+                c.setFillColor((dot.color.map(BloubStyle.color) ?? style.particleInk).cgColor)
                 if let polygon = dot.polygon {
                     c.rotate(by: (dot.rot ?? 0) * .pi / 180)
                     c.scaleBy(x: 100, y: 100)
@@ -200,6 +200,7 @@ struct BloubFrame: Decodable {
                 c.addPath(outline)
                 c.strokePath()
             }
+            c.saveGState()
             c.addPath(outline)
             c.clip()
             c.setFillColor(style.ink.cgColor)
@@ -217,6 +218,13 @@ struct BloubFrame: Decodable {
                 c.restoreGState()
             }
             if let notch { c.fillEllipse(in: notch.rect) }
+            c.restoreGState()
+            if let edge = style.edgeInk, scale > 0 {
+                c.setStrokeColor(edge.cgColor)
+                c.setLineWidth(style.edgeWidth / scale)
+                c.addPath(outline)
+                c.strokePath()
+            }
             c.endTransparencyLayer()
             c.restoreGState()
         }

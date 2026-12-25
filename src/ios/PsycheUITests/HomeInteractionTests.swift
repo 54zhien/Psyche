@@ -103,6 +103,31 @@ final class HomeInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testDarkPortraitsAndRoomSpeakerHandoff() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkDarkPortraits"]
+        app.launch()
+        let status = app.descendants(matching: .any).matching(identifier: "room.reply.status").firstMatch
+        let next = app.buttons["fixture.next"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForState("fixture.speaker", label: "Onyx", in: app))
+        captureCard("Dark thinking portraits", in: app)
+        for name in ["Wave", "Sky"] {
+            next.tap()
+            XCTAssertTrue(waitForState("fixture.speaker", label: name, in: app))
+            XCTAssertTrue(status.exists)
+        }
+        captureCard("Last room speaker", in: app)
+        next.tap()
+        XCTAssertTrue(waitForState("fixture.speaker", label: "Done", in: app))
+        XCTAssertTrue(status.waitForNonExistence(timeout: 5))
+        captureCard("Room round finished", in: app)
+        next.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForState("fixture.speaker", label: "Onyx", in: app))
+    }
+
+    @MainActor
     func testFilePathCapsulesStaySeparatedAndNavigate() {
         let app = XCUIApplication()
         app.launchArguments = ["-checkFilePaths"]
@@ -116,8 +141,14 @@ final class HomeInteractionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(current.frame.minX - parent.frame.maxX, 8)
         captureCard("Floating file path", in: app)
         parent.tap()
-        XCTAssertTrue(waitForState("files.path.current", label: "var", in: app))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                      "files.path.current", "var")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(parent.exists)
+        captureCard("Parent file path", in: app)
+        app.buttons["files.path.back"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                      "files.path.current", "/")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["files.path.back"].exists)
     }
 
     @MainActor

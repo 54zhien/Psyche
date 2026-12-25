@@ -91,7 +91,7 @@ struct FileBrowserView: View {
     var body: some View {
         VStack(spacing: 0) {
             // File list
-            if viewModel.isLoading {
+            if viewModel.isLoading && viewModel.items.isEmpty {
                 Spacer()
                 ProgressView("Loading...")
                     .font(PsycheTypography.bodyMedium)
@@ -153,6 +153,12 @@ struct FileBrowserView: View {
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .background(PsycheColors.bgCanvas)
+                    // Keep the outgoing list mounted until the next folder is ready.
+                    // Never allow its rows to act on the new directory.
+                    .disabled(viewModel.isLoading)
+                    .allowsHitTesting(!viewModel.isLoading)
+                    .accessibilityHidden(viewModel.isLoading)
+                    .overlay { if viewModel.isLoading { FileBrowserPendingIndicator() } }
                     .onAppear { locateHighlightTarget(proxy: proxy) }
                     .onChange(of: viewModel.items.map(\.name)) { _ in
                         locateHighlightTarget(proxy: proxy)
@@ -889,83 +895,115 @@ struct FileBrowserBreadcrumb: View {
     let onBack: () -> Void
     var onCopyPath: (() -> Void)? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: compact ? 11 : 13, style: .continuous)
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if components.count > 1 {
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 38)
+                        .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                .buttonStyle(PathPressStyle())
                 .accessibilityLabel(Text("Go to Parent Folder"))
+                .accessibilityIdentifier("files.path.back")
             }
-
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         ForEach(components.indices, id: \.self) { index in
-                            let current = index == components.count - 1
-                            if current {
-                                currentPathLabel(index)
-                                    .accessibilityIdentifier("files.path.current")
-                                    .id("file-browser-path-end")
-                            } else {
-                                Button { onNavigate(index) } label: {
-                                    pathLabel(index)
-                                        .foregroundStyle(PsycheColors.textSecondary)
-                                }
-                                .buttonStyle(.plain)
-                                .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
-                                .accessibilityIdentifier("files.path.\(index)")
-                            }
+                            segment(index)
+                                .id(index)
                         }
                     }
-                    .padding(.vertical, compact ? 6 : 10)
+                    .padding(.vertical, compact ? 3 : 6)
                     .padding(.horizontal, 3)
                 }
-                .onAppear { proxy.scrollTo("file-browser-path-end", anchor: .trailing) }
-                .onChange(of: components) { _ in
-                    proxy.scrollTo("file-browser-path-end", anchor: .trailing)
+                .onAppear {
+                    if let last = components.indices.last { proxy.scrollTo(last, anchor: .trailing) }
+                }
+                .onChange(of: components.count) { [previousDepth = components.count] depth in
+                    // Popping already clamps the scroll position. Re-targeting the
+                    // outgoing glass surface in that transaction causes a flash.
+                    guard depth > previousDepth, depth > 1 else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                        proxy.scrollTo(depth - 1, anchor: .trailing)
+                    }
                 }
             }
         }
         .padding(.horizontal, 16)
     }
 
-    @ViewBuilder
-    private func currentPathLabel(_ index: Int) -> some View {
-        let label = pathLabel(index)
-            .foregroundStyle(PsycheColors.textPrimary)
-            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
-            .accessibilityAddTraits(.isSelected)
-        if let onCopyPath {
-            label
-                .contextMenu {
-                    Button(action: onCopyPath) { Label("Copy Absolute Path", systemImage: "doc.on.doc") }
+    // Keep the button, material, and scroll ID stable when a parent becomes
+    // current. Only the foreground and the available actions need to change.
+    private func segment(_ index: Int) -> some View {
+        let current = index == components.count - 1
+        let name = components[index]
+        return Button {
+            if current { onCopyPath?() } else { onNavigate(index) }
+        } label: {
+            HStack(spacing: 6) {
+                if index == 0 {
+                    Image(systemName: "folder").accessibilityHidden(true)
                 }
-                .accessibilityAction(named: Text("Copy Absolute Path"), onCopyPath)
-        } else {
-            label
+                Text(verbatim: name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 220)
+            }
+            .font(PsycheTypography.labelMedium)
+            .foregroundStyle(current ? PsycheColors.textPrimary : PsycheColors.textSecondary)
+            .padding(.horizontal, 14)
+            .frame(minWidth: 44, minHeight: 38)
+            .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PathPressStyle())
+        .contextMenu {
+            if current, let onCopyPath {
+                Button(action: onCopyPath) { Label("Copy Absolute Path", systemImage: "doc.on.doc") }
+            }
+        }
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityIdentifier(current ? "files.path.current" : "files.path.\(index)")
+        .accessibilityActions {
+            if current, let onCopyPath {
+                Button("Copy Absolute Path", action: onCopyPath)
+            }
         }
     }
 
-    private func pathLabel(_ index: Int) -> some View {
-        HStack(spacing: 6) {
-            if index == 0 {
-                Image(systemName: "folder")
-                    .accessibilityHidden(true)
-            }
-            Text(verbatim: components[index])
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: 220)
+    private struct PathPressStyle: ButtonStyle {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
         }
-        .font(PsycheTypography.labelMedium)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .contentShape(Capsule())
+    }
+}
+
+struct FileBrowserPendingIndicator: View {
+    @State private var visible = false
+    var body: some View {
+        ProgressView("Loading...")
+            .padding(14)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .opacity(visible ? 1 : 0)
+            .task {
+                do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }
+                visible = true
+            }
     }
 }
 

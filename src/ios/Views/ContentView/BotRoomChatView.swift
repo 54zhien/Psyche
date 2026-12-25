@@ -518,11 +518,9 @@ struct BotRoomChatView: View {
                     .padding(.horizontal, PsycheSpacing.lg)
             }
 
-            if isRoundActive {
-                RoomReplyIndicator(participants: respondingMembers, speakerID: activeSpeakerBot?.id)
-                    .padding(.horizontal, PsycheSpacing.lg)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            RoomReplyIndicator(participants: respondingMembers, speakerID: activeSpeakerBot?.id,
+                               active: isRoundActive)
+                .padding(.horizontal, PsycheSpacing.lg)
 
             if activeMentionMatch != nil, showEveryoneMentionChip || !matchingMentionBots.isEmpty {
                 mentionAutocompleteStrip

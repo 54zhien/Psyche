@@ -747,7 +747,7 @@ struct DirectoryPickerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if isLoading {
+            if isLoading && items.isEmpty {
                 ProgressView("Loading...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadFailure {
@@ -778,6 +778,10 @@ struct DirectoryPickerView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .background(PsycheColors.bgCanvas)
+                .disabled(isLoading)
+                .allowsHitTesting(!isLoading)
+                .accessibilityHidden(isLoading)
+                .overlay { if isLoading { FileBrowserPendingIndicator() } }
             }
         }
         .background(PsycheColors.bgCanvas)
