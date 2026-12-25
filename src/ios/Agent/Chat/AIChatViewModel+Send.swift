@@ -1398,6 +1398,7 @@ extension AIChatViewModel {
                 earlierParts: descriptors
             )
 
+            @MainActor
             func restoreAfterFailedHandoff() {
                 if restoreDraftOnFailure {
                     self.showContextExhaustedPrompt = true
