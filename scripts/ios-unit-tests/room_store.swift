@@ -151,10 +151,23 @@ enum RoomStoreChecks {
         try peer.receiveRoomDocument(combined, replacing: nil)
         let snapshot = try peer.roomDocument(room.id)!
         precondition(snapshot.messages.count == 2 && snapshot.room.memberBotIds == ["a"])
-        peer.markRoomSynced(room.id, version: "v1")
-        precondition(peer.roomCloudVersion(room.id) == "v1")
+        let revision = peer.roomSyncRevision(room.id)
+        precondition(revision > 0)
+        precondition(peer.roomCloudCheckpoint(room.id, account: "account-a") == nil)
+        peer.markRoomSynced(room.id, account: "account-a", version: "v1", revision: revision, filePolicy: "files-on")
+        let checkpointA = peer.roomCloudCheckpoint(room.id, account: "account-a")!
+        precondition(checkpointA.version == "v1" && checkpointA.revision == revision)
+        precondition(checkpointA.filePolicy == "files-on" && checkpointA.verifiedAt > 0)
+        precondition(peer.roomCloudCheckpoint(room.id, account: "account-b") == nil)
+        peer.markRoomSynced(room.id, account: "account-b", version: "v2", revision: revision, filePolicy: "files-off")
+        let checkpointB = peer.roomCloudCheckpoint(room.id, account: "account-b")!
+        precondition(checkpointB.version == "v2" && checkpointB.revision == revision && checkpointB.filePolicy == "files-off")
+        precondition(peer.roomCloudCheckpoint(room.id, account: "account-a")?.version == "v1")
         let offline = BotRoomMessage(roomId: room.id, senderKind: .person, senderId: "user", senderName: "U", text: "Offline")
         precondition(peer.appendRoomMessage(offline))
+        precondition(peer.roomSyncRevision(room.id) > revision)
+        precondition(peer.roomCloudCheckpoint(room.id, account: "account-a")?.revision == revision)
+        precondition(peer.roomCloudCheckpoint(room.id, account: "account-b")?.revision == revision)
         do { try peer.applyCloudDeletion(room.id, expected: snapshot); fatalError("stale deletion") }
         catch RoomSyncDocument.Conflict.changedLocally {}
         do { try peer.receiveRoomDocument(combined, replacing: snapshot); fatalError("stale merge") }
