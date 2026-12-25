@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - ui-refresh
     tags:
       - "v*"
   pull_request:
