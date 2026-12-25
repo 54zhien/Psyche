@@ -404,6 +404,11 @@ extension PastableTextView.Coordinator {
             // buffer, so any late IME callback that fires later just
             // writes "" back into the binding, not stale text.
             parent.text = textView.text
+            if let field = textView as? PastableUITextView, !parent.composerExpanded,
+               field.markedTextRange == nil, field.bounds.width > 0,
+               field.naturalHeight(forWidth: field.bounds.width) > ceil(field.font?.lineHeight ?? 20) + 1 {
+                parent.onExpand?()
+            }
             // [T-ios-context-usage-hint] The first character typed retires the
             // usage line (see consumeTransientHintIfNeeded).
             consumeTransientHintIfNeeded(in: textView)
@@ -463,7 +468,13 @@ extension PastableTextView.Coordinator {
             // the Return key is confirming the composition, not submitting.
             if textView.markedTextRange != nil { return true }
             let behavior = UserDefaults.standard.integer(forKey: "returnKeyBehavior")
-            guard behavior == 1 else { return true }
+            guard behavior == 1 else {
+                if !parent.composerExpanded, let expand = parent.onExpand {
+                    expand()
+                    if textView.text.isEmpty, range.length == 0 { return false }
+                }
+                return true
+            }
             parent.onReturnKey?()
             return false
         }

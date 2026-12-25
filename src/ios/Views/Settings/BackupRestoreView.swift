@@ -965,7 +965,6 @@ struct FolderPackageListView: View {
             }
             .listSectionSeparator(.hidden)
         }
-        .listStyle(.plain)
         .settingsGroupedCanvas()
         .refreshable { await reload() }
         .navigationTitle(folder.name)

@@ -65,7 +65,6 @@ struct EnvironmentVariablesView: View {
             }
         }
         .settingsGroupedCanvas()
-        .listStyle(.plain)
         .searchable(text: $searchText, prompt: "Filter by name")
         .navigationTitle("Environment Variables")
         .navigationBarTitleDisplayMode(.inline)

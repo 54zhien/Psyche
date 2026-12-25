@@ -159,7 +159,7 @@ private struct HomeMotionAvatar: View {
     }
 
     var body: some View {
-        BloubAvatar(name: bot.name, size: size, ringWidth: ringWidth, activity: activity,
+        BloubAvatar(name: bot.name, size: size, botID: bot.id, ringWidth: ringWidth, activity: activity,
                     live: roomID == nil || activity != .idle,
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
     }

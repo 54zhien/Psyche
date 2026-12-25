@@ -63,9 +63,6 @@ struct BotRoomChatView: View {
         nonmutating set { draft.text = newValue }
     }
     @State private var showSettingsSheet = false
-    @AppStorage(PsycheUIOptions.key) private var intelligentUI = false
-    @State private var replyComparison: RoomComparisonSelection?
-    @State private var comparisonGroups: [String: [String]] = [:]
     @State private var showRoomCamera = false
     @State private var showRoomPhotoPicker = false
     @State private var showRoomDocumentPicker = false
@@ -75,6 +72,7 @@ struct BotRoomChatView: View {
     @State private var draftPreviewTarget: AttachmentPreviewTarget?
     @State private var sendRelay = RoomSendRelay()
     @State private var sendSource = ComposerSendSource()
+    @State private var composerExpanded = false
     @State private var roomBottomOverlayHeight: CGFloat = 0
     @State private var isComposerFocused = false
 
@@ -197,9 +195,6 @@ struct BotRoomChatView: View {
     private struct TimelineStyle: Equatable {
         let members: [RoomMention]
         let portraits: [String: UIImage]
-        let activeRow: String?
-        let motion: BloubActivity
-        let comparisons: [String: [String]]
     }
 
     private var speakerMotion: BloubActivity {
@@ -220,14 +215,9 @@ struct BotRoomChatView: View {
                     .scrollDismissesKeyboard(.interactively)
                 }
             } else {
-                let activeRow = activeSpeakerBot.flatMap { bot in
-                    roomRows.last { row in
-                        guard case .message(let message) = row.event else { return false }
-                        return message.senderKind == .bot && message.senderId == bot.id
-                    }?.id
-                }
-                let style = TimelineStyle(members: memberBots.map(RoomMention.init), portraits: portraits,
-                                          activeRow: activeRow, motion: speakerMotion, comparisons: comparisonGroups)
+                // The orchestrator appends completed replies only. Show progress in
+                // RoomReplyIndicator, never on the speaker's previous turn.
+                let style = TimelineStyle(members: memberBots.map(RoomMention.init), portraits: portraits)
                 RoomTranscript(rows: roomRows, style: style, top: 70, bottom: timelineBottom,
                                jump: jumpRequest, indicator: transcriptIndicator, away: $awayFromBottom,
                                historyTarget: historyMessageId, onReachEdge: { older in
@@ -319,14 +309,6 @@ struct BotRoomChatView: View {
                 }
             }
         }
-        .sheet(item: $replyComparison) { selection in
-            RoomReplyComparisonView(
-                candidates: comparisonCandidates, initialIDs: selection.ids,
-                canFollowUp: canDraftFollowUp, onFollowUp: appendComparisonFollowUp
-            )
-        }
-        .onChange(of: intelligentUI) { _ in refreshComparisonGroups(loadedRoomMessages) }
-        .onChange(of: orchestrator.roomReplyLinkRevision) { _ in refreshComparisonGroups(loadedRoomMessages) }
         .sheet(item: $draftPreviewTarget) { target in
             AttachmentPreviewSheet(
                 attachments: draftAttachments.readyAttachments,
@@ -439,16 +421,6 @@ struct BotRoomChatView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("room.title")
-
-            if intelligentUI && comparisonCandidates.count >= 2 {
-                Button { replyComparison = RoomComparisonSelection(ids: []) } label: {
-                    Image(systemName: "square.split.2x1")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
-                .accessibilityLabel(Text("Compare answers"))
-            }
 
             Button(action: openRoomSettings) {
                 PsycheIconView(.sliders, size: PsycheIconMetrics.action)
@@ -696,12 +668,14 @@ struct BotRoomChatView: View {
             Animation.spring(response: 0.26, dampingFraction: 0.82),
             reduceMotion: reduceMotion)
         let hiddenShift = showsTrailing ? 0 : PsycheComposerGeometry.sendRevealShift
-        return ComposerInputRowLayout(showsSend: showsTrailing) {
+        return ComposerInputRowLayout(showsSend: showsTrailing, expanded: composerExpanded) {
             attachmentGlyphButton
             RoomMentionField(draft: $draft, focused: $isComposerFocused, placeholder: roomComposerPlaceholder,
-                             members: memberBots.map(RoomMention.init), portraits: portraits)
+                             members: memberBots.map(RoomMention.init), portraits: portraits,
+                             expanded: composerExpanded,
+                             onExpand: { [expansion = $composerExpanded] in expansion.wrappedValue = true },
+                             sendSource: sendSource)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background { ComposerSendOrigin(source: sendSource) }
                 .overlay(alignment: .leading) {
                     if draft.content.length == 0 {
                         Text(verbatim: roomComposerPlaceholder)
@@ -720,6 +694,9 @@ struct BotRoomChatView: View {
                 .animation(reveal, value: showsTrailing)
         }
         .frame(maxWidth: .infinity)
+        .onChange(of: draft.text) { value in
+            if value.isEmpty { composerExpanded = false }
+        }
     }
 
     private func voiceComposerContent(showsTrailing: Bool) -> some View {
@@ -906,10 +883,13 @@ struct BotRoomChatView: View {
 
         let outgoing = sendSource.capture(text: text, files: readyAttachments.map(\.id))
         let messageID = UUID().uuidString
+        outgoing?.register(messageID: messageID)
         let submittedDraft = draft
+        let submittedExpanded = composerExpanded
         let allDrafts = draftAttachments.takeAllForSend()
         let addressedIDs = draft.addressedIDs(members: memberBots.map(RoomMention.init))
         draftText = ""
+        composerExpanded = false
         if speechManager.state == .recording {
             speechManager.stopRecording()
         }
@@ -926,7 +906,6 @@ struct BotRoomChatView: View {
             var saved: [BotRoomAttachment] = []
             do {
                 saved = try await RoomDraftAttachmentImporter.persist(allDrafts, roomId: roomId)
-                outgoing?.register(messageID: messageID)
                 guard await orchestrator.sendHumanMessage(roomId: roomId, text: text, attachments: saved,
                                                            addressedBotIds: addressedIDs, messageID: messageID) else {
                     throw RoomSubmissionError()
@@ -942,6 +921,7 @@ struct BotRoomChatView: View {
                     combined.append(draft.content)
                 }
                 draft.read(combined, selection: NSRange(location: combined.length, length: 0))
+                if submittedExpanded { composerExpanded = true }
                 PsycheToast.show(error.localizedDescription, duration: 3, systemImage: "exclamationmark.triangle.fill")
             }
         }
@@ -978,30 +958,13 @@ struct BotRoomChatView: View {
     private func roomRow(_ row: RoomRow, style: TimelineStyle) -> some View {
         switch row.event {
         case .message(let message):
-            VStack(alignment: .leading, spacing: 4) {
-                BotRoomMessageRow(
-                    message: message,
-                    bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil,
-                    activity: style.activeRow == message.id ? style.motion : .idle,
-                    neighbors: row.neighbors,
-                    members: style.members, portraits: style.portraits,
-                    insertMention: insertMention
-                )
-                if intelligentUI, let ids = style.comparisons[message.id] {
-                    let allowed = Set(comparisonCandidates.map(\.id))
-                    let visible = ids.filter { allowed.contains($0) }
-                    if visible.count >= 2 {
-                        Button {
-                            replyComparison = RoomComparisonSelection(ids: visible)
-                        } label: {
-                            Label(String(format: AppLocalized("Compare %lld answers"), visible.count), systemImage: "square.split.2x1")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .padding(.leading, BotBubbleMetrics.avatarSize + PsycheSpacing.sm)
-                    }
-                }
-            }
+            BotRoomMessageRow(
+                message: message,
+                bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil,
+                neighbors: row.neighbors,
+                members: style.members, portraits: style.portraits,
+                insertMention: insertMention
+            )
             .padding(.top, row.neighbors.topSpacing(regular: PsycheSpacing.md))
             .background {
                 if message.id == historyMessageId {
@@ -1109,7 +1072,6 @@ struct BotRoomChatView: View {
 
     @MainActor
     private func renderRoomMessages(_ messages: [BotRoomMessage], exchanges: [BotPeerExchange]) {
-        refreshComparisonGroups(messages)
         let oldest = hasOlderRoomMessages ? messages.first?.createdAt ?? .distantPast : .distantPast
         var events = messages.map(Event.message)
         let newest = hasNewerRoomMessages ? messages.last?.createdAt ?? .distantFuture : .distantFuture
@@ -1140,50 +1102,6 @@ struct BotRoomChatView: View {
             return RoomRow(event: events[index], neighbors: neighbors)
         }
     }
-
-    private var comparisonCandidates: [BotRoomMessage] {
-        loadedRoomMessages.filter { message in
-            guard message.roomId == roomId, message.senderKind == .bot,
-                  !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let bot = botStore.bot(id: message.senderId) else { return false }
-            return !bot.isPrivate
-        }
-    }
-
-    @MainActor
-    private func refreshComparisonGroups(_ messages: [BotRoomMessage]) {
-        guard intelligentUI else {
-            if !comparisonGroups.isEmpty { comparisonGroups = [:] }
-            return
-        }
-        let local = messages.filter { $0.roomId == roomId }
-        let links = BotRoomReplyLinks.shared.links(roomId: roomId, messageIds: local.map(\.id))
-        let items = local.map {
-            RoomReplyComparison.Item(id: $0.id, senderId: $0.senderId,
-                                     isPerson: $0.senderKind == .person, isBot: $0.senderKind == .bot)
-        }
-        let groups = RoomReplyComparison.groups(items: items, links: links)
-        if groups != comparisonGroups { comparisonGroups = groups }
-    }
-
-    @MainActor
-    private func canDraftFollowUp(_ message: BotRoomMessage) -> Bool {
-        guard message.roomId == roomId, !voiceInputActive, !isWaitingToSendVoice,
-              let bot = botStore.bot(id: message.senderId), !bot.isPrivate else { return false }
-        return memberBots.contains(where: { $0.id == bot.id })
-    }
-
-    @MainActor
-    private func appendComparisonFollowUp(for message: BotRoomMessage) {
-        guard canDraftFollowUp(message), let bot = botStore.bot(id: message.senderId) else { return }
-        draft.appendComparisonPrompt(
-            RoomMentionAttachment(RoomMention(bot), portrait: portraits[bot.id], dark: scheme == .dark),
-            text: AppLocalized("Please expand on your previous answer.")
-        )
-        isComposerFocused = true
-    }
-
-
 }
 
 // MARK: - Message Row
@@ -1191,7 +1109,6 @@ struct BotRoomChatView: View {
 private struct BotRoomMessageRow: View {
     let message: BotRoomMessage
     let bot: BotProfile?
-    let activity: BloubActivity
     let neighbors: BubbleNeighbors
     let members: [RoomMention]
     let portraits: [String: UIImage]
@@ -1253,7 +1170,7 @@ private struct BotRoomMessageRow: View {
         }
         .modifier(BotBubbleColumn(neighbors: neighbors) {
             BloubAvatar(name: bot?.name ?? message.senderName, size: BotBubbleMetrics.avatarSize,
-                        activity: activity, live: activity != .idle,
+                        botID: bot?.id ?? message.senderId, live: false,
                         shape: bot?.flatShape, expression: bot?.flatExpression, hex: bot?.flatColor)
                 .modifier(RoomAvatarMention(member: members.contains { $0.id == bot?.id } ? bot : nil,
                                             insert: insertMention))

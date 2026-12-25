@@ -85,9 +85,11 @@ final class RoomMentionAttachment: NSTextAttachment {
         super.init(data: nil, ofType: nil)
         let body = UIFont.preferredFont(forTextStyle: .body)
         let ink = member.ink(onDark: dark)
-        let height = max(36, ceil(body.lineHeight) + 12)
+        // Text attachments participate in line layout. Keep the tag within the
+        // body line fragment so a single mention preserves the one-line field.
+        let height = ceil(body.lineHeight)
         let label = NSAttributedString(string: member.name, attributes: [
-            .font: UIFont.systemFont(ofSize: body.pointSize * 0.91, weight: .semibold),
+            .font: UIFont.systemFont(ofSize: body.pointSize, weight: .semibold),
             .foregroundColor: ink
         ])
         let textWidth = min(132, ceil(label.size().width))
@@ -104,7 +106,7 @@ final class RoomMentionAttachment: NSTextAttachment {
                               width: textWidth, height: label.size().height)
             label.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
         }
-        bounds = CGRect(x: 0, y: round((body.capHeight - height) / 2), width: advance.width, height: height)
+        bounds = CGRect(x: 0, y: floor(body.descender), width: advance.width, height: height)
         accessibilityLabel = "@\(member.name)"
     }
 
@@ -117,6 +119,14 @@ struct RoomMentionDraft {
 
     static var attributes: [NSAttributedString.Key: Any] {
         [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: PsycheUIColors.textPrimary]
+    }
+
+    /// Attachments need a font attribute too. Without it a tag at the start
+    /// of the draft can make UITextView resolve the surrounding font to 12pt.
+    private static func attributedTag(_ tag: RoomMentionAttachment) -> NSAttributedString {
+        let value = NSMutableAttributedString(attributedString: NSAttributedString(attachment: tag))
+        value.addAttributes(attributes, range: NSRange(location: 0, length: value.length))
+        return value
     }
 
     var query: (range: NSRange, text: String)? {
@@ -149,7 +159,7 @@ struct RoomMentionDraft {
                members.contains(where: { $0.name.hasPrefix(member.name + " ") }) { continue }
             let tag = RoomMentionAttachment(member, portrait: portraits[id], dark: dark, separateFollowingText: false)
             let value = NSMutableAttributedString(attributedString: content)
-            value.replaceCharacters(in: range, with: NSAttributedString(attachment: tag))
+            value.replaceCharacters(in: range, with: Self.attributedTag(tag))
             content = value
             selection.location -= range.length - 1
         }
@@ -165,7 +175,7 @@ struct RoomMentionDraft {
             item.append(NSAttributedString(string: " ", attributes: Self.attributes))
         }
         if let tag {
-            item.append(NSAttributedString(attachment: tag))
+            item.append(Self.attributedTag(tag))
         } else {
             item.append(NSAttributedString(string: "@everyone", attributes: Self.attributes))
         }

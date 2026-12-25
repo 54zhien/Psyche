@@ -135,6 +135,8 @@ enum PsycheComposerGeometry {
 ///   by `sendRevealShift` while Send is hidden.
 struct ComposerInputRowLayout: Layout {
     var showsSend: Bool = true
+    /// Expanded text uses the full width above a separate control row.
+    var expanded: Bool = false
     var spacing: CGFloat = PsycheComposerGeometry.controlSpacing
     var horizontalPadding: CGFloat = PsycheComposerGeometry.horizontalPadding
     var textTopInset: CGFloat = PsycheComposerGeometry.textTopInset
@@ -183,6 +185,36 @@ struct ComposerInputRowLayout: Layout {
         let centerW = centerSize.width > 0.5 ? centerSize.width : 0
         let trailingW = trailingSize.width > 0.5 ? trailingSize.width : 0
         let sendW = sendSize.width > 0.5 ? sendSize.width : 0
+
+        if expanded {
+            let fieldWidth = max(0, width - 2 * horizontalPadding)
+            let fieldSize = subviews[1].sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil))
+            let controlsHeight = max(PsycheComposerGeometry.sendSize.height,
+                                     max(leadingSize.height, max(centerSize.height, trailingSize.height)))
+            let top: CGFloat = 14
+            let gap: CGFloat = 12
+            let bottom: CGFloat = 12
+            let height = max(minHeight + 36, top + fieldSize.height + gap + controlsHeight + bottom)
+            let controlsY = height - bottom - controlsHeight / 2
+            let sendX = width - horizontalPadding - sendW
+            // Both composer hosts already shift the mic and center controls
+            // into the vacant send slot. Reserve that slot exactly once.
+            let slot = sendW > 0 ? sendW + spacing : 0
+            let trailingX = width - horizontalPadding - slot - trailingW
+            let centerX = (trailingW > 0 ? trailingX - spacing : width - horizontalPadding - slot) - centerW
+            return RowFrames(
+                leading: CGRect(x: horizontalPadding, y: controlsY - leadingSize.height / 2,
+                                width: leadingSize.width, height: leadingSize.height),
+                field: CGRect(x: horizontalPadding, y: top, width: fieldWidth, height: fieldSize.height),
+                center: CGRect(x: centerX, y: controlsY - centerSize.height / 2,
+                               width: centerSize.width, height: centerSize.height),
+                trailing: CGRect(x: trailingX, y: controlsY - trailingSize.height / 2,
+                                 width: trailingSize.width, height: trailingSize.height),
+                send: CGRect(x: sendX, y: controlsY - sendSize.height / 2,
+                             width: sendSize.width, height: sendSize.height),
+                height: height
+            )
+        }
 
         // Left side: leading control (when present) is pinned to the capsule's
         // horizontal padding; the field begins after it plus one control gap.

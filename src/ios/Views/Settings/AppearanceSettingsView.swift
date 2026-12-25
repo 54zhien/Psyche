@@ -130,18 +130,14 @@ struct AppearanceSettingsView: View {
             themeSection
             fontSection
             chatSections
-            PsycheSettingsNovaSection("Intelligent UI", footer: "Adds optional formatting instructions to chats and group replies. Card changes stay on this device. Models that do not support cards can still reply in text.") {
-                Toggle("Interactive replies", isOn: $intelligentUI)
+            PsycheSettingsNovaSection {
+                Toggle("Intelligent UI", isOn: $intelligentUI)
                     .tint(.green)
                     .settingsNovaControlRow()
                     .accessibilityIdentifier("psyche-ui-enabled")
                     .onChange(of: intelligentUI) { _ in
                         NotificationCenter.default.post(name: .psycheUISettingChanged, object: nil)
                     }
-                PsycheSettingsNovaDivider()
-                PsycheSettingsNovaNavRow("Interactive examples", systemImage: "rectangle.grid.1x2") {
-                    PsycheUIExamples()
-                }
             }
         }
         .navigationTitle("General")

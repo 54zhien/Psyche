@@ -17,7 +17,6 @@ final class BotRoomOrchestrator: ObservableObject {
     @Published private(set) var activeRoundRoomIds: Set<String> = []
     @Published private(set) var activeSpeakerByRoom: [String: String] = [:]
     @Published private(set) var speakerPhaseByRoom: [String: BloubActivity] = [:]
-    @Published private(set) var roomReplyLinkRevision = 0
 
     let memberLock = BotRoomMemberLock()
     let contextTracker = BotRoomContextTracker()
@@ -38,7 +37,7 @@ final class BotRoomOrchestrator: ObservableObject {
     // A room worker has one public answer per turn, even when the model also
     // calls post_to_room. Unrelated routines and cross-room posts are separate.
     private var toolPostsByTurn: [UUID: BotRoomMessage] = [:]
-    private var triggersByTurn: [UUID: (trigger: BotRoomMessage, passIndex: Int)] = [:]
+    private var triggersByTurn: [UUID: BotRoomMessage] = [:]
     private var completedReplies: [String: [(triggerId: String, message: BotRoomMessage)]] = [:]
     private var postingTurns = Set<UUID>()
     private var humanRespondersByTurn: [UUID: Set<String>] = [:]
@@ -375,11 +374,8 @@ final class BotRoomOrchestrator: ObservableObject {
         else { return (false, "Could not save the room message.", nil) }
         if let turn, activeTurnTokens[roomId] == turn {
             toolPostsByTurn[turn] = message
-            if let context = triggersByTurn[turn] {
-                completedReplies[roomId, default: []].append((context.trigger.id, message))
-                // Tool posts use the default message pass. Only the active
-                // turn knows whether this was a direct reply or a later pass.
-                recordReplyLink(roomId: roomId, reply: message, trigger: context.trigger, passIndex: context.passIndex)
+            if let trigger = triggersByTurn[turn] {
+                completedReplies[roomId, default: []].append((trigger.id, message))
             }
         }
         if !targets.isEmpty, version == stopVersions[roomId] {
@@ -511,7 +507,7 @@ final class BotRoomOrchestrator: ObservableObject {
 
         let turnToken = UUID()
         activeTurnTokens[room.id] = turnToken
-        triggersByTurn[turnToken] = (fallbackTrigger, passIndex)
+        triggersByTurn[turnToken] = fallbackTrigger
         humanRespondersByTurn[turnToken] = scheduledResponders
         activeSpeakerByRoom[room.id] = bot.id
         speakerPhaseByRoom[room.id] = .thinking
@@ -837,7 +833,6 @@ final class BotRoomOrchestrator: ObservableObject {
             return failure(AppLocalized("Couldn't save the reply."))
         }
         completedReplies[room.id, default: []].append((fallbackTrigger.id, botMessage))
-        recordReplyLink(roomId: room.id, reply: botMessage, trigger: fallbackTrigger, passIndex: passIndex)
 
         if !deferThreadClose {
             await applyPendingThreadClose(roomId: room.id, trigger: fallbackTrigger)
@@ -854,15 +849,6 @@ final class BotRoomOrchestrator: ObservableObject {
         _ = await BotRoomStore.shared.closeRoomThread(
             roomId: roomId, byBotId: close.byBotId, byBotName: close.byBotName
         )
-    }
-
-    private func recordReplyLink(roomId: String, reply: BotRoomMessage, trigger: BotRoomMessage, passIndex: Int) {
-        guard UserDefaults.standard.bool(forKey: PsycheUIOptions.key),
-              reply.roomId == roomId, trigger.roomId == roomId,
-              reply.senderKind == .bot, trigger.senderKind == .person,
-              BotRoomReplyLinks.shared.record(roomId: roomId, replyId: reply.id, triggerId: trigger.id, passIndex: passIndex)
-        else { return }
-        roomReplyLinkRevision &+= 1
     }
 
     // MARK: - Serialized Room Work

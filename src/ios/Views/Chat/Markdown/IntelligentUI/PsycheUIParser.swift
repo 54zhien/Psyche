@@ -33,8 +33,36 @@ enum PsycheUIParser {
         }
     }
 
+    // Height measurement and display can request the same reply within one frame.
+    // Only immutable parses of complete cards are shared. A byte-exact key preserves
+    // the original Markdown. Selection and other per-conversation state stay separate.
+    private final class ParseCache: @unchecked Sendable {
+        final class Entry {
+            let parts: [Part]
+            init(_ parts: [Part]) { self.parts = parts }
+        }
+        let values = NSCache<NSData, Entry>()
+        init() {
+            values.countLimit = 32
+            values.totalCostLimit = 1024 * 1024
+        }
+    }
+    private static let completed = ParseCache()
+
     static func parts(_ text: String, streaming: Bool = false) -> [Part] {
         guard candidate(text) else { return [.markdown(text)] }
+        if streaming { return parse(text, streaming: true) }
+        guard text.contains("psyche-ui") else { return [.markdown(text)] }
+        let key = Data(text.utf8) as NSData
+        if let cached = completed.values.object(forKey: key) { return cached.parts }
+        let result = parse(text, streaming: false)
+        if cardCount(result) > 0 {
+            completed.values.setObject(ParseCache.Entry(result), forKey: key, cost: key.length * 3)
+        }
+        return result
+    }
+
+    private static func parse(_ text: String, streaming: Bool) -> [Part] {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
         guard lines.count <= 4096 else { return [.markdown(text)] }

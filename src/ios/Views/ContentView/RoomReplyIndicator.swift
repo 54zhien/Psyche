@@ -170,6 +170,7 @@ struct RoomReplyIndicator: View {
 
     private func portrait(_ bot: BotProfile, rim: CGFloat = 0) -> some View {
         BloubAvatar(name: bot.name, size: 27, botID: bot.id, ringColor: .black, ringWidth: rim,
-                    live: false, shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                    live: rim == 0 && bot.id == speakerID,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
     }
 }

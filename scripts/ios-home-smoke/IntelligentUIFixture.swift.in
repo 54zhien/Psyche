@@ -4,12 +4,6 @@ import SwiftUI
 struct IntelligentUIFixture: View {
     private let names = ["comparison", "chart", "checklist", "calculator", "knowledge", "invalid", "plain"]
     @State private var selected = 0
-    @State private var showRoom = false
-    @State private var followUp = "Existing draft"
-    private let roomReplies = [
-        BotRoomMessage(id: "r1", roomId: "room", senderKind: .bot, senderId: "b1", senderName: "Iris", text: "The river route"),
-        BotRoomMessage(id: "r2", roomId: "room", senderKind: .bot, senderId: "b2", senderName: "Aster", text: "The mountain route")
-    ]
 
     private let json = [
         #"{"v":1,"kind":"comparison","title":"Plan comparison","unit":"USD","items":[{"label":"Basic","detail":"A simple plan","value":10},{"label":"Pro","detail":"More capacity","value":20},{"label":"Custom","detail":"Contact the provider"}]}"#,
@@ -42,13 +36,8 @@ struct IntelligentUIFixture: View {
                     .accessibilityIdentifier("fixture.ui.select." + names[index])
                     .accessibilityAddTraits(selected == index ? .isSelected : [])
                 }
-                Button("Room") { showRoom = true }
-                    .accessibilityIdentifier("fixture.ui.select.room")
             }
             .padding(.horizontal, 12)
-            if followUp != "Existing draft" {
-                Text(verbatim: followUp).accessibilityIdentifier("fixture.ui.draft")
-            }
             ScrollView {
                 PsycheUIResponse(text: source, scope: "fixture." + names[selected]) { fallback in
                     Text(verbatim: fallback)
@@ -60,16 +49,6 @@ struct IntelligentUIFixture: View {
             }
             .id(names[selected])
             .accessibilityIdentifier("fixture.ui.scroll")
-        }
-        .sheet(isPresented: $showRoom) {
-            RoomReplyComparisonView(candidates: roomReplies, initialIDs: []) { reply in
-                var draft = RoomMentionDraft()
-                draft.text = followUp
-                let member = RoomMention(BotProfile(id: reply.senderId, name: reply.senderName))
-                draft.appendComparisonPrompt(RoomMentionAttachment(member, portrait: nil, dark: false),
-                                             text: "More details please.")
-                followUp = draft.text
-            }
         }
     }
 }

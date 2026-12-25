@@ -19,6 +19,10 @@ struct FixtureApp: App {
             if ProcessInfo.processInfo.arguments.contains("-checkIntelligentUI")
                 || ProcessInfo.processInfo.arguments.contains("-checkIntelligentUIOff") {
                 IntelligentUIFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkComposer") {
+                ComposerGeometryFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkFilePaths") {
+                FilePathFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkRoomStarters") {
                 RoomStarterFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkTokenSheet") {

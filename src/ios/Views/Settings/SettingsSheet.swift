@@ -346,10 +346,6 @@ private struct CustomSettingsView: View {
                 PsycheSettingsNovaNavRow("Sub Agents", icon: .navSubAgents, tint: .blue) {
                     HelperSettingsView()
                 }
-                PsycheSettingsNovaDivider()
-                PsycheSettingsNovaNavRow("Bot API", icon: .globe, tint: .green) {
-                    BotAPISettingsView()
-                }
             }
 
             PsycheSettingsNovaSection("Advanced") {
@@ -359,6 +355,10 @@ private struct CustomSettingsView: View {
                 PsycheSettingsNovaDivider()
                 PsycheSettingsNovaNavRow("Environment Variables", icon: .navEnvironment, tint: .purple) {
                     EnvironmentVariablesView()
+                }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Bot API", icon: .globe, tint: .green) {
+                    BotAPISettingsView()
                 }
             }
         }
@@ -477,8 +477,12 @@ extension View {
 
     /// Canvas for Settings-owned List pages; row capsules come from `settingsNovaListCardRow()`.
     func psycheSettingsFlatListCanvas() -> some View {
+        // Plain lists pin Section headers underneath the navigation bar.
+        // Grouped sections scroll away while the outlined rows retain their insets.
         self
-            .listStyle(.plain)
+            .listStyle(.grouped)
+            .listSectionSeparator(.hidden)
+            .environment(\.defaultMinListHeaderHeight, 0)
             .scrollContentBackground(.hidden)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
     }

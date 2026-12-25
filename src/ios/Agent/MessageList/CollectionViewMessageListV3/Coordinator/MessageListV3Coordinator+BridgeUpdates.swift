@@ -30,6 +30,8 @@ extension CollectionViewMessageListV3.Coordinator {
             let isLast = message.id == messages.last?.id
             let isLiveTail = message.id == Self.liveTailMessage(in: messages)?.id
             let isActive = isLiveTail && vm.isProcessing
+                && message.role == .assistant && !message.isInternalBridge
+                && !(messages.last.map { $0.awaitingHistoryEntry && $0.isUserTurnAnchor } ?? false)
 
             // [T-ios-first-block-footer-gap] Compare against the shape recorded
             // on the PREVIOUS call, not one taken from `message` at the top of

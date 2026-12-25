@@ -33,7 +33,8 @@ struct BloubAvatar: View {
                                size: canvas, scale: displayScale, border: ring, width: ringWidth ?? 0)
         Group {
             if !snapshot && !reduceMotion && (live ?? (size >= 40 || activity != .idle)) {
-                AnimatedPortrait(style: style, activity: activity, enabled: scene == .active)
+                AnimatedPortrait(style: style, activity: activity, identity: botID ?? name,
+                                 enabled: scene == .active)
             } else if snapshot {
                 Image(uiImage: BloubEngine.Still(style, activity).snapshot()).resizable()
             } else {
@@ -102,11 +103,12 @@ private struct StillPortrait: View {
 private struct AnimatedPortrait: UIViewRepresentable {
     let style: BloubStyle
     let activity: BloubActivity
+    let identity: String
     let enabled: Bool
 
     func makeUIView(context: Context) -> BloubMotionView { BloubMotionView(frame: .zero) }
 
     func updateUIView(_ view: BloubMotionView, context: Context) {
-        view.update(style: style, activity: activity, enabled: enabled)
+        view.update(style: style, activity: activity, identity: identity, enabled: enabled)
     }
 }

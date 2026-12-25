@@ -8,6 +8,9 @@ struct RoomMentionField: UIViewRepresentable {
     let placeholder: String
     let members: [RoomMention]
     let portraits: [String: UIImage]
+    var expanded: Bool = false
+    var onExpand: (() -> Void)? = nil
+    var sendSource: ComposerSendSource? = nil
     @Environment(\.colorScheme) private var scheme
 
     final class Field: UITextView {
@@ -18,14 +21,25 @@ struct RoomMentionField: UIViewRepresentable {
             if window != nil, wantsFocus, !isFirstResponder { becomeFirstResponder() }
         }
 
-        override func caretRect(for position: UITextPosition) -> CGRect {
-            var rect = super.caretRect(for: position)
-            let line = ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight)
-            if rect.height > line {
-                rect.origin.y += (rect.height - line) / 2
-                rect.size.height = line
+        func naturalHeight(forWidth width: CGFloat) -> CGFloat {
+            let line = ceil((font ?? .preferredFont(forTextStyle: .body)).lineHeight)
+            guard width > 0, !text.isEmpty else { return line }
+            let size = CGSize(width: width, height: .greatestFiniteMagnitude)
+            if abs(textContainer.size.width - width) > 0.5 || textContainer.size.height < size.height {
+                textContainer.size = size
             }
-            return rect
+            layoutManager.ensureLayout(for: textContainer)
+            let used = layoutManager.usedRect(for: textContainer)
+            let extra = layoutManager.extraLineFragmentRect
+            return max(line, ceil(extra.height > 0 ? max(used.maxY, extra.maxY) : used.maxY))
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width > 0 else { return }
+            let line = ceil((font ?? .preferredFont(forTextStyle: .body)).lineHeight)
+            let shouldScroll = naturalHeight(forWidth: bounds.width) > 5 * line
+            if isScrollEnabled != shouldScroll { isScrollEnabled = shouldScroll }
         }
 
         override func copy(_ sender: Any?) {
@@ -55,19 +69,21 @@ struct RoomMentionField: UIViewRepresentable {
         field.scrollsToTop = false
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.delegate = context.coordinator
+        sendSource?.attach(field)
         return field
     }
 
     func updateUIView(_ field: Field, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        sendSource?.attach(field)
         field.accessibilityLabel = placeholder
         if coordinator.displayed !== draft.content, field.markedTextRange == nil {
             coordinator.applying = true
             field.attributedText = draft.content
             field.selectedRange = draft.selection
             field.typingAttributes = RoomMentionDraft.attributes
-            field.scrollRangeToVisible(draft.selection)
+            if field.isFirstResponder { field.scrollRangeToVisible(draft.selection) }
             coordinator.displayed = draft.content
             coordinator.applying = false
         }
@@ -82,8 +98,8 @@ struct RoomMentionField: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView field: Field, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         let line = ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight)
-        let height = field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: min(5 * line, max(line, ceil(height))))
+        let height = field.naturalHeight(forWidth: width)
+        return CGSize(width: width, height: min(5 * line, height))
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -111,7 +127,22 @@ struct RoomMentionField: UIViewRepresentable {
                                           dark: parent.scheme == .dark)
             }
             parent.draft = draft
+            if let field = textView as? Field, !parent.expanded, field.markedTextRange == nil, field.bounds.width > 0,
+               field.naturalHeight(forWidth: field.bounds.width) > ceil((field.font?.lineHeight ?? 20)) + 1 {
+                parent.onExpand?()
+            }
             textView.invalidateIntrinsicContentSize()
+        }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange,
+                      replacementText text: String) -> Bool {
+            // A first Return opens the editor above the controls. Preserve
+            // marked text so input methods can confirm their composition.
+            if text == "\n", textView.markedTextRange == nil, !parent.expanded, let expand = parent.onExpand {
+                expand()
+                if textView.text.isEmpty, range.length == 0 { return false }
+            }
+            return true
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {

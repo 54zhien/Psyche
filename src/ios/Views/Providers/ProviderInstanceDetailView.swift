@@ -503,16 +503,14 @@ struct ProviderInstanceDetailView: View {
             }
             .listSectionSeparator(.hidden)
 
-            Section {
-                ProviderDescriptionFooter(
-                    type: instance.providerType,
-                    voiceTemplate: VoiceProviderTemplate.template(forBaseURL: instance.effectiveCustomBaseURL),
-                    credentials: [instance.credentialType]
-                )
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+            if let template = VoiceProviderTemplate.template(forBaseURL: instance.effectiveCustomBaseURL) {
+                Section {
+                    VoiceProviderSetupNote(template: template)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+                .listSectionSeparator(.hidden)
             }
-            .listSectionSeparator(.hidden)
         }
         .psycheSettingsFlatListCanvas()
         .sheet(item: $shareItem) { item in

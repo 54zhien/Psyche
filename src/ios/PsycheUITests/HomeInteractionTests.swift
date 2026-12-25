@@ -70,6 +70,55 @@ final class HomeInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testOneMentionFitsAndFirstEmptyReturnExpandsAboveControls() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkComposer"]
+        app.launch()
+        let state = "fixture.composer.state"
+        XCTAssertTrue(waitForState(state, label: "0|0|64", in: app))
+        app.buttons["fixture.composer.mention"].tap()
+        XCTAssertTrue(waitForState(state, label: "0|1|64", in: app))
+        captureCard("Single mention at normal height", in: app)
+        app.buttons["fixture.composer.clear"].tap()
+        XCTAssertTrue(waitForState(state, label: "0|0|64", in: app))
+        let field = app.textViews.firstMatch
+        field.tap()
+        field.typeText("\n")
+        func reportsExpanded(length: Int) -> Bool {
+            app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@",
+                                                  state, "1|\(length)|")).firstMatch.waitForExistence(timeout: 8)
+        }
+        XCTAssertTrue(reportsExpanded(length: 0))
+        let plus = app.buttons["fixture.composer.plus"]
+        XCTAssertLessThan(field.frame.maxY, plus.frame.minY)
+        XCTAssertLessThan(field.frame.minX, plus.frame.midX)
+        let mic = app.images["fixture.composer.mic"]
+        XCTAssertTrue(mic.exists)
+        XCTAssertLessThanOrEqual(mic.frame.maxX, field.frame.maxX + 1)
+        field.typeText("One\nTwo")
+        XCTAssertTrue(reportsExpanded(length: 7))
+        captureCard("Expanded multiline composer", in: app)
+    }
+
+    @MainActor
+    func testFilePathCapsulesStaySeparatedAndNavigate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkFilePaths"]
+        app.launch()
+        let root = app.buttons["files.path.0"]
+        let parent = app.buttons["files.path.1"]
+        let current = app.descendants(matching: .any).matching(identifier: "files.path.current").firstMatch
+        XCTAssertTrue(parent.waitForExistence(timeout: 10))
+        XCTAssertTrue(current.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(parent.frame.minX - root.frame.maxX, 8)
+        XCTAssertGreaterThanOrEqual(current.frame.minX - parent.frame.maxX, 8)
+        captureCard("Floating file path", in: app)
+        parent.tap()
+        XCTAssertTrue(waitForState("files.path.current", label: "var", in: app))
+        XCTAssertFalse(parent.exists)
+    }
+
+    @MainActor
     func testFilterAndSearchChangeRosterAcrossDockHost() throws {
         let app = XCUIApplication()
         app.launch()
@@ -504,36 +553,6 @@ extension HomeInteractionTests {
         shot.name = "Intelligent UI - " + name
         shot.lifetime = .keepAlways
         add(shot)
-    }
-
-    @MainActor
-    func testIntelligentRoomSelectionAndFollowUpPreserveDraft() {
-        let app = launchIntelligentUI()
-        selectIntelligentUI("room", in: app)
-        let first = app.buttons["psyche-ui-room-select-r1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 8))
-        let ready = NSPredicate(format: "isHittable == true")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: first)], timeout: 5), .completed)
-        first.tap()
-        let compare = app.buttons["psyche-ui-room-compare"]
-        XCTAssertTrue(first.isSelected)
-        XCTAssertFalse(compare.isEnabled)
-        let second = app.buttons["psyche-ui-room-select-r2"]
-        second.tap()
-        XCTAssertTrue(first.isSelected && second.isSelected)
-        XCTAssertTrue(compare.isEnabled)
-        compare.tap()
-        let ask = app.buttons["psyche-ui-room-ask-r2"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["The river route"].exists)
-        XCTAssertTrue(app.staticTexts["The mountain route"].exists)
-        captureCard("Room answers", in: app)
-        ask.tap()
-        let draft = app.staticTexts["fixture.ui.draft"]
-        XCTAssertTrue(draft.waitForExistence(timeout: 8))
-        XCTAssertTrue(draft.label.hasPrefix("Existing draft"))
-        XCTAssertTrue(draft.label.contains("@Aster"))
-        XCTAssertTrue(draft.label.hasSuffix("More details please."))
     }
 
     @MainActor

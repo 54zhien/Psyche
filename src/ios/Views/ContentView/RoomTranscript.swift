@@ -68,25 +68,43 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
             let insets = UIEdgeInsets(top: next.top, left: 0, bottom: next.bottom, right: 0)
             if contentInset != insets { contentInset = insets }
             let old = previous?.rows ?? []
-            guard old != next.rows || previous?.style != next.style
-                    || previous?.historyTarget != next.historyTarget else { return }
-            let ids = next.rows.map(\.id)
-            let oldIDs = old.map(\.id)
-            let anchor = indexPathsForVisibleRows?.min().flatMap { path -> (Row.ID, CGFloat)? in
-                guard old.indices.contains(path.row) else { return nil }
-                return (old[path.row].id, rectForRow(at: path).minY - contentOffset.y)
+            let styleChanged = previous?.style != next.style
+            let rowsChanged = old != next.rows
+            guard rowsChanged || styleChanged || previous?.historyTarget != next.historyTarget else { return }
+
+            // New replies usually extend the tail. Avoid building two whole ID lists,
+            // a diff and a dictionary on the main thread for an append or a style change.
+            let prefixStable = !rowsChanged || (old.count <= next.rows.count &&
+                old.indices.allSatisfy { old[$0].id == next.rows[$0].id })
+            var changed = Set<Int>()
+            var anchor: (id: Row.ID, row: Int, offset: CGFloat)?
+            if !prefixStable, !position.followsBottom, let path = indexPathsForVisibleRows?.min(),
+               old.indices.contains(path.row) {
+                anchor = (old[path.row].id, path.row, rectForRow(at: path).minY - contentOffset.y)
             }
-            let changes = ids.difference(from: oldIDs)
-            let oldRows = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
-            let changed = next.rows.indices.filter { i in
-                let item = next.rows[i]
-                return oldRows[item.id] != item
-            }
-            for i in changed { heights[next.rows[i].id] = nil }
+            if styleChanged { heights.removeAll(keepingCapacity: true) }
             UIView.performWithoutAnimation {
                 if old.isEmpty {
-                    reloadData()
-                } else if !changes.isEmpty {
+                    if !next.rows.isEmpty { reloadData() }
+                } else if rowsChanged && prefixStable {
+                    // The last previous bubble can change shape when its new neighbor arrives.
+                    for i in old.indices where old[i] != next.rows[i] {
+                        heights[old[i].id] = nil
+                        changed.insert(i)
+                    }
+                    if old.count < next.rows.count {
+                        insertRows(at: (old.count..<next.rows.count).map { IndexPath(row: $0, section: 0) },
+                                   with: .none)
+                    }
+                } else if rowsChanged {
+                    let changes = next.rows.map(\.id).difference(from: old.map(\.id))
+                    let oldRows = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
+                    for (index, item) in next.rows.enumerated() {
+                        if let prior = oldRows[item.id], prior != item {
+                            heights[item.id] = nil
+                            changed.insert(index)
+                        }
+                    }
                     performBatchUpdates {
                         for change in changes {
                             switch change {
@@ -99,20 +117,22 @@ struct RoomTranscript<Row: Identifiable & Equatable, Style: Equatable, Content: 
                         }
                     }
                 }
-                let visible = (indexPathsForVisibleRows ?? []).filter {
-                    next.rows.indices.contains($0.row) && (previous?.style != next.style || changed.contains($0.row))
+                if !old.isEmpty && (styleChanged || !changed.isEmpty) {
+                    let visible = (indexPathsForVisibleRows ?? []).filter {
+                        next.rows.indices.contains($0.row) && (styleChanged || changed.contains($0.row))
+                    }
+                    if !visible.isEmpty { reconfigureRows(at: visible) }
                 }
-                if !visible.isEmpty { reconfigureRows(at: visible) }
             }
-            // Preserve the reader's position when an older page is prepended.
-            if !position.followsBottom, let anchor, let index = ids.firstIndex(of: anchor.0),
-               index > (oldIDs.firstIndex(of: anchor.0) ?? index), !isDragging, !isDecelerating {
+
+            if let anchor, !isDragging, !isDecelerating,
+               let index = next.rows.firstIndex(where: { $0.id == anchor.id }), index > anchor.row {
                 layoutIfNeeded()
-                let y = rectForRow(at: IndexPath(row: index, section: 0)).minY - anchor.1
+                let y = rectForRow(at: IndexPath(row: index, section: 0)).minY - anchor.offset
                 setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false)
             }
             if let target = next.historyTarget, displayedTarget != target,
-               let index = ids.firstIndex(where: { String(describing: $0) == target }) {
+               let index = next.rows.firstIndex(where: { String(describing: $0.id) == target }) {
                 jumpAnimator.cancel()
                 displayedTarget = target
                 position.showHistoryTarget()

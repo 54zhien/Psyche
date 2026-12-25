@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import QuartzCore
 
 /// Color and motion express a stop's rank in this model. The selected
 /// ThinkingLevel itself always comes from the model's original list.
@@ -177,7 +178,8 @@ struct BotThinkingControl: View {
                         .overlay(hue.color.opacity(0.22))
                         .animation(colorChange, value: hue)
                         .frame(width: center)
-                    ThinkingStream(rank: rank, trackWidth: track.width)
+                    ThinkingStream(rank: rank, trackWidth: track.width,
+                                   visibleWidth: max(center, min(68, track.width)))
                         .foregroundStyle(hue.ink)
                         .animation(colorChange, value: hue)
                         // Leave a short stream visible beyond the thumb at the first stop.
@@ -275,7 +277,8 @@ private struct ThinkingStream: View {
     let trackWidth: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var flow: Flow
+    private let speed: Double
+    @State private var flow: ThinkingFlow
 
     private static let runes = [
         "Ψ", "α", "Δ", "ρ", "Ω", "κ", "✦", "Φ", "ε", "μ", "Λ", "τ", "ο",
@@ -285,43 +288,27 @@ private struct ThinkingStream: View {
     private struct Particle {
         let origin = Double.random(in: 0..<1)
         let height = Double.random(in: 0.12...0.88)
-        let speed = Double.random(in: 0.55...1.48)
+        let multiplier: Double
         let radius = Double.random(in: 0.45...1.12)
         let opacity = Double.random(in: 0.36...0.88)
     }
 
-    private static let particles = (0..<512).map { _ in Particle() }
+    private static let particles = (0..<512).map { Particle(multiplier: ThinkingFlow.multiplier(index: $0)) }
 
-    // Integrate the changing speed so switching tiers never resets the stream.
-    private struct Flow {
-        let start: Date
-        let origin: Double
-        let initial: Double
-        let target: Double
-
-        func sample(_ date: Date) -> (rank: Double, distance: Double) {
-            let t = max(0, date.timeIntervalSince(start))
-            let decay = exp(-t / 0.09)
-            let rank = target + (initial - target) * decay
-            let integral = target * t + (initial - target) * 0.09 * (1 - decay)
-            return (rank, origin + 18 * t + 96 * integral)
-        }
-    }
-
-    init(rank: Double, trackWidth: CGFloat) {
+    init(rank: Double, trackWidth: CGFloat, visibleWidth: CGFloat) {
         self.rank = rank
         self.trackWidth = trackWidth
-        _flow = State(initialValue: Flow(start: .now, origin: 0, initial: rank, target: rank))
+        let velocity = ThinkingFlow.speed(rank: rank, visibleWidth: Double(visibleWidth))
+        speed = velocity
+        _flow = State(initialValue: ThinkingFlow(now: CACurrentMediaTime(), speed: velocity))
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { time in
-            let motion = flow.sample(time.date)
-            let strength = reduceMotion ? rank : motion.rank
-            let distance = reduceMotion ? 0 : motion.distance
+        TimelineView(.animation(paused: reduceMotion || scenePhase != .active)) { _ in
+            let distance = reduceMotion ? 0 : flow.sample(at: CACurrentMediaTime()).distance
             Canvas { context, size in
-                drawParticles(in: context, size: size, strength: strength, distance: distance)
-                drawRunes(in: context, size: size, strength: strength, distance: distance)
+                drawParticles(in: context, size: size, strength: rank, distance: distance)
+                drawRunes(in: context, size: size, strength: rank, distance: distance)
             } symbols: {
                 ForEach(Self.runes.indices, id: \.self) { i in
                     Text(verbatim: Self.runes[i])
@@ -330,10 +317,8 @@ private struct ThinkingStream: View {
                 }
             }
         }
-        .onChange(of: rank) { next in
-            let now = Date.now
-            let current = flow.sample(now)
-            flow = Flow(start: now, origin: current.distance, initial: current.rank, target: next)
+        .onChange(of: speed) { next in
+            flow = ThinkingFlow(now: CACurrentMediaTime(), speed: next, previous: flow)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -352,7 +337,7 @@ private struct ThinkingStream: View {
             let threshold = seed - floor(seed)
             let visibility = min(1, (0.39 + 0.73 * strength - threshold) / 0.12)
             guard visibility > 0 else { continue }
-            let x = Double(id) * spacing + distance + 1.5 * sin(phase * 3 + distance * 0.028)
+            let x = Double(id) * spacing + distance + 1.5 * sin(phase * 3)
             let edge = min(1, x / 11, (width - x) / 15)
             guard edge > 0 else { continue }
             let index = (id % Self.runes.count + Self.runes.count) % Self.runes.count
@@ -374,13 +359,13 @@ private struct ThinkingStream: View {
         let count = span * (0.16 + 0.38 * strength)
         var dust = context
         for (i, p) in Self.particles.prefix(Int(count)).enumerated() {
-            let x = (p.origin * span + distance * p.speed).truncatingRemainder(dividingBy: span)
+            let x = (p.origin * span + distance * p.multiplier).truncatingRemainder(dividingBy: span)
             let edge = min(1, x / 8, (width - x) / 12)
             guard edge > 0 else { continue }
             let y = p.height * Double(size.height) + 1.1 * sin(p.origin * 30 + x * 0.055)
             let opacity = p.opacity * edge * min(1, (count - Double(i)) / 6)
             let r = p.radius
-            if p.speed > 1.1 {
+            if i.isMultiple(of: 3) {
                 let length = r * (2 + 5 * strength)
                 dust.opacity = opacity * 0.32
                 let tail = CGRect(x: x - length, y: y - r * 0.6, width: length, height: 1.2 * r)

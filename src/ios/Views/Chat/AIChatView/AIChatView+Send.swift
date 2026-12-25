@@ -104,7 +104,6 @@ extension AIChatView {
 
         // Sending consumes the draft and reveals the latest message without
         // changing keyboard focus, including when the next send is queued.
-        vm.forceScrollToBottom.send()
         // Stop recording and clear recognized text so it doesn't linger after send
         if speechManager.state == .recording {
             speechManager.stopRecording()
@@ -121,8 +120,10 @@ extension AIChatView {
             text: vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines),
             files: vm.attachments.filter { $0.loadState == .ready }.map(\.id)
         )
+        vm.forceScrollToBottom.send()
         let lastID = vm.messages.last?.id
         vm.send()
+        if vm.inputText.isEmpty { composerExpanded = false }
         // The regular and follow-up paths both append synchronously. An
         // intercepted, blocked or deferred send has no new user row.
         if let row = vm.messages.last, row.role == .user, row.id != lastID {

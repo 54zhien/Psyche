@@ -218,6 +218,8 @@ struct SendFocusFixture: View {
     }
     @StateObject private var vm = AIChatViewModel()
     @State private var sendSource = ComposerSendSource()
+    @State private var composerExpanded = false
+    @State private var movingDraft = RoomMentionDraft()
     @State private var sawTransition = false
     @State private var landed = false
     private let exerciseMotion = ProcessInfo.processInfo.arguments.contains("-sendMotion")
@@ -274,10 +276,17 @@ struct SendFocusFixture: View {
                 }
             }
             HStack {
-                TextField("Message", text: $vm.inputText, axis: .vertical)
-                    .focused($inputFocused)
-                    .accessibilityIdentifier("chat.draft")
-                    .background { ComposerSendOrigin(source: sendSource).accessibilityHidden(true) }
+                if exerciseMotion {
+                    RoomMentionField(draft: $movingDraft, focused: .constant(false), placeholder: "Message",
+                                     members: [], portraits: [:], sendSource: sendSource)
+                        .onChange(of: vm.inputText) { _, value in
+                            if value.isEmpty { movingDraft = RoomMentionDraft() }
+                        }
+                } else {
+                    TextField("Message", text: $vm.inputText, axis: .vertical)
+                        .focused($inputFocused)
+                        .accessibilityIdentifier("chat.draft")
+                }
                 Button("Send") { performSend() }
                     .accessibilityIdentifier("chat.submit")
             }
@@ -286,6 +295,8 @@ struct SendFocusFixture: View {
         .onAppear {
             if exerciseMotion {
                 vm.inputText = "PsycheMotion"
+                movingDraft.read(NSAttributedString(string: vm.inputText, attributes: RoomMentionDraft.attributes),
+                                 selection: NSRange(location: 0, length: 0))
                 vm.attachments = [.init()]
             }
         }
@@ -293,7 +304,7 @@ struct SendFocusFixture: View {
             guard exerciseMotion, !landed, !vm.messages.isEmpty else { return }
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
             let overlays = windows.flatMap(\.subviews)
-            let text = overlays.compactMap { $0 as? UILabel }.first { $0.text == "PsycheMotion" }
+            let text = overlays.first { $0.accessibilityIdentifier == "chat.send.textPreview" }
             let photo = overlays.compactMap { $0 as? UIImageView }.first { $0.image === thumbnail }
             if let text, let photo, photo.bounds.width > 64, photo.bounds.width < 160, text.frame.minX > 20 {
                 sawTransition = true
@@ -305,4 +316,66 @@ struct SendFocusFixture: View {
     }
 
     // SEND ACTION
+}
+
+struct ComposerGeometryFixture: View {
+    @State private var draft = RoomMentionDraft()
+    @State private var expanded = false
+    @State private var focused = false
+    @State private var height = 0
+    @State private var portrait: UIImage?
+
+    var body: some View {
+        let member = RoomMention(BotStore.shared.bots[0])
+        VStack(spacing: 20) {
+            Text(verbatim: "\(expanded ? 1 : 0)|\(draft.content.length)|\(height)")
+                .accessibilityIdentifier("fixture.composer.state")
+            Button("Mention") {
+                draft.insert(RoomMentionAttachment(member, portrait: portrait, dark: false))
+                focused = true
+            }.accessibilityIdentifier("fixture.composer.mention")
+            Button("Clear") {
+                draft = RoomMentionDraft()
+                expanded = false
+                focused = true
+            }.accessibilityIdentifier("fixture.composer.clear")
+            Spacer()
+            let showsSend = draft.content.length != 0
+            ComposerInputRowLayout(showsSend: showsSend, expanded: expanded) {
+                Button {} label: { Image(systemName: "plus").frame(width: 32, height: 40) }
+                    .accessibilityIdentifier("fixture.composer.plus")
+                RoomMentionField(draft: $draft, focused: $focused, placeholder: "Message",
+                                 members: [member], portraits: [:], expanded: expanded, onExpand: { expanded = true })
+                Color.clear.frame(width: 0, height: 0)
+                Image(systemName: "mic").frame(width: 32, height: 40)
+                    .offset(x: showsSend ? 0 : PsycheComposerGeometry.sendRevealShift)
+                    .accessibilityIdentifier("fixture.composer.mic")
+                Image(systemName: "arrow.up").foregroundStyle(.white)
+                    .frame(width: 68, height: 40).background(.black, in: Capsule())
+                    .opacity(showsSend ? 1 : 0)
+            }
+            .onGeometryChange(for: Int.self) { Int($0.size.height.rounded()) } action: { height = $0 }
+            .modifier(PsycheFloatingGlassSurface(shape: PsycheComposerGeometry.shape, interactive: false))
+        }
+        .padding(20)
+        .task { portrait = await member.portrait(dark: false, scale: 3, size: 24) }
+    }
+}
+
+struct FilePathFixture: View {
+    @State private var components = ["/", "var", "psyche"]
+    var body: some View {
+        NavigationStack {
+            List(["attachments", "browser", "mcp-servers", "workspace"], id: \.self) { name in
+                Label(name, systemImage: "folder")
+            }
+            .listStyle(.plain)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                FileBrowserBreadcrumb(components: components, onNavigate: { index in
+                    components = Array(components.prefix(index + 1))
+                }, onBack: { components.removeLast() })
+            }
+            .navigationTitle("Files").navigationBarTitleDisplayMode(.inline)
+        }
+    }
 }

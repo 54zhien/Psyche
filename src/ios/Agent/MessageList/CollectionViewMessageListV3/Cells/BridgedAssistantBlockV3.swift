@@ -86,15 +86,6 @@ struct BridgedAssistantBlockV3: View {
             .padding(.vertical, BotBubbleMetrics.outerVertical - 2)
             .frame(minHeight: BotBubbleMetrics.avatarSize)
             .background(PsycheColors.bgSecondary, in: ChatBubbleShape(neighbors: neighbors))
-            .overlay(alignment: .bottomLeading) {
-                if bridge.isStreaming, Self.isUsageAnchor(block: block, in: message) {
-                    NovaStreamingCursorDot()
-                        .padding(.leading, BotBubbleMetrics.horizontal)
-                        .padding(.bottom, 1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
     }
 
     @ViewBuilder
@@ -110,7 +101,7 @@ struct BridgedAssistantBlockV3: View {
                 BridgedAssistantAvatarV3(
                     name: botName, botID: botID,
                     work: bridge.isActiveMessage ? work : .resting,
-                    messageID: message.id, playback: playback,
+                    messageID: message.id, playback: playback, isActive: bridge.isActiveMessage,
                     onOpenSoulSettings: onOpenSoulSettings
                 )
             })
@@ -240,26 +231,5 @@ struct BridgedAssistantBlockV3: View {
                 withAnimation(.easeInOut(duration: 0.2)) { bridge.usageContentVisible = true }
             }
         }
-    }
-}
-
-/// Subtle pulsing dot appended beneath the active streaming text block (removed immediately
-/// once streaming completes so no stray glyph remains in the transcript).
-private struct NovaStreamingCursorDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulsing = false
-
-    var body: some View {
-        Circle()
-            .fill(PsycheColors.textPrimary)
-            .frame(width: 7, height: 7)
-            .opacity(reduceMotion ? 0.75 : (pulsing ? 0.28 : 0.85))
-            .scaleEffect(reduceMotion ? 1.0 : (pulsing ? 0.84 : 1.0))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: PsycheMotion.shimmerCycleSeconds * 0.45).repeatForever(autoreverses: true)) {
-                    pulsing = true
-                }
-            }
     }
 }

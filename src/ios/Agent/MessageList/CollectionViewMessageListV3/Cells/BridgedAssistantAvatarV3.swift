@@ -8,11 +8,13 @@ struct BridgedAssistantAvatarV3: View {
     @ObservedObject var work: BotWorkMotion
     let messageID: UUID
     @ObservedObject var playback: ReplyPlayback
+    let isActive: Bool
     let onOpenSoulSettings: (() -> Void)?
 
     var body: some View {
         let profile = botID.flatMap { bots.bot(id: $0) }
-        let mode: BloubActivity = playback.messageID == messageID && playback.phase == .playing ? .play : work.phase
+        let mode: BloubActivity = !isActive ? .idle :
+            (playback.messageID == messageID && playback.phase == .playing ? .play : work.phase)
         Button {
             onOpenSoulSettings?()
         } label: {

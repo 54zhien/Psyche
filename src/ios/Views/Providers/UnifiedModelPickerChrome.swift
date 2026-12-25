@@ -23,7 +23,7 @@ struct ModelPickerCanvasChrome: ViewModifier {
     func body(content: Content) -> some View {
         if settings {
             content
-                .listStyle(.plain)
+                .listStyle(.grouped)
                 .scrollContentBackground(.hidden)
                 .background(Color.clear)
         } else {

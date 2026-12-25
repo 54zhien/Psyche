@@ -161,6 +161,7 @@ struct AIChatView: View {
     /// callbacks. See `ComposerActionChannel`.
     @State var composerActions = ComposerActionChannel()
     @State var sendSource = ComposerSendSource()
+    @State var composerExpanded = false
     /// [T-send-longpress-return-mode] Observed so that switching the Return
     /// mode from the send button's long-press menu re-renders the composer:
     /// PastableTextView re-reads the preference in updateUIView and reloads

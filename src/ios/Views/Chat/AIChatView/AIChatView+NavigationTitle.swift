@@ -258,6 +258,9 @@ private struct ChatTitlePortrait: View {
     @ObservedObject private var tracker = SessionActivityTracker.shared
     @ObservedObject private var approvals = BotApprovalCenter.shared
     @ObservedObject private var asks = UserAskCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var poseIndex = 0
+    private let bodyPoses: [BloubActivity] = [.wide, .wink, .egg, .hexagon]
 
     private var mode: BloubActivity {
         if activity == .wide { return .wide }
@@ -268,6 +271,14 @@ private struct ChatTitlePortrait: View {
             if tracker.delegatingSessions.contains(sessionID) { return .comet }
         }
         return work.phase
+    }
+
+    private var cyclesBody: Bool {
+        guard !reduceMotion else { return false }
+        switch mode {
+        case .thinking, .play, .orbit, .hexagon, .swirl, .comet: return true
+        default: return false
+        }
     }
 
     /// Balance the visible outlines in the 44 pt pill. Bloub's canvas also
@@ -289,10 +300,20 @@ private struct ChatTitlePortrait: View {
     var body: some View {
         let metrics = portraitMetrics
         BloubAvatar(name: bot.name, size: metrics.size, botID: bot.id,
-                    activity: mode, live: true,
+                    activity: cyclesBody ? bodyPoses[poseIndex] : (mode == .thinking ? .idle : mode), live: true,
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
             .offset(y: metrics.offsetY)
             .frame(width: 32, height: 32)
+            .task(id: cyclesBody) {
+                guard cyclesBody else { poseIndex = 0; return }
+                while !Task.isCancelled {
+                    let duration = bodyPoses[poseIndex].duration
+                    do { try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000)) }
+                    catch { return }
+                    guard !Task.isCancelled else { return }
+                    poseIndex = (poseIndex + 1) % bodyPoses.count
+                }
+            }
     }
 }
 

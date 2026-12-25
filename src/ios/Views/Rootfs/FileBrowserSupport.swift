@@ -747,20 +747,6 @@ struct DirectoryPickerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FileBrowserBreadcrumb(
-                components: pathComponents,
-                onNavigate: { navigateTo(index: $0) },
-                onBack: { navigateTo(index: pathComponents.count - 2) }
-            )
-
-            if isInsideSource && !isLoading {
-                Text("Choose a folder outside the source folder.")
-                    .font(PsycheTypography.bodySmall)
-                    .foregroundStyle(PsycheColors.statusWarningText)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-            }
-
             if isLoading {
                 ProgressView("Loading...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -795,6 +781,22 @@ struct DirectoryPickerView: View {
             }
         }
         .background(PsycheColors.bgCanvas)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                FileBrowserBreadcrumb(
+                    components: pathComponents,
+                    onNavigate: { navigateTo(index: $0) },
+                    onBack: { navigateTo(index: pathComponents.count - 2) }
+                )
+                if isInsideSource && !isLoading {
+                    Text("Choose a folder outside the source folder.")
+                        .font(PsycheTypography.bodySmall)
+                        .foregroundStyle(PsycheColors.statusWarningText)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                }
+            }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

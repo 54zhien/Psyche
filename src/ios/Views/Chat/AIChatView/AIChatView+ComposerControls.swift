@@ -101,10 +101,9 @@ extension AIChatView {
         let reveal = PsycheMotion.resolved(revealSpring, reduceMotion: reduceMotion)
         let hiddenShift = showsSend ? 0 : PsycheComposerGeometry.sendRevealShift
         return AnyView(
-            ComposerInputRowLayout(showsSend: showsSend) {
+            ComposerInputRowLayout(showsSend: showsSend, expanded: composerExpanded) {
                 attachmentGlyphButton
                 textInputField
-                    .background { ComposerSendOrigin(source: sendSource) }
                 composerCenterSlot
                     .offset(x: hiddenShift)
                     .animation(push, value: showsSend)
@@ -119,6 +118,9 @@ extension AIChatView {
                     .accessibilityHidden(!showsSend)
             }
             .frame(maxWidth: .infinity)
+            .onChange(of: vm.inputText) { [expansion = $composerExpanded] value in
+                if value.isEmpty { expansion.wrappedValue = false }
+            }
             .overlay(alignment: .top) {
                 if composerResizeEnabled { composerResizeHandle }
             }
@@ -442,7 +444,10 @@ extension AIChatView {
             maxHeightOverride: composerTextHeight,
             // [T-composer-zen-growth] Zen's editing cap: the capsule grows to
             // 46% of the space above the keyboard, then the text scrolls.
-            maxHeightCap: composerMaxTextHeight
+            maxHeightCap: composerMaxTextHeight,
+            composerExpanded: composerExpanded,
+            onExpand: { [expansion = $composerExpanded] in expansion.wrappedValue = true },
+            sendSource: sendSource
         )
         return AnyView(composerFieldBody(field: field))
     }

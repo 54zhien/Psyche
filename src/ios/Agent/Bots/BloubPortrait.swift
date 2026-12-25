@@ -61,14 +61,21 @@ final class BloubEngine: @unchecked Sendable {
         }
     }
 
-    func render(_ style: BloubStyle, _ face: BloubActivity, time: Double) -> UIImage {
+    /// Obtain the same upstream geometry for a native layer or a raster frame.
+    /// Call only on the engine queue, where the JavaScript context lives.
+    func frame(_ style: BloubStyle, _ face: BloubActivity, time: Double) -> BloubFrame? {
         let args = [style.shape.rawValue, style.expression.rawValue, face.rawValue]
         if sample == nil { sample = Self.factory.call(withArguments: args) }
         guard let json = sample?.call(withArguments: [time, args[0], args[1], args[2]])?.toString(),
               let frame = try? decoder.decode(BloubFrame.self, from: Data(json.utf8)) else {
             assertionFailure("Invalid Bloub Flat frame")
-            return UIImage()
+            return nil
         }
+        return frame
+    }
+
+    func render(_ style: BloubStyle, _ face: BloubActivity, time: Double) -> UIImage {
+        guard let frame = frame(style, face, time: time) else { return UIImage() }
         if renderer == nil || rendererSize != style.size || rendererScale != style.scale {
             let format = UIGraphicsImageRendererFormat()
             format.scale = style.scale
@@ -109,6 +116,8 @@ struct BloubFrame: Decodable {
     let bodyAlpha: CGFloat
     let eyes: [Eye]
     let dots: [Dot]
+    let notch: CGPath?
+    let notification: CGPath?
     let dotsBehind: Bool
     let notch, notif: Circle?
     let arcs: [Arc]
@@ -219,5 +228,78 @@ struct BloubFrame: Decodable {
             c.fillEllipse(in: notif.rect)
         }
         drawArcs(front: true)
+    }
+}
+
+/// Geometry in Bloub's 316-unit view box. The layer renderer interpolates
+/// these paths on the compositor, independently of the device refresh rate.
+struct BloubVectorPose {
+    struct Eye {
+        let open: CGPath
+        let closed: CGPath
+        let alpha: CGFloat
+    }
+    struct Dot {
+        let path: CGPath
+        let alpha: CGFloat
+    }
+    let body: CGPath
+    let bodyAlpha: CGFloat
+    let eyes: [Eye]
+    let dots: [Dot]
+}
+
+extension BloubFrame {
+    /// A fixed set of cubic segments keeps paths compatible for interpolation
+    /// even as an eye changes from a capsule into a near-circle.
+    private func eyeOutline(_ rect: CGRect) -> CGPath {
+        let r = min(rect.width, rect.height) / 2
+        let k = r * 0.55228475
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        p.addCurve(to: CGPoint(x: rect.maxX, y: rect.minY + r),
+                   control1: CGPoint(x: rect.maxX - r + k, y: rect.minY),
+                   control2: CGPoint(x: rect.maxX, y: rect.minY + r - k))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        p.addCurve(to: CGPoint(x: rect.maxX - r, y: rect.maxY),
+                   control1: CGPoint(x: rect.maxX, y: rect.maxY - r + k),
+                   control2: CGPoint(x: rect.maxX - r + k, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        p.addCurve(to: CGPoint(x: rect.minX, y: rect.maxY - r),
+                   control1: CGPoint(x: rect.minX + r - k, y: rect.maxY),
+                   control2: CGPoint(x: rect.minX, y: rect.maxY - r + k))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addCurve(to: CGPoint(x: rect.minX + r, y: rect.minY),
+                   control1: CGPoint(x: rect.minX, y: rect.minY + r - k),
+                   control2: CGPoint(x: rect.minX + r - k, y: rect.minY))
+        p.closeSubpath()
+        return p
+    }
+
+    /// Used for poses without gradient orbits. Keep the original cubic
+    /// silhouette and eye transforms so vector and still portraits agree.
+    func vectorPose() -> BloubVectorPose {
+        let silhouette = path(body, curved: true)
+        let eyes = self.eyes.compactMap { eye -> BloubVectorPose.Eye? in
+            guard eye.coefficients.count == 6 else { return nil }
+            let a = eye.coefficients
+            let rect = CGRect(x: -eye.w / 2, y: -eye.h / 2, width: eye.w, height: eye.h)
+            let local = eyeOutline(rect)
+            var open = CGAffineTransform(a: a[0], b: a[1], c: a[2], d: a[3], tx: a[4], ty: a[5])
+            var closed = CGAffineTransform(a: a[0], b: a[1], c: a[2] * 0.06, d: a[3] * 0.06,
+                                           tx: a[4], ty: a[5])
+            guard let openPath = local.copy(using: &open), let closedPath = local.copy(using: &closed) else {
+                return nil
+            }
+            return .init(open: openPath, closed: closedPath, alpha: eye.alpha)
+        }
+        let dots = self.dots.map { dot -> BloubVectorPose.Dot in
+            let rect = CGRect(x: dot.x - dot.r, y: dot.y - dot.r, width: 2 * dot.r, height: 2 * dot.r)
+            return .init(path: CGPath(ellipseIn: rect, transform: nil), alpha: dot.opacity)
+        }
+        let circlePath: (Circle) -> CGPath = { CGPath(ellipseIn: $0.rect, transform: nil) }
+        return .init(body: silhouette, bodyAlpha: bodyAlpha, eyes: eyes, dots: dots,
+                     notch: notch.map(circlePath), notification: notif.map(circlePath))
     }
 }

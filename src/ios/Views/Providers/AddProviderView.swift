@@ -171,7 +171,6 @@ struct AIDataSharingConsentView: View {
 struct AddProviderView: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedType: ProviderType?
     @State private var selectedCredential: ProviderCredential?
@@ -229,33 +228,42 @@ struct AddProviderView: View {
         UserDefaults.standard.bool(forKey: aiDataSharingConsentKey)
     }
 
-    private enum Step: Int { case type = 0, credential = 1, configure = 2 }
-    private var currentStep: Step {
-        if selectedType == nil { return .type }
-        if selectedCredential == nil { return .credential }
-        return .configure
+    private enum Step: Hashable { case credential, configure }
+
+    /// A native push keeps each list's scroll position and supports swipe-back.
+    /// Derive the path from the form so a voice template pushes only one screen.
+    private var steps: [Step] {
+        guard selectedType != nil else { return [] }
+        if enteredViaVoiceTemplate { return [.configure] }
+        return selectedCredential == nil ? [.credential] : [.credential, .configure]
+    }
+
+    private var navigationPath: Binding<[Step]> {
+        Binding(get: { steps }, set: { newPath in
+            let current = steps
+            guard newPath.count < current.count, current.starts(with: newPath) else { return }
+            // Includes a long-press jump back through both levels and OAuth cleanup.
+            for _ in newPath.count..<current.count { goBack() }
+        })
     }
 
     @ViewBuilder
-    private var steppedContent: some View {
-        Group {
-            if selectedType == nil {
-                typePickerSection
-            } else if selectedCredential == nil {
-                credentialPickerSection
-            } else {
-                configureSection
+    private func page(_ step: Step) -> some View {
+        List {
+            switch step {
+            case .credential: credentialPickerSection
+            case .configure: configureSection
             }
         }
-        .transition(
-            reduceMotion
-                ? .opacity
-                : .asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .leading).combined(with: .opacity)
-                )
-        )
-        .id(currentStep)
+        .psycheSettingsFlatListCanvas()
+        .navigationTitle(step == .credential ? AppLocalized("Auth Method") : AppLocalized("Configure \(configuringDisplayName)"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: requestExit) { PsycheIconView(systemName: "xmark") }
+                    .accessibilityLabel(Text("Cancel"))
+            }
+        }
     }
 
     // [T-add-provider-unsaved-exit-confirm] Whether the user has typed /
@@ -320,37 +328,17 @@ struct AddProviderView: View {
     }
 
     var body: some View {
-        List {
-            steppedContent
-        }
-        .psycheSettingsFlatListCanvas()
-        .animation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion), value: currentStep)
-        .navigationTitle(navigationTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if selectedType != nil {
-                    Button("Back") { goBack() }
-                } else {
-                    Button("Cancel") { requestExit() }
-                }
-            }
-            // [T-add-provider-unsaved-exit-confirm] Explicit close affordance
-            // on the in-flow steps (the leading slot is taken by Back there).
-            // Paired with interactiveDismissDisabled below: the pull-down
-            // gesture bounces instead of silently discarding, and this button
-            // is the visible path to the save/discard choice — the same
-            // pattern as Mail's compose sheet.
-            ToolbarItem(placement: .topBarTrailing) {
-                if selectedType != nil {
-                    Button {
-                        requestExit()
-                    } label: {
-                        PsycheIconView(systemName: "xmark")
+        NavigationStack(path: navigationPath) {
+            List { typePickerSection }
+                .psycheSettingsFlatListCanvas()
+                .navigationTitle("Add Provider")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", action: requestExit)
                     }
-                    .accessibilityLabel(Text("Cancel"))
                 }
-            }
+                .navigationDestination(for: Step.self) { step in page(step) }
         }
         // Block the interactive pull-down while input would be lost; exits
         // then go through requestExit()'s confirmation.
@@ -449,33 +437,6 @@ struct AddProviderView: View {
         }
     }
 
-    private var navigationTitle: String {
-        if selectedType != nil, selectedCredential != nil {
-            // [T-ios-voice-provider-title] Render the name the CALLER supplied;
-            // never re-derive it from the provider type here.
-            //
-            // `selectedType` is the wire PROTOCOL, not the vendor. Every voice
-            // vendor in VoiceProviderTemplate.all — ElevenLabs, Deepgram,
-            // Azure TTS — speaks the OpenAI-compatible API, so they all carry
-            // `providerType: .openAI` and `type.displayName` reported "OpenAI"
-            // for all of them: the sheet said "Configure OpenAI" over a form
-            // labelled ElevenLabs with an api.elevenlabs.io base URL.
-            //
-            // Switching on the vendor here would only move the guess inside
-            // this view and would need editing for every vendor added later.
-            // The step that KNOWS which vendor was tapped sets
-            // `configuringDisplayName` instead, and this just renders it.
-            return AppLocalized("Configure \(configuringDisplayName)")
-        } else if selectedType != nil {
-            return AppLocalized("Auth Method")
-        }
-        return AppLocalized("Add Provider")
-    }
-
-    /// Vendor name for the configure step's title, set by whichever step
-    /// advanced into it. Falls back to the provider type's own display name,
-    /// which is correct whenever the type IS the vendor (the plain
-    /// "Add Provider" path, where the user picked OpenAI/Anthropic/… directly).
     private var configuringDisplayName: String {
         if let explicit = configuringVendorName, !explicit.isEmpty {
             return explicit
@@ -643,9 +604,17 @@ struct AddProviderView: View {
                                     tint: cred == .apiKey ? .blue : .purple
                                 )
 
-                                Text(cred == .apiKey ? "API Key" : "OAuth")
-                                    .font(PsycheTypography.titleMedium)
-                                    .foregroundStyle(PsycheColors.textPrimary)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(cred == .apiKey ? "API Key" : "OAuth")
+                                        .font(PsycheTypography.titleMedium)
+                                        .foregroundStyle(PsycheColors.textPrimary)
+                                    Text(verbatim: ProviderDisplayNotes.credentialDescription(type: type, credential: cred))
+                                        .font(PsycheTypography.bodySmall)
+                                        .foregroundStyle(PsycheColors.textSecondary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.vertical, 8)
 
                                 Spacer(minLength: PsycheSpacing.sm)
 
@@ -657,13 +626,6 @@ struct AddProviderView: View {
                         }
                         .settingsNovaListCardRow()
                     }
-                }
-            } header: {
-                Text("Authentication")
-                    .psycheSectionHeaderText()
-            } footer: {
-                if let type = selectedType {
-                    ProviderDescriptionFooter(type: type, credentials: availableCredentials(for: type))
                 }
             }
             .listSectionSeparator(.hidden)
@@ -782,15 +744,11 @@ struct AddProviderView: View {
                 .listSectionSeparator(.hidden)
             }
 
-            if let type = selectedType, let credential = selectedCredential {
+            if let template = VoiceProviderTemplate.all.first(where: { $0.id == configuringVoiceTemplateID }) {
                 Section {
-                    ProviderDescriptionFooter(
-                        type: type,
-                        voiceTemplate: VoiceProviderTemplate.all.first { $0.id == configuringVoiceTemplateID },
-                        credentials: [credential]
-                    )
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                    VoiceProviderSetupNote(template: template)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
                 .listSectionSeparator(.hidden)
             }

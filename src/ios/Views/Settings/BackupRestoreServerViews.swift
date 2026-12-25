@@ -210,7 +210,6 @@ struct ServerPackageListView: View {
                 }
                 .listSectionSeparator(.hidden)
             }
-            .listStyle(.plain)
             .settingsGroupedCanvas()
             .refreshable { await reload() }
         }

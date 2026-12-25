@@ -700,7 +700,6 @@ struct StorageManagementView: View {
             }
             .listSectionSeparator(.hidden)
         }
-        .listStyle(.plain)
         .settingsGroupedCanvas()
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
@@ -1131,7 +1130,6 @@ struct SessionStorageDetailView: View {
             }
             .listSectionSeparator(.hidden)
         }
-        .listStyle(.plain)
         .settingsGroupedCanvas()
         .navigationTitle(session.title ?? "Session")
         .navigationBarTitleDisplayMode(.inline)

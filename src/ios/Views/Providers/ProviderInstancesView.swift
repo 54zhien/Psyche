@@ -163,9 +163,7 @@ struct ProviderInstancesView: View {
             }
         }
         .sheet(isPresented: $showAddProvider) {
-            NavigationStack {
-                AddProviderView()
-            }
+            AddProviderView()
         }
         .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in
             switch result {
@@ -920,25 +918,14 @@ enum ProviderDisplayNotes {
     }
 }
 
-/// Provider guidance stays beside the relevant authentication and settings form.
-struct ProviderDescriptionFooter: View {
-    let type: ProviderType
-    var voiceTemplate: VoiceProviderTemplate? = nil
-    var credentials: [ProviderCredential] = []
+/// Voice providers skip the authentication picker. Keep their setup note here.
+struct VoiceProviderSetupNote: View {
+    let template: VoiceProviderTemplate
 
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-            if let voiceTemplate {
-                Text(voiceTemplate.capability)
-                if let note = voiceTemplate.note {
-                    Text(note)
-                }
-            } else {
-                Text(type.pickerSubtitle)
-                ForEach(credentials, id: \.self) { credential in
-                    Text(ProviderDisplayNotes.credentialDescription(type: type, credential: credential))
-                }
-            }
+            Text(template.capability)
+            if let note = template.note { Text(note) }
         }
         .settingsSectionFooter()
     }

@@ -3,31 +3,29 @@ import Foundation
 import CoreGraphics
 #endif
 
-/// The first part of a send moves across the composer. The vertical rise
-/// follows slightly later. Both channels settle without an overshoot.
+/// One continuous progress value drives both axes and the destination reveal.
 struct ConversationSendMotion {
-    private let horizontal: CGFloat
-    private let vertical: CGFloat
+    static let duration: TimeInterval = 0.36
+    private let progress: CGFloat
     let reveal: Double
     let finished: Bool
 
     init(elapsed: TimeInterval) {
-        let duration = 0.42
-        let x = min(1, max(0, elapsed / duration))
-        let y = min(1, max(0, (elapsed - 0.045) / (duration - 0.045)))
-        horizontal = CGFloat(1 - pow(1 - x, 5))
-        vertical = CGFloat(1 - pow(1 - y, 4))
-        let fade = min(1, max(0, (elapsed - 0.16) / 0.22))
+        let t = min(1, max(0, elapsed / Self.duration))
+        // Cubic ease-out with a short ease-in at the start.
+        let eased = t * t * (3 - 2 * t)
+        progress = CGFloat(eased)
+        let fade = min(1, max(0, (elapsed - 0.16) / (Self.duration - 0.16)))
         reveal = fade * fade * (3 - 2 * fade)
-        finished = elapsed >= duration
+        finished = elapsed >= Self.duration
     }
 
     func frame(from source: CGRect, to target: CGRect) -> CGRect {
         if finished { return target }
-        let w = source.width + (target.width - source.width) * vertical
-        let h = source.height + (target.height - source.height) * vertical
-        let centerX = source.midX + (target.midX - source.midX) * horizontal
-        let centerY = source.midY + (target.midY - source.midY) * vertical
+        let w = source.width + (target.width - source.width) * progress
+        let h = source.height + (target.height - source.height) * progress
+        let centerX = source.midX + (target.midX - source.midX) * progress
+        let centerY = source.midY + (target.midY - source.midY) * progress
         return CGRect(x: centerX - w / 2, y: centerY - h / 2, width: w, height: h)
     }
 }
@@ -44,13 +42,17 @@ final class ComposerSendSource {
     fileprivate let tiles = NSMapTable<NSUUID, ComposerSendOrigin.Anchor>.strongToWeakObjects()
     private var generation = 0
 
+    /// The text view supplies its own rendered text, including line breaks,
+    /// mentions, the current scroll position and the configured font.
+    func attach(_ textView: UITextView) { field = textView }
+
     func capture(text: String, files: [UUID]) -> ConversationSendFlight? {
         guard !UIAccessibility.isReduceMotionEnabled else { return nil }
         let anchors = files.map { tiles.object(forKey: $0 as NSUUID) }
         guard let window = field?.window ?? anchors.compactMap({ $0?.window }).first else { return nil }
         let flight = ConversationSendFlight(source: self, generation: generation, window: window)
-        if let field, field.window === window, !text.isEmpty {
-            flight.addText(text, field: field.convert(field.bounds, to: window))
+        if let field = field as? UITextView, field.window === window, !text.isEmpty {
+            flight.addText(text, field: field, window: window)
         }
         for (index, anchor) in anchors.enumerated() {
             guard let anchor, anchor.window === window else { continue }
@@ -136,18 +138,28 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         super.init()
     }
 
-    fileprivate func addText(_ text: String, field: CGRect) {
-        guard !field.isEmpty else { return }
-        let label = UILabel()
-        label.font = .preferredFont(forTextStyle: .body)
-        label.text = String(text.prefix(512))
-        label.numberOfLines = 5
-        label.lineBreakMode = .byTruncatingTail
-        label.textColor = .label
-        let size = label.sizeThatFits(CGSize(width: field.width, height: field.height))
-        let height = min(field.height, size.height)
-        previews[.text] = Preview(label, at: CGRect(x: field.minX, y: field.midY - height / 2,
-                                                    width: min(field.width, size.width), height: height))
+    fileprivate func addText(_ text: String, field: UITextView, window: UIWindow) {
+        let frame = field.convert(field.bounds, to: window)
+        guard !frame.isEmpty else { return }
+        let view: UIView
+        if let snapshot = field.snapshotView(afterScreenUpdates: false) {
+            view = snapshot
+        } else {
+            // Some transitions do not provide a snapshot. Preserve the text
+            // attributes and top alignment for that frame as a fallback.
+            let label = UILabel()
+            label.attributedText = field.attributedText
+            label.font = field.font
+            label.numberOfLines = 0
+            label.lineBreakMode = .byWordWrapping
+            label.textAlignment = field.textAlignment
+            label.textColor = field.textColor
+            view = label
+        }
+        view.backgroundColor = .clear
+        view.clipsToBounds = true
+        view.accessibilityIdentifier = "chat.send.textPreview"
+        previews[.text] = Preview(view, at: frame)
     }
 
     fileprivate func addFile(_ index: Int, image: UIImage?, name: String, frame: CGRect) {
@@ -181,6 +193,7 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         Self.pending[messageID] = self
         deadline = CACurrentMediaTime() + 0.85
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.preferredFramesPerSecond = 0
         self.link = link
         link.add(to: .main, forMode: .common)
     }
@@ -219,7 +232,11 @@ final class ConversationSendFlight: NSObject, ObservableObject {
         for (part, preview) in previews {
             let view = preview.view
             guard let target = preview.target, target.window === window, !target.bounds.isEmpty else {
-                view.removeFromSuperview()
+                // Keep the captured source visible until the new row mounts.
+                if began == nil {
+                    if view.superview == nil { window.addSubview(view) }
+                    view.frame = preview.start
+                }
                 continue
             }
             var rect = target.convert(target.bounds, to: window)
@@ -227,27 +244,26 @@ final class ConversationSendFlight: NSObject, ObservableObject {
             if part == .text {
                 rect = rect.insetBy(dx: UserMessageBubbleMetrics.horizontalPadding,
                                     dy: UserMessageBubbleMetrics.verticalPadding)
-                // Cap the moving preview for a long or scrolled draft. The
-                // real cell is already typeset at its final width below it.
-                rect.size.height = min(rect.height, preview.start.height)
+                // Move the captured layout to the destination's text origin.
+                // The destination performs its own layout underneath the fade.
+                rect.size = preview.start.size
             }
             guard !rect.isEmpty else { continue }
             visible = true
             if view.superview == nil { window.addSubview(view) }
             let frame = motion.frame(from: preview.start, to: rect)
-            if part == .text {
-                // Keep the text at the composer's line breaks during flight.
-                view.frame = CGRect(origin: frame.origin, size: preview.start.size)
-            } else {
-                view.frame = frame
-            }
+            view.frame = frame
             view.alpha = 1 - motion.reveal
         }
         if visible, began == nil {
             began = link.timestamp
-            deadline = link.timestamp + 0.65
+            deadline = link.timestamp + ConversationSendMotion.duration + 0.15
+            // Publish once. SwiftUI interpolates the destination opacity on
+            // its own, avoiding a message subtree update on every display tick.
+            withAnimation(.easeInOut(duration: ConversationSendMotion.duration - 0.16).delay(0.16)) {
+                reveal = 1
+            }
         }
-        if reveal != motion.reveal { reveal = motion.reveal }
     }
 }
 

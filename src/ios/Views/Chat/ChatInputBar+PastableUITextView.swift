@@ -309,6 +309,8 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         set { _inputAccessoryView = newValue }
     }
 
+    var onExpandEmptyReturn: (() -> Void)?
+
     override var keyCommands: [UIKeyCommand]? {
         // Return (no modifiers) → send message (hardware keyboard only)
         let send = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(handleReturnKey))
@@ -326,6 +328,11 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     }
 
     @objc private func handleReturnKey() {
+        if markedTextRange == nil, text.isEmpty,
+           UserDefaults.standard.integer(forKey: "returnKeyBehavior") != 1, let expand = onExpandEmptyReturn {
+            expand()
+            return
+        }
         onReturnKey?()
     }
 

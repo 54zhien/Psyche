@@ -90,8 +90,6 @@ struct FileBrowserView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            breadcrumb
-
             // File list
             if viewModel.isLoading {
                 Spacer()
@@ -163,6 +161,7 @@ struct FileBrowserView: View {
             }
         }
         .background(PsycheColors.bgCanvas)
+        .safeAreaInset(edge: .top, spacing: 0) { breadcrumb }
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         // [T-ios-copy-abs-path-copied-toast] Self-dismissing "Copied" capsule.
@@ -891,7 +890,7 @@ struct FileBrowserBreadcrumb: View {
     var onCopyPath: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             if components.count > 1 {
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
@@ -905,17 +904,12 @@ struct FileBrowserBreadcrumb: View {
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 12) {
                         ForEach(components.indices, id: \.self) { index in
                             let current = index == components.count - 1
-                            if index > 0 {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(PsycheColors.iconTertiary)
-                                    .accessibilityHidden(true)
-                            }
                             if current {
                                 currentPathLabel(index)
+                                    .accessibilityIdentifier("files.path.current")
                                     .id("file-browser-path-end")
                             } else {
                                 Button { onNavigate(index) } label: {
@@ -924,10 +918,12 @@ struct FileBrowserBreadcrumb: View {
                                 }
                                 .buttonStyle(.plain)
                                 .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+                                .accessibilityIdentifier("files.path.\(index)")
                             }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, compact ? 6 : 10)
+                    .padding(.horizontal, 3)
                 }
                 .onAppear { proxy.scrollTo("file-browser-path-end", anchor: .trailing) }
                 .onChange(of: components) { _ in
@@ -936,14 +932,13 @@ struct FileBrowserBreadcrumb: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, compact ? 5 : 9)
     }
 
     @ViewBuilder
     private func currentPathLabel(_ index: Int) -> some View {
         let label = pathLabel(index)
             .foregroundStyle(PsycheColors.textPrimary)
-            .overlay { Capsule().strokeBorder(PsycheColors.borderDefault, lineWidth: 0.75) }
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
             .accessibilityAddTraits(.isSelected)
         if let onCopyPath {
             label
@@ -1114,11 +1109,15 @@ struct FileItemRow: View {
                         HStack(spacing: 6) {
                             if item.isSymlink {
                                 if item.isUnavailableLink {
-                                    Label("Unavailable link", systemImage: "arrow.turn.down.right")
-                                        .foregroundStyle(PsycheColors.statusWarningText)
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                                        Text("Unavailable link")
+                                    }
+                                    .foregroundStyle(PsycheColors.statusWarningText)
                                 } else {
-                                    Label("Symbolic link", systemImage: "arrow.turn.down.right")
-                                        .foregroundStyle(PsycheColors.statusWarningText)
+                                    Image(systemName: "arrow.turn.down.right")
+                                        .font(.caption.weight(.medium))
+                                        .accessibilityLabel(Text("Symbolic link"))
                                 }
                             }
                             if !item.isDirectory {

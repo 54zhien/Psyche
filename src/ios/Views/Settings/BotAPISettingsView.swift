@@ -2,7 +2,7 @@
 //  BotAPISettingsView.swift
 //  Psyche - Settings screen for the on-device Bot API server
 //
-//  Lives under Settings > Bot API (registered in SettingsSheet). Lets the user
+//  Lives under Settings > Custom > Advanced > Bot API (registered in SettingsSheet). Lets the user
 //  toggle the server, change its port, manage the per-Bot endpoint key
 //  (create / rotate / enable / delete), copy request URLs, and inspect recent
 //  attempts. Plaintext keys are shown exactly once (create / rotate) and are
@@ -66,7 +66,6 @@ struct BotAPISettingsView: View {
             }
         }
         .settingsGroupedCanvas()
-        .listStyle(.plain)
         .navigationTitle("Bot API")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -551,7 +550,6 @@ private struct BotAPIKeyRevealSheet: View {
                 .listSectionSeparator(.hidden)
             }
             .settingsGroupedCanvas()
-            .listStyle(.plain)
             .navigationTitle("API Key")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

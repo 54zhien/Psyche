@@ -79,6 +79,9 @@ struct PastableTextView: UIViewRepresentable {
     /// chat composer passes Zen's 46%-of-available-height cap here; nil keeps
     /// `PastableUITextView.defaultMaxHeight` (120pt) for every other call site.
     var maxHeightCap: CGFloat? = nil
+    var composerExpanded = false
+    var onExpand: (() -> Void)? = nil
+    var sendSource: ComposerSendSource? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -86,6 +89,7 @@ struct PastableTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PastableUITextView {
         let tv = PastableUITextView()
+        sendSource?.attach(tv)
         tv.delegate = context.coordinator
         tv.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
         tv.backgroundColor = .clear
@@ -123,6 +127,7 @@ struct PastableTextView: UIViewRepresentable {
         tv.onPasteFile = onPasteFile
         tv.onPasteLongText = onPasteLongText
         tv.onReturnKey = onReturnKey
+        tv.onExpandEmptyReturn = composerExpanded ? nil : onExpand
         tv.onArrowUp = onArrowUp
         tv.onArrowDown = onArrowDown
         tv.onTab = onTab
@@ -238,6 +243,7 @@ struct PastableTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ tv: PastableUITextView, context: Context) {
+        sendSource?.attach(tv)
         // [T-ios-context-usage-hint] Hand the Coordinator the CURRENT view
         // value. It was only ever assigned in init, so every `parent.*` read
         // on the Coordinator — placeholder, rotation pool, contextUsageHint —
@@ -331,6 +337,7 @@ struct PastableTextView: UIViewRepresentable {
         tv.onPasteFile = onPasteFile
         tv.onPasteLongText = onPasteLongText
         tv.onReturnKey = onReturnKey
+        tv.onExpandEmptyReturn = composerExpanded ? nil : onExpand
         tv.onArrowUp = onArrowUp
         tv.onArrowDown = onArrowDown
         tv.onTab = onTab

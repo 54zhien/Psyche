@@ -54,8 +54,8 @@ enum ConversationSurfaceChecks {
         // Both chrome bands end a small, fixed distance beyond their actual controls.
         precondition(ConversationChromeGeometry.overlap == 12)
         precondition(ConversationChromeGeometry.composerBlurExtra(composerInset: 8) == 20)
-        // The text leaves the field horizontally before rising. Media grows
-        // from its own thumbnail. A moving destination is sampled every frame.
+        // Text follows one continuous path. Media grows from its own thumbnail.
+        // A moving destination is sampled every frame.
         let field = CGRect(x: 30, y: 470, width: 35, height: 20)
         let bubble = CGRect(x: 310, y: 150, width: 35, height: 20)
         let tile = CGRect(x: 16, y: 382, width: 64, height: 64)
@@ -64,7 +64,11 @@ enum ConversationSurfaceChecks {
         precondition(start.frame(from: field, to: bubble) == field && start.reveal == 0)
         let early = ConversationSendMotion(elapsed: 0.06)
         let floating = early.frame(from: field, to: bubble)
-        precondition(floating.minX > 135 && floating.minY > 390 && early.reveal == 0)
+        precondition(floating.minX > field.minX && floating.minX < bubble.minX)
+        precondition(floating.minY < field.minY && floating.minY > bubble.minY && early.reveal == 0)
+        let xProgress = (floating.minX - field.minX) / (bubble.minX - field.minX)
+        let yProgress = (floating.minY - field.minY) / (bubble.minY - field.minY)
+        precondition(abs(xProgress - yProgress) < 0.0001)
         let midway = ConversationSendMotion(elapsed: 0.17)
         let growing = midway.frame(from: tile, to: media)
         precondition(growing.width > tile.width && growing.width < media.width)
@@ -76,12 +80,20 @@ enum ConversationSurfaceChecks {
         precondition(end.frame(from: tile, to: moved) == moved && end.reveal == 1)
         precondition(end.finished && !midway.finished)
         var previous = field
+        var previousReveal = 0.0
         for frame in 1...60 {
             let motion = ConversationSendMotion(elapsed: Double(frame) / 120)
             let next = motion.frame(from: field, to: bubble)
             precondition(next.minX >= previous.minX && next.minY <= previous.minY)
+            precondition(next.minX <= bubble.minX && next.minY >= bubble.minY)
+            precondition(motion.reveal >= previousReveal && motion.reveal <= 1)
             previous = next
+            previousReveal = motion.reveal
         }
+        precondition(previous == bubble && previousReveal == 1)
+        let halfway = ConversationSendMotion(elapsed: ConversationSendMotion.duration / 2)
+        precondition(abs(halfway.frame(from: field, to: bubble).minX - 170) < 0.0001)
+        precondition(ConversationSendMotion(elapsed: -1).frame(from: field, to: bubble) == field)
         print("Address entry, room timeline and send motion checks passed")
     }
 }

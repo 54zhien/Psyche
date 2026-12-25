@@ -66,8 +66,10 @@ func slice(_ text: String, from start: String, to end: String) -> String {
 // MARK: - [1] no AIChatView capture in stored child-view closures
 
 print("\n▶️  1. composer / tool-bar closures capture no AIChatView copy")
-let field = slice(chat, from: "let field = PastableTextView(", to: "maxHeightCap: composerMaxTextHeight\n        )")
+let field = slice(chat, from: "let field = PastableTextView(", to: "sendSource: sendSource\n        )")
 check("PastableTextView call site located", !field.isEmpty)
+check("composer expansion captures only its binding",
+      field.contains("onExpand: { [expansion = $composerExpanded] in expansion.wrappedValue = true }"))
 for method in ["handleReturnKey", "handleArrowUp", "handleArrowDown", "handleTabKey", "handleCaretChange"] {
     check("no instance-method reference `\(method)` passed as a stored closure",
           field.contains("\(method),") || field.contains("\(method)\n"), false)

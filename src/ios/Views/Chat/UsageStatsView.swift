@@ -254,9 +254,6 @@ struct UsageStatsView: View {
                         .padding(.vertical, PsycheSpacing.xxs)
                         .psycheSettingsFlatRow()
                     }
-                } header: {
-                    Text("Total Usage")
-                        .settingsSectionHeading()
                 }
 
                 // Per-provider sections
@@ -271,33 +268,24 @@ struct UsageStatsView: View {
                             DisclosureGroup {
                                 modelDetailRows(model)
                             } label: {
-                                VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
-                                    HStack {
-                                        ModelBrandMark(
-                                            model: LLMModel(id: model.modelId, displayName: model.displayName, provider: provider.id),
-                                            providerBrand: ProviderBrand.named(provider.id)
-                                        )
-                                        VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                                            Text(model.displayName)
-                                                .font(PsycheTypography.bodyLarge)
-                                                .foregroundStyle(PsycheColors.textPrimary)
-                                            // Say why whenever the number is not a
-                                            // straight measurement. Silence is what
-                                            // let re-attributed totals pass as fact.
-                                            if let caveat = model.attributionCaveat {
-                                                Text(caveat)
-                                                    .font(PsycheTypography.labelSmall)
-                                                    .foregroundStyle(PsycheColors.textTertiary)
-                                            }
+                                HStack(alignment: .center, spacing: 12) {
+                                    ModelBrandMark(
+                                        model: LLMModel(id: model.modelId, displayName: model.displayName, provider: provider.id),
+                                        providerBrand: ProviderBrand.named(provider.id),
+                                        size: 34
+                                    )
+                                    .frame(width: 36, height: 36)
+                                    .accessibilityHidden(true)
+                                    VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
+                                        modelUsageHeader(model)
+                                        if let caveat = model.attributionCaveat {
+                                            Text(caveat)
+                                                .font(PsycheTypography.labelSmall)
+                                                .foregroundStyle(PsycheColors.textTertiary)
                                         }
-                                        Spacer()
-                                        let totalInputLabel = model.inputTokens + model.cacheReadTokens + model.cacheCreationTokens
-                                        Text("\(formatCount(totalInputLabel)) / \(formatCount(model.outputTokens))")
-                                            .font(PsycheTypography.bodyMedium)
-                                            .monospacedDigit()
-                                            .foregroundStyle(PsycheColors.textSecondary)
+                                        PsycheProgressBar(progress: Double(model.totalTokens) / Double(maxModelTokens))
                                     }
-                                    PsycheProgressBar(progress: Double(model.totalTokens) / Double(maxModelTokens))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .padding(.vertical, PsycheSpacing.xxs)
                             }
@@ -321,6 +309,28 @@ struct UsageStatsView: View {
         .navigationTitle("Usage")
         .task {
             await vm.load()
+        }
+    }
+
+    private func modelUsageHeader(_ model: UsageStatsViewModel.ModelStats) -> some View {
+        let input = model.inputTokens + model.cacheReadTokens + model.cacheCreationTokens
+        let name = Text(verbatim: model.displayName)
+            .font(PsycheTypography.bodyLarge)
+            .foregroundStyle(PsycheColors.textPrimary)
+        let counts = Text("\(formatCount(input)) / \(formatCount(model.outputTokens))")
+            .font(PsycheTypography.bodyMedium)
+            .monospacedDigit()
+            .foregroundStyle(PsycheColors.textSecondary)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                name.fixedSize()
+                Spacer(minLength: 0)
+                counts.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                name.fixedSize(horizontal: false, vertical: true)
+                counts
+            }
         }
     }
 
