@@ -6,20 +6,20 @@
 import SwiftUI
 import UIKit
 
-/// Continue the static system launch image only while the first local roster loads.
-/// The app can recreate its root (e.g. a language change) without a new launch.
+/// Crossfade the system launch artwork into the first mounted home screen.
+/// The roster, room recovery and session history load independently of this view.
 @MainActor
 struct PsycheLaunchHandoff: View {
-    let loaded: Bool
     let isHome: Bool
     private static var didPresent = false
     @State private var eligible = !PsycheLaunchHandoff.didPresent
     @State private var revealed = false
+    @State private var fadingOut = false
     @State private var showsStatus = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var showingLaunch: Bool { eligible && isHome && !loaded }
+    private var showingLaunch: Bool { eligible && isHome && !reduceMotion }
 
     /// Match the storyboard's first frame, then open the letter spacing slightly.
     private struct Wordmark: View, Animatable {
@@ -42,53 +42,52 @@ struct PsycheLaunchHandoff: View {
                     .overlay {
                         Wordmark(animatableData: revealed ? 1 : 0)
                             .overlay {
-                                if !reduceMotion {
-                                    ReattachingSpinner(
-                                        size: 16, lineWidth: 1.6,
-                                        color: Color("PsycheLaunchInk").opacity(0.76)
-                                    )
-                                    .offset(y: 35)
-                                    .opacity(revealed ? 1 : 0)
-                                }
+                                ReattachingSpinner(
+                                    size: 16, lineWidth: 1.6,
+                                    color: Color("PsycheLaunchInk").opacity(0.76)
+                                )
+                                .offset(y: 35)
+                                .opacity(revealed ? 1 : 0)
                                 if showsStatus {
                                     Text(verbatim: "正在启动")
                                         .font(.system(size: 13))
-                                        .opacity(0.68)
-                                        .offset(y: reduceMotion ? 34 : 63)
-                                        .transition(.opacity)
+                                        .opacity(revealed ? 0.68 : 0)
+                                        .offset(y: 63)
                                 }
                             }
                             .foregroundStyle(Color("PsycheLaunchInk"))
                     }
-                    .transition(.opacity)
+                    .opacity(fadingOut ? 0 : 1)
+                    .transition(.identity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .animation(isHome && !reduceMotion ? .easeIn(duration: 0.48) : nil, value: loaded)
         .onAppear {
             Self.didPresent = true
-            if scene == .background || SessionLockStore.shared.appIsLocked { eligible = false }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.36)) {
-                revealed = true
+            if !showingLaunch || scene == .background || SessionLockStore.shared.appIsLocked {
+                eligible = false
+                return
             }
+            showsStatus = Date().timeIntervalSince(PsycheApp.processLaunchedAt) >= 1.5
+            CrashBreadcrumbs.record("launch.fade", detail: "begin")
+            withAnimation(.easeOut(duration: 0.36)) { revealed = true }
         }
-        // Cancel as soon as the roster is ready, even while the image fades out.
         .task(id: showingLaunch) {
-            guard showingLaunch else { return }
-            let remaining = 1.5 - Date().timeIntervalSince(PsycheApp.processLaunchedAt)
-            if remaining > 0 {
-                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-            }
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeIn(duration: 0.24)) {
-                showsStatus = true
-            }
+            guard eligible else { return }
+            guard showingLaunch else { eligible = false; return }
+            // Fade immediately. The sleep only retires the spinner and layers after
+            // the fade; no storage or routing task can hold them over the roster.
+            let duration = 0.48
+            withAnimation(.easeIn(duration: duration)) { fadingOut = true }
+            try? await Task.sleep(for: .seconds(duration))
+            eligible = false
+            CrashBreadcrumbs.record("launch.hide", detail: "end")
         }
         .onChange(of: scene) { phase in
-            if phase == .background { eligible = false }
+            if phase != .active && eligible { eligible = false }
         }
     }
 }

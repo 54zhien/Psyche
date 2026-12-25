@@ -469,13 +469,17 @@ struct ContentView: View {
             }
         }
         .task {
-            // Seed / load the Bot roster and multi-Bot rooms before painting Home.
+            // Home is already mounted. Record progress without holding up the launch fade.
+            CrashBreadcrumbs.record("home.bots", detail: "begin")
             await botStore.bootstrapIfNeeded()
+            CrashBreadcrumbs.record("home.rooms", detail: "begin")
             await botRoomStore.bootstrapIfNeeded()
+            CrashBreadcrumbs.record("home.sessions", detail: "begin")
             // [T-p1-delegate-task] Hidden child sessions never reach Home;
             // they are entered from their parent's helper block.
             sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
             ViewModelCache.noteSessionsLoaded(sessions)
+            CrashBreadcrumbs.record("home.routes", detail: "begin")
             let shareAlreadyHandled = shareCoordinator.bufferVersion > 0
             let workflowActive: Bool = {
                 if case .idle = QuickActionWorkflow.shared.state { return false }
@@ -518,6 +522,7 @@ struct ContentView: View {
             }
             // Stay on the Home Bot List on normal cold launch.
             didInitialLoad = true
+            CrashBreadcrumbs.record("home.loaded", detail: "end")
             fetchAlarmsIfNeeded()
             await refreshRemoteDeviceSessions()
         }

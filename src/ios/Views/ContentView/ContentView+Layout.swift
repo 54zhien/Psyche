@@ -61,7 +61,7 @@ extension ContentView {
         }
         .appFontScale()
         .overlay {
-            PsycheLaunchHandoff(loaded: didInitialLoad, isHome: navigationPath.isEmpty)
+            PsycheLaunchHandoff(isHome: navigationPath.isEmpty)
         }
     }
 
