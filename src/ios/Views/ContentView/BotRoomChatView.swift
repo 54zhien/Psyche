@@ -210,12 +210,15 @@ struct BotRoomChatView: View {
     private var roomTimeline: some View {
         if let room {
             if hasLoadedMessages && roomRows.isEmpty {
-                ScrollView {
-                    emptyRoomState(room: room)
-                        .padding(.top, 68)
-                        .padding(.bottom, timelineBottom)
+                GeometryReader { geometry in
+                    ScrollView {
+                        emptyRoomState(room: room)
+                            .frame(minHeight: max(0, geometry.size.height - timelineBottom - 68))
+                            .padding(.top, 68)
+                            .padding(.bottom, timelineBottom)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
                 }
-                .scrollDismissesKeyboard(.interactively)
             } else {
                 let activeRow = activeSpeakerBot.flatMap { bot in
                     roomRows.last { row in
@@ -472,88 +475,40 @@ struct BotRoomChatView: View {
 
     @ViewBuilder
     private func emptyRoomState(room: BotRoom) -> some View {
-        VStack(spacing: PsycheSpacing.lg) {
-            Spacer(minLength: PsycheSpacing.xxxl)
-
-            stackedMemberAvatars(room: room)
-
-            VStack(spacing: PsycheSpacing.xs) {
-                Text(verbatim: room.name)
+        let available = memberBots.filter { !heldBotIds.contains($0.id) }
+        VStack(spacing: 24) {
+            VStack(spacing: 12) {
+                stackedMemberAvatars(room: room)
+                Text("What would you like to discuss?")
                     .font(PsycheTypography.titleLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
                     .multilineTextAlignment(.center)
-
+                    .accessibilityAddTraits(.isHeader)
                 if !room.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(verbatim: room.topic)
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(PsycheColors.textSecondary)
                         .multilineTextAlignment(.center)
-                } else {
-                    Text("Mention @everyone or a specific Bot to start the conversation.")
-                        .font(PsycheTypography.bodyMedium)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .multilineTextAlignment(.center)
                 }
             }
-            .padding(.horizontal, PsycheSpacing.xl)
-
-            VStack(spacing: PsycheSpacing.sm) {
-                Button {
-                    insertMention(nil)
-                } label: {
-                    HStack(spacing: PsycheSpacing.xsPlus) {
-                        PsycheIconView(systemName: "at", size: 13)
-                        Text("Ask @everyone")
-                            .font(PsycheTypography.labelLarge)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, PsycheSpacing.lg)
-                    .padding(.vertical, PsycheSpacing.smPlus)
-                    .background(roomPsycheViolet, in: Capsule())
+            if available.isEmpty {
+                Button(action: openRoomSettings) {
+                    Label("Manage members", systemImage: "person.2")
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 50)
+                        .psycheSettingsCapsulePill()
                 }
-                .buttonStyle(PsychePressableButtonStyle())
-
-                if let firstBot = memberBots.first {
-                    HStack(spacing: PsycheSpacing.sm) {
-                        quickStarterButton(
-                            title: AppLocalized("Introduce yourselves"),
-                            prompt: AppLocalized("@everyone Please briefly introduce yourselves and your roles.")
-                        )
-                        quickStarterButton(
-                            title: AppLocalized("Ask @\(firstBot.name)"),
-                            mention: firstBot
-                        )
-                    }
+                .buttonStyle(.plain)
+            } else {
+                RoomConversationStarters(members: available, ask: insertMention) {
+                    draft.appendRoomIntroduction(AppLocalized("@everyone Please briefly introduce yourselves and your roles."))
+                    isComposerFocused = true
                 }
+                .disabled(voiceInputActive || isSubmittingDraft)
             }
-
-            Spacer(minLength: PsycheSpacing.xxl)
         }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 24)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, PsycheSpacing.lg)
-    }
-
-    private func quickStarterButton(title: String, prompt: String? = nil, mention: BotProfile? = nil) -> some View {
-        Button {
-            if let prompt {
-                submitText(prompt)
-            } else if let mention {
-                insertMention(mention)
-            }
-        } label: {
-            Text(verbatim: title)
-                .font(PsycheTypography.labelMedium)
-                .foregroundStyle(PsycheColors.textPrimary)
-                .padding(.horizontal, PsycheSpacing.md)
-                .padding(.vertical, PsycheSpacing.sm)
-                .background(PsycheColors.bgElevatedPrimary, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
-                        .allowsHitTesting(false)
-                }
-        }
-        .buttonStyle(PsychePressableButtonStyle())
     }
 
     private func stackedMemberAvatars(room: BotRoom) -> some View {
@@ -563,7 +518,6 @@ struct BotRoomChatView: View {
                 Text(room.icon.isEmpty ? "💬" : room.icon)
                     .font(.system(size: 36))
                     .frame(width: 54, height: 54)
-                    .background(PsycheColors.bgListIcon, in: Circle())
             } else {
                 ForEach(Array(displayed.enumerated()), id: \.element.id) { index, bot in
                     BloubAvatar(
@@ -995,12 +949,6 @@ struct BotRoomChatView: View {
 
     private struct RoomSubmissionError: LocalizedError {
         var errorDescription: String? { AppLocalized("Couldn't save the message. Your draft was kept.") }
-    }
-
-    private func submitText(_ text: String) {
-        Task {
-            _ = await orchestrator.sendHumanMessage(roomId: roomId, text: text)
-        }
     }
 
     private enum Event: Equatable {

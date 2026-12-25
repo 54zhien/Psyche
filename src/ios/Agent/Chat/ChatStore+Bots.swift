@@ -135,6 +135,30 @@ extension ChatStore {
     }
 
     /// A corrupt policy or unknown shape must not hide the Bot.
+    /// Distinguish an empty roster from a failed read. Never use a failed
+    /// fetch as permission to seed or replace the user's Main Bot.
+    func isBotRosterEmpty() -> Bool? {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(db, "SELECT 1 FROM bots LIMIT 1", -1, &statement, nil) == SQLITE_OK else { return nil }
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW: return false
+        case SQLITE_DONE: return true
+        default: return nil
+        }
+    }
+
+    /// Recheck the roster on the store actor immediately before insertion,
+    /// including after a concurrent restore or a second editor's save.
+    func insertNewBot(_ bot: BotProfile) -> Bool {
+        if bot.isMain {
+            guard isBotRosterEmpty() == true else { return false }
+        } else {
+            guard getBot(bot.id) == nil else { return false }
+        }
+        return upsertBot(bot)
+    }
+
     private func decodeBotRow(_ stmt: OpaquePointer?) -> BotProfile? {
         guard let stmt else { return nil }
         let id = Self.colText(stmt, 0)
@@ -458,28 +482,82 @@ extension ChatStore {
         return createBotSegment(botId: botId, modelId: defaultModelId, title: title)
     }
 
-    /// Adopt any legacy non-child sessions (`bot_id IS NULL OR bot_id = ''`) into
-    /// the Main Bot's archive so zero orphan sessions exist while preserving all
-    /// user conversation history.
+    /// Only the sources used by the pre-Bot chat UI and its Shortcuts/Siri
+    /// entry points qualify. Child, remote and other unowned sessions stay as-is.
+    private static var legacyOrphanPredicate: String {
+        """
+        parent_session_id IS NULL AND remote_origin_device_id IS NULL
+        AND (bot_id IS NULL OR bot_id = '')
+        AND (source IS NULL OR source IN ('', 'legacy', 'siri', 'shortcut'))
+        """
+    }
+
+    /// A failed query returns nil, so callers cannot mistake a DB error for
+    /// permission to create a Main Bot. Import callers restrict this to rows
+    /// actually written by that restore.
+    func legacyOrphanSessionIDs(among candidates: Set<String>? = nil) -> [String]? {
+        let sql = "SELECT id FROM sessions WHERE \(Self.legacyOrphanPredicate)"
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        var ids: [String] = []
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                let id = Self.colText(stmt, 0)
+                if !id.isEmpty && (candidates?.contains(id) ?? true) { ids.append(id) }
+            case SQLITE_DONE: return ids
+            default: return nil
+            }
+        }
+    }
+
+    /// Find the existing Main Bot, or create one only while a qualifying
+    /// legacy session still exists. The actor performs the check and insert
+    /// without suspension. A partial restore may already contain other Bots.
+    func ensureLegacyMainBot(_ candidate: BotProfile, sessionIDs: Set<String>) -> (bot: BotProfile, created: Bool)? {
+        guard candidate.id == BotProfile.defaultMainId, candidate.isMain,
+              let orphans = legacyOrphanSessionIDs(among: sessionIDs), !orphans.isEmpty else { return nil }
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, "SELECT id FROM bots WHERE is_main = 1 OR id = ? ORDER BY is_main DESC LIMIT 1", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        bindText(stmt, index: 1, value: BotProfile.defaultMainId)
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW:
+            guard let bot = getBot(Self.colText(stmt, 0)) else { return nil }
+            return (bot, false)
+        case SQLITE_DONE:
+            guard upsertBot(candidate) else { return nil }
+            return (candidate, true)
+        default: return nil
+        }
+    }
+
+    /// Attach only the selected, still-legacy rows. The predicate is checked
+    /// again at write time to preserve any ownership assigned in the meantime.
     @discardableResult
-    func adoptOrphanSessionsIntoMainBot(mainBotId: String = BotProfile.defaultMainId) -> Int {
+    func adoptLegacyOrphanSessions(_ ids: [String], mainBotId: String) -> Int {
         let sql = """
             UPDATE sessions
             SET bot_id = ?,
                 is_archived_segment = 1,
                 source = COALESCE(NULLIF(source, ''), 'legacy')
-            WHERE parent_session_id IS NULL AND remote_origin_device_id IS NULL
-              AND (bot_id IS NULL OR bot_id = '')
+            WHERE id = ? AND \(Self.legacyOrphanPredicate)
             """
         var stmt: OpaquePointer?
         var changes: Int32 = 0
-        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+        defer { sqlite3_finalize(stmt) }
+        guard getBot(mainBotId) != nil,
+              sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        for id in ids {
+            sqlite3_reset(stmt)
+            sqlite3_clear_bindings(stmt)
             bindText(stmt, index: 1, value: mainBotId)
+            bindText(stmt, index: 2, value: id)
             if sqlite3_step(stmt) == SQLITE_DONE {
-                changes = sqlite3_changes(db)
+                changes += sqlite3_changes(db)
             }
         }
-        sqlite3_finalize(stmt)
         if changes > 0 {
             invalidateSessionListCache()
         }

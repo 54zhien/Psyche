@@ -81,8 +81,7 @@ struct MoveToSessionSheet: View {
                             .frame(minHeight: PsycheControlHeight.standard)
                             .contentShape(Rectangle())
                         }
-                        .listRowBackground(PsycheColors.bgGroupedSurface)
-                        .listRowSeparatorTint(PsycheColors.separator)
+                        .sessionMenuRow()
                     }
                 }
 
@@ -117,8 +116,7 @@ struct MoveToSessionSheet: View {
                             .frame(minHeight: PsycheControlHeight.standard)
                             .contentShape(Rectangle())
                         }
-                        .listRowBackground(PsycheColors.bgGroupedSurface)
-                        .listRowSeparatorTint(PsycheColors.separator)
+                        .sessionMenuRow()
                     }
                 } header: {
                     Text(isSearching ? AppLocalized("Results") : AppLocalized("Recent"))
@@ -126,9 +124,7 @@ struct MoveToSessionSheet: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(PsycheColors.bgGrouped)
+            .sessionMenuCanvas()
             .searchable(text: $searchText, prompt: AppLocalized("Search chats..."))
             .onChange(of: searchText) { _ in scheduleSearch() }
             .navigationTitle(AppLocalized("Move to…"))
@@ -209,20 +205,11 @@ struct MoveToSessionSheet: View {
     }
 
     private func categoryBadge(systemName: String, color: Color) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-        return PsycheIconView(systemName: systemName, size: 14)
+        PsycheIconView(systemName: systemName, size: PsycheIconMetrics.action)
             .foregroundStyle(color)
-            .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
-            .background(shape.fill(PsycheColors.bgListIcon))
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
+            .frame(width: 26, height: 26)
             .accessibilityHidden(true)
     }
-
-    // MARK: - Relative Date
 
     private func relativeDate(_ date: Date) -> String {
         let now = Date()

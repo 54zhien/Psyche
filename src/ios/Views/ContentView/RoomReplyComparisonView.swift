@@ -71,15 +71,19 @@ struct RoomReplyComparisonView: View {
                                             Text(verbatim: message.text).lineLimit(2).foregroundStyle(.secondary)
                                         }
                                     }
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(selected.contains(message.id) ? [.isSelected] : [])
                                 .accessibilityIdentifier("psyche-ui-room-select-\(message.id)")
+                                .sessionMenuRow()
                             }
                         } footer: {
                             Text("Select up to 8 answers from this room.")
                         }
                     }
+                    .sessionMenuCanvas()
                     .safeAreaInset(edge: .bottom) {
                         Button { filter = ""; choosing = false } label: {
                             Text("Compare selected answers")
@@ -126,7 +130,7 @@ struct RoomReplyComparisonView: View {
                                 }
                                 .padding(16)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+                                .psycheSettingsCapsulePill()
                             }
                         }
                         .padding()

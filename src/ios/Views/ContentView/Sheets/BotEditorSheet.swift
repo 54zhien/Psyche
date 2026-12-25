@@ -45,6 +45,7 @@ struct BotEditorSheet: View {
     @State private var flatColor: String
     @State private var colorEdited = false
     @State private var modelEntryId: String?
+    @State private var creationError: String?
     @State private var thinkingLevel: ThinkingLevel?
     @State private var shellEnabled: Bool
     @State private var browserEnabled: Bool
@@ -72,7 +73,7 @@ struct BotEditorSheet: View {
         let allowedSkills = policy.allowedSkillIds
 
         _name = State(initialValue: existingBot?.name ?? "")
-        _isPrivate = State(initialValue: existingBot?.isPrivate ?? initialIsPrivate)
+        _isPrivate = State(initialValue: existingBot?.isPrivate ?? (!BotStore.shared.bots.isEmpty && initialIsPrivate))
         _style = State(initialValue: "")
         _soulBody = State(initialValue: "")
         _soulLang = State(initialValue: "auto")
@@ -92,14 +93,19 @@ struct BotEditorSheet: View {
         _selectedMCPIds = State(initialValue: Set(allowedMCP ?? []))
         _inheritAllSkills = State(initialValue: allowedSkills == nil)
         _selectedSkillIds = State(initialValue: Set(allowedSkills ?? []))
-        _approvalMode = State(initialValue: existingBot?.approvalMode ?? .defaultMode)
+        _approvalMode = State(initialValue: existingBot?.approvalMode ?? (BotStore.shared.bots.isEmpty ? .ask : .defaultMode))
         _autoApproveRules = State(initialValue: existingBot?.autoApproveRules ?? .default)
         _alwaysAllow = State(initialValue: BotApprovalPolicy.normalizedAlwaysAllowList(existingBot?.alwaysAllow ?? []))
         _newAlwaysAllowEntry = State(initialValue: "")
         _alwaysAllowError = State(initialValue: nil)
     }
 
-    private var isMain: Bool { existingBot?.isMain == true }
+    private var isMain: Bool { existingBot?.isMain ?? botStore.bots.isEmpty }
+
+    private var modelIsValid: Bool {
+        BotCreationRules.canSave(isNew: existingBot == nil, selectedID: modelEntryId,
+                                 availableIDs: providerStore.chatEntries.map(\.id))
+    }
 
     private var tokenCount: Int { SoulStore.tokenCount(soulBody) }
 
@@ -109,7 +115,7 @@ struct BotEditorSheet: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isOverTokenLimit
             && flatColor.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil
-            && !isSaving
+            && !isSaving && modelIsValid
             && (existingBot == nil || didLoadSoul)
     }
 
@@ -146,10 +152,16 @@ struct BotEditorSheet: View {
                         Task { await save() }
                     }
                     .disabled(!canSave)
+                    .accessibilityIdentifier("bot.editor.save")
                 }
             }
             .task {
                 loadSoulIfNeeded()
+            }
+            .alert("Couldn’t create Bot", isPresented: Binding(
+                get: { creationError != nil }, set: { if !$0 { creationError = nil } }
+            )) { Button("OK", role: .cancel) {} } message: {
+                Text(verbatim: creationError ?? "")
             }
             .sheet(item: $presentedFeature) { feature in
                 featureSheet(feature)
@@ -269,7 +281,8 @@ struct BotEditorSheet: View {
     // MARK: - Model & Thinking
 
     private var selectedEntry: ModelEntry? {
-        try? providerStore.chatModel(sessionId: nil, botModelId: modelEntryId).get()
+        if existingBot == nil { return providerStore.chatEntries.first { $0.id == modelEntryId } }
+        return try? providerStore.chatModel(sessionId: nil, botModelId: modelEntryId).get()
     }
 
     private var thinkingSteps: [ThinkingLevel] {
@@ -284,50 +297,57 @@ struct BotEditorSheet: View {
     }
 
     private var modelSection: some View {
-        outlinedSection {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Model").fixedSize()
-                    Spacer(minLength: 12)
-                    let defaultLabel = providerStore.defaultPrimaryEntry == nil
-                        ? AppLocalized("No model selected") : AppLocalized("Default")
-                    Menu {
-                        let choices = providerStore.chatEntries
-                        Picker("Model", selection: $modelEntryId) {
-                            Text(verbatim: defaultLabel).tag(String?.none)
-                            ForEach(choices) { entry in
-                                let provider = providerStore.instance(for: entry.providerInstanceId)?.label ?? ""
-                                Text(verbatim: "\(entry.model.displayName) · \(provider)").tag(Optional(entry.id))
-                            }
-                        }
-                        .pickerStyle(.inline)
-                        if choices.isEmpty {
-                            Text("No available models")
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            outlinedSection {
+                VStack(spacing: 0) {
+                    NavigationLink {
+                        BotModelChooser(selection: $modelEntryId, allowDefault: existingBot != nil)
                     } label: {
-                        HStack(spacing: 6) {
-                            Text(verbatim: modelEntryId == nil ? defaultLabel :
-                                selectedEntry?.model.displayName ?? AppLocalized("Unavailable"))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            PsycheIconView(.chevronUpDown, size: PsycheIconMetrics.compact)
+                        HStack(spacing: 10) {
+                            Text("Model").fixedSize()
+                            Spacer(minLength: 8)
+                            if let entry = selectedEntry {
+                                BotModelMark(entry: entry)
+                                Text(verbatim: entry.model.displayName)
+                                    .lineLimit(1).truncationMode(.middle)
+                                if existingBot != nil && modelEntryId == nil {
+                                    Text("Default").font(.caption).foregroundStyle(.secondary)
+                                }
+                            } else if modelEntryId != nil {
+                                Text("Unavailable").foregroundStyle(.secondary)
+                            } else {
+                                Text("Select a model").foregroundStyle(.secondary)
+                            }
+                            PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.compact)
+                                .foregroundStyle(.secondary)
                         }
-                        .foregroundStyle(PsycheColors.textSecondary)
-                        .frame(minHeight: 48)
+                        .frame(minHeight: 56)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Model"))
+                    .accessibilityIdentifier("bot.editor.model")
+                    let levels = thinkingSteps
+                    if !levels.isEmpty {
+                        PsycheSettingsNovaDivider()
+                        BotThinkingControl(levels: levels, selection: $thinkingLevel)
+                            .padding(.bottom, 14)
+                    }
                 }
-                .frame(minHeight: 56)
-                let levels = thinkingSteps
-                if !levels.isEmpty {
-                    PsycheSettingsNovaDivider()
-                    BotThinkingControl(levels: levels, selection: $thinkingLevel)
-                        .padding(.bottom, 14)
+                .padding(.horizontal, 18)
+            }
+            if !modelIsValid {
+                Text("Choose a model before creating this Bot.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 18)
+                    .accessibilityIdentifier("bot.editor.model.required")
+                if providerStore.chatEntries.isEmpty {
+                    NavigationLink { ProviderInstancesView() } label: {
+                        Label("Add AI Provider", systemImage: "plus").frame(minHeight: 44)
+                    }
+                    .padding(.horizontal, 18)
                 }
             }
-            .padding(.horizontal, 18)
         }
         .onChange(of: modelEntryId) { _ in
             if let current = thinkingLevel, current != .off, !thinkingSteps.contains(current) {
@@ -660,7 +680,7 @@ struct BotEditorSheet: View {
             saved.alwaysAllow = updated.alwaysAllow
             onSaved(saved)
         } else {
-            let created = await botStore.createBot(
+            guard let created = await botStore.createBot(
                 name: trimmedName,
                 flatColor: flatColor,
                 isPrivate: isPrivate,
@@ -675,7 +695,10 @@ struct BotEditorSheet: View {
                 soulStyle: style,
                 soulLang: soulLang,
                 soulBody: soulBody
-            )
+            ) else {
+                creationError = botStore.lastPersistenceError ?? AppLocalized("Choose a model before creating this Bot.")
+                return
+            }
             onSaved(created)
         }
         dismiss()

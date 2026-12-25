@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Token Usage Sheet
 
@@ -36,8 +37,7 @@ struct TokenUsageSheet: View {
                             PsycheProgressBar(progress: ratio)
                         }
                         .padding(.vertical, PsycheSpacing.xs)
-                        .listRowBackground(PsycheColors.bgGroupedSurface)
-                        .listRowSeparatorTint(PsycheColors.separator)
+                        .sessionMenuRow()
                     }
                     StatRow(label: "Context Used", value: formatted(s.context), icon: "text.alignleft")
                     if let window = vm.currentModelContextWindow {
@@ -69,8 +69,12 @@ struct TokenUsageSheet: View {
                 Section {
                     let inputTotal = s.input + s.cacheRead + s.cacheWrite
                     StatRow(label: "Input (incl. cache)", value: formatted(inputTotal), icon: "arrow.down.circle")
+                        .contextMenu {
+                            Button("Copy") {
+                                UIPasteboard.general.string = "in=\(s.input)  out=\(s.output)  cache_r=\(s.cacheRead)  cache_w=\(s.cacheWrite)"
+                            }
+                        }
                     StatRow(label: "Output", value: formatted(s.output), icon: "arrow.up.circle")
-                    rawTokenBreakdown(input: s.input, output: s.output, cacheRead: s.cacheRead, cacheWrite: s.cacheWrite)
                 } header: {
                     Text("Tokens (Session Total)")
                         .font(PsycheTypography.sectionHeader)
@@ -112,9 +116,7 @@ struct TokenUsageSheet: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(PsycheColors.bgGrouped)
+            .sessionMenuCanvas()
             .navigationTitle("Session Token Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -125,24 +127,6 @@ struct TokenUsageSheet: View {
                 }
             }
         }
-    }
-
-    private func rawTokenBreakdown(input: Int, output: Int, cacheRead: Int, cacheWrite: Int) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
-        return Text(verbatim: "in=\(input)  out=\(output)  cache_r=\(cacheRead)  cache_w=\(cacheWrite)")
-            .font(PsycheTypography.code.monospacedDigit())
-            .foregroundStyle(PsycheColors.textSecondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, PsycheSpacing.md)
-            .padding(.vertical, PsycheSpacing.sm)
-            .background(shape.fill(PsycheColors.bgCodeBlock))
-            .overlay {
-                shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
-            .listRowBackground(PsycheColors.bgGroupedSurface)
-            .listRowSeparatorTint(PsycheColors.separator)
     }
 
     private func formatted(_ n: Int) -> String {
@@ -156,28 +140,10 @@ private struct StatRow: View {
     let label: LocalizedStringKey
     let value: String
     let icon: String
-    var customIcon: Image?
 
     var body: some View {
         HStack(spacing: PsycheSpacing.md) {
-            if let customIcon {
-                let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-                customIcon
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(PsycheColors.iconPrimary)
-                    .frame(width: 14, height: 14)
-                    .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
-                    .background(shape.fill(PsycheColors.bgListIcon))
-                    .clipShape(shape)
-                    .overlay {
-                        shape.strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                            .allowsHitTesting(false)
-                    }
-                    .accessibilityHidden(true)
-            } else {
-                PsycheListIconBadge(systemImage: icon, tint: .neutral)
-            }
+            SettingsLeadingIcon(systemImage: icon, tint: .neutral)
             Text(label)
                 .font(PsycheTypography.bodyLarge)
                 .foregroundStyle(PsycheColors.textPrimary)
@@ -187,7 +153,6 @@ private struct StatRow: View {
                 .foregroundStyle(PsycheColors.textSecondary)
         }
         .frame(minHeight: PsycheControlHeight.sm)
-        .listRowBackground(PsycheColors.bgGroupedSurface)
-        .listRowSeparatorTint(PsycheColors.separator)
+        .sessionMenuRow()
     }
 }

@@ -91,14 +91,14 @@ struct SessionMCPsView: View {
                         SessionOverrideEmptyCard(systemImage: "square.stack.3d.up",
                                                  title: AppLocalized("No MCP servers"),
                                                  subtitle: AppLocalized("Add servers in Settings → MCP Integrations."))
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                     }
                 } else if filteredServers.isEmpty {
                     Section {
                         Text(AppLocalized("No MCP servers match \"\(searchQuery)\"."))
                             .foregroundStyle(PsycheColors.textSecondary)
                             .font(PsycheTypography.bodyMedium)
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                     }
                 } else {
                     Section {
@@ -133,7 +133,7 @@ struct SessionMCPsView: View {
                                 }
                                 .padding(.vertical, PsycheSpacing.xxs)
                             }
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                         }
                     } header: {
                         let scope = filteredServers
@@ -148,7 +148,7 @@ struct SessionMCPsView: View {
                     }
                 }
             }
-            .psycheGroupedListCanvas()
+            .sessionMenuCanvas()
             .navigationTitle("MCPs in Session")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
@@ -207,24 +207,24 @@ private struct SessionMCPDetailView: View {
             Section {
                 LabeledContent(AppLocalized("Transport"),
                                value: MCPServerDetailRules.transportLabel(isSTDIO: server.isSTDIO))
-                    .psycheGroupedRow()
+                    .sessionMenuRow()
                 if server.isSTDIO {
                     detailRow(AppLocalized("Command"), server.command ?? "")
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                     if let args = MCPServerDetailRules.argsLine(server.args) {
                         detailRow(AppLocalized("Arguments"), args)
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                     }
                     LabeledContent(AppLocalized("Startup timeout (seconds)"),
                                    value: server.startupTimeoutSeconds.map(String.init) ?? AppLocalized("Default 60"))
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                 } else {
                     let url = server.url ?? ""
                     // Long-press copies the URL, like a skill's source URL.
                     detailRow(AppLocalized("Server URL"), url, selectable: false)
                         .modifier(SkillSourceURLContextMenu(url: url.isEmpty ? nil : url,
                                                             title: AppLocalized("Copy URL")) {})
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                     if server.oauth != nil {
                         LabeledContent("OAuth") {
                             PsycheStatusPill(
@@ -233,7 +233,7 @@ private struct SessionMCPDetailView: View {
                                 dotColor: authorized ? PsycheColors.connectionReady : nil
                             )
                         }
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                     }
                 }
             }
@@ -243,7 +243,7 @@ private struct SessionMCPDetailView: View {
                     Text(note).textSelection(.enabled)
                         .font(PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                 } header: {
                     Text(AppLocalized("Note"))
                         .settingsSectionHeading()
@@ -253,7 +253,7 @@ private struct SessionMCPDetailView: View {
             if !headerNames.isEmpty {
                 Section {
                     namesText(headerNames)
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                 } header: {
                     Text(AppLocalized("Custom Headers"))
                         .settingsSectionHeading()
@@ -264,7 +264,7 @@ private struct SessionMCPDetailView: View {
             if !envNames.isEmpty {
                 Section {
                     namesText(envNames)
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                 } header: {
                     Text(AppLocalized("Environment Variables"))
                         .settingsSectionHeading()
@@ -273,7 +273,7 @@ private struct SessionMCPDetailView: View {
                 }
             }
         }
-        .psycheGroupedListCanvas()
+        .sessionMenuCanvas()
         .navigationTitle(server.id)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: server.id) {

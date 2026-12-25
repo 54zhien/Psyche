@@ -214,7 +214,7 @@ struct BrowserSheetView: View {
         }
         .padding(.horizontal, PsycheSpacing.smPlus)
         .padding(.vertical, PsycheSpacing.xs)
-        .background(PsycheColors.bgCanvas, in: RoundedRectangle(cornerRadius: 16))
+        .psycheSettingsCapsulePill()
     }
 
     private func addressChoice(title: String, destination: URL, action: @escaping () -> Void) -> some View {
@@ -685,7 +685,7 @@ struct BrowserDownloadBanner: View {
             }
             .padding(.horizontal, PsycheSpacing.md)
             .padding(.vertical, PsycheSpacing.sm)
-            .background(PsycheColors.bgGrouped)
+            .background(PsycheColors.bgCanvas)
         }
     }
 }
@@ -798,22 +798,13 @@ struct BrowserDownloadPanelSheet: View {
                             .font(.system(size: 28, weight: .medium))
                             .foregroundStyle(PsycheColors.iconTertiary)
                             .frame(width: PsycheSpacing.s56, height: PsycheSpacing.s56)
-                            .background(
-                                PsycheColors.bgListIcon,
-                                in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                                    .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                                    .allowsHitTesting(false)
-                            }
                             .accessibilityHidden(true)
                         Text("No downloads", comment: "Empty downloads panel")
                             .font(PsycheTypography.titleSmall)
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(PsycheColors.bgGrouped)
+                    .background(PsycheColors.bgCanvas)
                 } else {
                     List {
                         ForEach(items) { entry in
@@ -823,10 +814,10 @@ struct BrowserDownloadPanelSheet: View {
                                 onLocate: { onLocate(entry.filename) },
                                 onClear: { center.dismiss(id: entry.id) }
                             )
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                         }
                     }
-                    .psycheGroupedListCanvas()
+                    .sessionMenuCanvas()
                 }
             }
             .navigationTitle(Text("Downloads", comment: "Downloads panel title"))

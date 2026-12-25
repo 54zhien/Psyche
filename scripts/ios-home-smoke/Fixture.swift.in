@@ -19,6 +19,10 @@ struct FixtureApp: App {
             if ProcessInfo.processInfo.arguments.contains("-checkIntelligentUI")
                 || ProcessInfo.processInfo.arguments.contains("-checkIntelligentUIOff") {
                 IntelligentUIFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkRoomStarters") {
+                RoomStarterFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkTokenSheet") {
+                TokenUsageSheet(vm: AIChatViewModel())
             } else if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
                 ChatControlsFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkConversationScroll") {
@@ -165,6 +169,7 @@ struct ChatStore {
 
 private struct Fixture: View {
     @State private var activeToolSheet: String?
+    @State private var creatingBot = false
     @State private var navigationPath = NavigationPath()
     @State private var homeControls = HomeListControls()
     @State private var openedHistoryId: String?
@@ -174,7 +179,7 @@ private struct Fixture: View {
     let concentricEdgeInset: CGFloat = 24
     let restingInset: CGFloat = 24
     let reduceMotion = false
-    func presentNewBot() {}
+    func presentNewBot() { creatingBot = true }
     func presentNewRoom() {}
     func openInbox() {}
     func dismissSearch() { searchFocused = false; homeControls.searchText = "" }
@@ -183,7 +188,8 @@ private struct Fixture: View {
     }
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            home.navigationDestination(for: HomeNavRoute.self) { _ in
+            home.sheet(isPresented: $creatingBot) { Text("New Bot editor opened") }
+                .navigationDestination(for: HomeNavRoute.self) { _ in
                 ScrollView {
                     VStack(spacing: 22) {
                         ContainerNetworkSection()
@@ -207,9 +213,9 @@ private struct Fixture: View {
         return HomeBotListScrollBody(
             didInitialLoad: true, controls: homeControls,
             roomLastMessagePreviews: [:], sessions: [],
-            topInset: topHeight + 4, bottomInset: max(homeDockClearance, 80) + 20,
+            topInset: topHeight, bottomInset: max(homeDockClearance, 80) + 20,
             botPreviewText: { _ in nil }, botTimestamp: { $0.updatedAt },
-            onOpenBot: { _ in }, onEditBot: { _ in }, onNewBot: { _ in },
+            onOpenBot: { _ in }, onEditBot: { _ in }, onNewBot: { _ in presentNewBot() },
             onTogglePin: { _ in }, onDeleteBot: { _ in }, onOpenRoom: { _ in },
             onToggleRoomPin: { _ in }, onDeleteRoom: { _ in },
             onRoomSettings: { _ in }, onOpenSession: { _ in },

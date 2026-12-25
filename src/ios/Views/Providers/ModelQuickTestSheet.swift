@@ -77,7 +77,11 @@ struct ModelQuickTestSheet: View {
 
     private var header: some View {
         HStack(spacing: PsycheSpacing.md) {
-            PsycheSettingsIconBadge(systemImage: "bolt.badge.checkmark", tint: .orange)
+            ModelBrandMark(
+                model: entry.model,
+                providerBrand: ProviderConfigStore.shared.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) },
+                size: 32
+            )
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(entry.model.displayName)
                     .font(PsycheTypography.titleMedium)

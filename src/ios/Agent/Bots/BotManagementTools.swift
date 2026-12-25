@@ -49,6 +49,10 @@ extension AIChatViewModel {
                         type: .string,
                         description: "Unique display name for the new Bot."
                     ),
+                    "model_id": AgentToolParam(
+                        type: .string,
+                        description: "The configured chat model ID explicitly chosen by the user. If unknown, ask the user to choose from the available models before creating the Bot."
+                    ),
                     "role_summary": AgentToolParam(
                         type: .string,
                         description: "Optional concise one-line role summary shown in the roster and sidebar."
@@ -82,9 +86,9 @@ extension AIChatViewModel {
                         description: "Whether sub-agent delegation is enabled for this Bot (default: true)."
                     ),
                 ],
-                required: ["tool_title", "name"],
+                required: ["tool_title", "name", "model_id"],
                 propertyOrdering: [
-                    "tool_title", "name", "role_summary", "is_private",
+                    "tool_title", "name", "model_id", "role_summary", "is_private",
                     "soul_body", "soul_style", "shell_enabled", "browser_enabled",
                     "memory_enabled", "sub_agents_enabled",
                 ]
@@ -257,14 +261,25 @@ extension AIChatViewModel {
             subAgentsEnabled: (args["sub_agents_enabled"] as? Bool) ?? true
         )
 
-        let created = await BotStore.shared.createBot(
+        let entries = ProviderConfigStore.shared.chatEntries
+        guard let requestedID = args["model_id"] as? String,
+              let chosen = entries.first(where: { $0.id == requestedID }) else {
+            return (Self.jsonString([
+                "ok": false, "error": "Ask the user to select an available chat model before creating a Bot.",
+                "models": entries.map { ["id": $0.id, "name": $0.model.displayName] }
+            ]), false)
+        }
+        guard let created = await BotStore.shared.createBot(
             name: name,
             roleSummary: roleSummary,
             isPrivate: isPrivate,
+            modelIdOverride: chosen.id,
             toolPolicy: toolPolicy,
             soulStyle: soulStyle,
             soulBody: soulBody
-        )
+        ) else {
+            return (Self.jsonString(["ok": false, "error": "Unable to create the Bot. Check the model selection and try again."]), false)
+        }
 
         return (Self.jsonString([
             "ok": true,

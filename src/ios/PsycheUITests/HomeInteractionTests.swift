@@ -399,6 +399,74 @@ final class HomeInteractionTests: XCTestCase {
 #if HOME_FIXTURE
 extension HomeInteractionTests {
     @MainActor
+    func testHomeFirstRowStartsBelowBarWithAndWithoutStars() {
+        let app = XCUIApplication()
+        app.launch()
+        let star = app.buttons["home.star.p"]
+        let create = app.buttons["home.create"]
+        XCTAssertTrue(star.waitForExistence(timeout: 12))
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(star.frame.minY, create.frame.maxY - 2)
+        captureCard("Starred home", in: app)
+        app.terminate()
+        app.launchArguments = ["-noStars"]
+        app.launch()
+        let first = app.buttons["home.bot.a"]
+        XCTAssertTrue(first.waitForExistence(timeout: 12))
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertFalse(star.exists)
+        let top = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.bot."))
+            .allElementsBoundByIndex.map { $0.frame.minY }.min() ?? .infinity
+        XCTAssertGreaterThanOrEqual(top, create.frame.maxY - 2)
+        XCTAssertLessThanOrEqual(top, create.frame.maxY + 25)
+        captureCard("Unstarred home", in: app)
+    }
+
+    @MainActor
+    func testFreshHomeOffersCreationWithoutASeedBot() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-freshHome", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Create your first Bot"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Alpha"].exists)
+        captureCard("First launch", in: app)
+        app.buttons["Create a Bot"].tap()
+        XCTAssertTrue(app.staticTexts["New Bot editor opened"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testGroupStartersAllowChoosingAnyMemberAndKeepDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkRoomStarters", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let member = app.buttons["room.start.member"]
+        XCTAssertTrue(member.waitForExistence(timeout: 12))
+        captureCard("Group starters", in: app)
+        member.tap()
+        let beta = app.buttons["Beta"]
+        XCTAssertTrue(beta.waitForExistence(timeout: 5))
+        beta.tap()
+        let draft = app.staticTexts["room.starter.draft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertTrue(draft.label.contains("@Beta"))
+        app.buttons["room.start.introduction"].tap()
+        XCTAssertTrue(draft.label.contains("@Beta") && draft.label.contains("@everyone"))
+        app.buttons["room.start.introduction"].tap()
+        XCTAssertEqual(draft.label.components(separatedBy: "@everyone").count, 2)
+    }
+
+    @MainActor
+    func testTokenSheetShowsTotalsWithoutRawLog() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-checkTokenSheet", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Input (incl. cache)"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["120"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "cache_r=")).firstMatch.exists)
+        captureCard("Token usage", in: app)
+    }
+
+    @MainActor
     private func launchIntelligentUI(off: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [off ? "-checkIntelligentUIOff" : "-checkIntelligentUI",
@@ -442,10 +510,15 @@ extension HomeInteractionTests {
         selectIntelligentUI("room", in: app)
         let first = app.buttons["psyche-ui-room-select-r1"]
         XCTAssertTrue(first.waitForExistence(timeout: 8))
+        let ready = NSPredicate(format: "isHittable == true")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: first)], timeout: 5), .completed)
         first.tap()
         let compare = app.buttons["psyche-ui-room-compare"]
+        XCTAssertTrue(first.isSelected)
         XCTAssertFalse(compare.isEnabled)
-        app.buttons["psyche-ui-room-select-r2"].tap()
+        let second = app.buttons["psyche-ui-room-select-r2"]
+        second.tap()
+        XCTAssertTrue(first.isSelected && second.isSelected)
         XCTAssertTrue(compare.isEnabled)
         compare.tap()
         let ask = app.buttons["psyche-ui-room-ask-r2"]

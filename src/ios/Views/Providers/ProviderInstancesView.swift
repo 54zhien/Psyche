@@ -82,26 +82,14 @@ struct ProviderInstancesView: View {
             let shadows = store.shadowVoiceProviders()
             if !shadows.isEmpty {
                 Section {
-                    if store.hasFoldedShadowDuplicates() {
-                        // Non-destructive hint: same MiMo service configured twice.
-                        HStack(alignment: .top, spacing: PsycheSpacing.sm) {
-                            PsycheIconView(systemName: "info.circle")
-                                .foregroundStyle(PsycheColors.iconSecondary)
-                                .accessibilityHidden(true)
-                            Text("A voice service is configured more than once. Voice is merged into a single row here; you can delete the extra provider above if you want.",
-                                 comment: "Duplicate voice provider hint")
-                                .font(PsycheTypography.bodySmall)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                        }
-                        .settingsNovaListCardRow()
-                    }
                     ForEach(shadows) { shadow in
                         NavigationLink {
                             ShadowVoiceProviderDetailView(instanceId: shadow.instanceId)
                         } label: {
                                 ShadowVoiceRow(
                                     shadow: shadow,
-                                    brand: store.instance(for: shadow.instanceId).flatMap { ProviderBrand.resolve($0) }
+                                    brand: store.instance(for: shadow.instanceId).flatMap { ProviderBrand.resolve($0) },
+                                    isHidden: store.isVoiceShadowDisabled(shadow.instanceId)
                                 )
                         }
                         .settingsNovaListCardRow()
@@ -109,6 +97,12 @@ struct ProviderInstancesView: View {
                 } header: {
                     Text("Voice Services")
                         .psycheSectionHeaderText()
+                } footer: {
+                    if store.hasFoldedShadowDuplicates() {
+                        Text("A voice service is configured more than once. Voice is merged into a single row here; you can delete the extra provider above if you want.",
+                             comment: "Duplicate voice provider hint")
+                            .settingsSectionFooter()
+                    }
                 }
                 .listSectionSeparator(.hidden)
             }
@@ -423,8 +417,6 @@ private struct InstanceRow: View {
 
     private var isConfigured: Bool { credentialDisplay.isConfigured }
 
-    private var credentialSummary: String { credentialDisplay.summary }
-
     /// The uncached OAuth probe. `static` so the cache closure can call it without
     /// capturing `self` (the row is a short-lived struct; the cache outlives it).
     private static func probeOAuthAuthenticated(_ instance: ProviderInstance) -> Bool {
@@ -446,38 +438,15 @@ private struct InstanceRow: View {
         }
     }
 
-    private var modelCount: Int {
-        store.visibleEntries(for: instance.id).count
-    }
-
     var body: some View {
         let _ = store.authRevision  // subscribe to OAuth state changes
         HStack(spacing: PsycheSpacing.md) {
             ProviderBrandMark(brand: ProviderBrand.resolve(instance))
 
-            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                Text(instance.label)
-                    .font(PsycheTypography.titleMedium)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    .lineLimit(1)
-                HStack(spacing: PsycheSpacing.xsPlus) {
-                    Text(instance.credentialType == .apiKey ? "API Key" : "OAuth")
-                        .font(PsycheTypography.bodySmall)
-                        .foregroundStyle(PsycheColors.textSecondary)
-                    Text("·")
-                        .font(PsycheTypography.bodySmall)
-                        .foregroundStyle(PsycheColors.textTertiary)
-                    Text(credentialSummary)
-                        .font(PsycheTypography.bodySmall.monospacedDigit())
-                        .foregroundStyle(credentialDisplay.needsReauth ? PsycheColors.statusErrorText : PsycheColors.textSecondary)
-                        .lineLimit(1)
-                }
-                if modelCount > 0 {
-                    Text(AppLocalized("\(modelCount) models"))
-                        .font(PsycheTypography.labelSmall.monospacedDigit())
-                        .foregroundStyle(PsycheColors.textTertiary)
-                }
-            }
+            Text(instance.label)
+                .font(PsycheTypography.titleMedium)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .lineLimit(1)
 
             Spacer(minLength: PsycheSpacing.sm)
 
@@ -493,16 +462,9 @@ private struct InstanceRow: View {
         } else if credentialDisplay.needsReauth {
             PsycheStatusPill(localized: AppLocalized("Sign-in expired"), tone: .error, dotColor: PsycheColors.statusErrorText)
         } else if isConfigured {
-            if instance.credentialType == .oauth {
-                PsycheStatusPill(localized: "OAuth", tone: .success, dotColor: PsycheColors.connectionReady)
-            } else {
-                PsycheStatusPill("Active", tone: .success, dotColor: PsycheColors.connectionReady)
-            }
+            PsycheStatusPill("Active", tone: .success, dotColor: PsycheColors.connectionReady)
         } else {
-            Circle()
-                .fill(PsycheColors.iconTertiary.opacity(0.45))
-                .frame(width: PsycheSpacing.sm, height: PsycheSpacing.sm)
-                .accessibilityHidden(true)
+            PsycheStatusPill("Not configured", tone: .warning)
         }
     }
 
@@ -520,31 +482,20 @@ private struct InstanceRow: View {
 private struct ShadowVoiceRow: View {
     let shadow: ProviderConfigStore.ShadowVoiceProvider
     let brand: ProviderBrand?
+    let isHidden: Bool
 
     var body: some View {
         HStack(spacing: PsycheSpacing.md) {
             ProviderBrandMark(brand: brand)
-            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                Text(shadow.displayName)
-                    .font(PsycheTypography.titleMedium)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                let asr = shadow.inputModels.count
-                let tts = shadow.outputModels.count
-                Text(voiceSummary(asr: asr, tts: tts))
-                    .font(PsycheTypography.labelSmall.monospacedDigit())
-                    .foregroundStyle(PsycheColors.textTertiary)
-            }
+            Text(shadow.displayName)
+                .font(PsycheTypography.titleMedium)
+                .foregroundStyle(PsycheColors.textPrimary)
             Spacer(minLength: PsycheSpacing.sm)
-            PsycheStatusPill("Voice", tone: .neutral)
+            if isHidden {
+                PsycheStatusPill("Hidden", tone: .neutral)
+            }
         }
         .padding(.vertical, PsycheSpacing.xxs)
-    }
-
-    private func voiceSummary(asr: Int, tts: Int) -> String {
-        var parts: [String] = []
-        if asr > 0 { parts.append(AppLocalized("\(asr) speech-to-text", comment: "ASR model count")) }
-        if tts > 0 { parts.append(AppLocalized("\(tts) text-to-speech", comment: "TTS model count")) }
-        return parts.joined(separator: " · ")
     }
 }
 
@@ -766,15 +717,14 @@ struct ProviderBrandMark: View {
     var size: CGFloat = 40
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
         Group {
             if let brand {
-                Image("ProviderBrand-\(brand.rawValue)")
-                    .renderingMode(brand.isMonochrome ? .template : .original)
+                Image("ProviderBrand-\(brand == .kimi ? "kimiGlyph" : brand.rawValue)")
+                    .renderingMode(brand.isMonochrome || brand == .kimi ? .template : .original)
                     .resizable()
                     .scaledToFit()
                     .foregroundStyle(PsycheColors.textPrimary)
-                    .frame(width: size * 0.58, height: size * 0.58)
+                    .frame(width: size * 0.75, height: size * 0.75)
             } else {
                 Image(systemName: "server.rack")
                     .font(.system(size: size * 0.40, weight: .medium))
@@ -782,12 +732,47 @@ struct ProviderBrandMark: View {
             }
         }
         .frame(width: size, height: size)
-        .background(PsycheColors.bgSecondary, in: shape)
-        .overlay {
-            shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                .allowsHitTesting(false)
-        }
         .accessibilityHidden(true)
+    }
+}
+
+/// A model family takes precedence over the service that hosts it, including aggregators.
+struct ModelBrandMark: View {
+    let model: LLMModel
+    var providerBrand: ProviderBrand? = nil
+    var size: CGFloat = 20
+
+    private var brand: ProviderBrand? {
+        let components = model.id.lowercased().split(separator: "/")
+        let name = String(components.last ?? "")
+        let families: [([String], ProviderBrand)] = [
+            (["claude"], .anthropic), (["gpt-", "chatgpt", "codex", "o1", "o3", "o4"], .openAI),
+            (["gemini"], .gemini), (["grok"], .xAI), (["deepseek", "deep-seek"], .deepSeek),
+            (["qwen", "qwq"], .qwen), (["glm"], .zhipu), (["kimi", "moonshot"], .kimi),
+            (["minimax", "abab"], .minimax), (["mistral", "mixtral", "codestral", "pixtral"], .mistral),
+            (["command-", "commandr"], .cohere), (["mimo"], .xiaomi)
+        ]
+        if let match = families.first(where: { $0.0.contains { name.hasPrefix($0) } }) {
+            return match.1
+        }
+        if components.count > 1, let namespace = components.first,
+           let match = ProviderBrand.named(String(namespace)), match != .openRouter {
+            return match
+        }
+        if let match = ProviderBrand.named(model.provider), match != .openRouter { return match }
+        return providerBrand == .openRouter ? nil : providerBrand
+    }
+
+    var body: some View {
+        if let brand {
+            ProviderBrandMark(brand: brand, size: size)
+        } else {
+            Image(systemName: "cube")
+                .font(.system(size: size * 0.75, weight: .regular))
+                .foregroundStyle(PsycheColors.iconSecondary)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -811,15 +796,6 @@ struct ProviderBrandHeader: View {
         }
         .padding(PsycheSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            PsycheSettingsHairline.cardFill,
-            in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                .strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                .allowsHitTesting(false)
-        }
     }
 }
 
@@ -908,5 +884,68 @@ struct PsycheEmptyStateCard<Action: View>: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, PsycheSpacing.xl)
+    }
+}
+
+
+/// Explanations shown after selecting a provider and in its detail screen.
+enum ProviderDisplayNotes {
+    static func credentialDescription(type: ProviderType, credential: ProviderCredential) -> String {
+        switch (type, credential) {
+        case (.openAI, .apiKey):
+            return AppLocalized("Supports OpenAI official API and third-party services like OpenRouter, MiniMax, etc.")
+        case (.openAIResponses, .apiKey):
+            return AppLocalized("Use an API key for a Responses API endpoint")
+        case (.kimiCode, .apiKey):
+            return AppLocalized("Use a Kimi Coding API key.")
+        case (_, .apiKey):
+            return AppLocalized("Use an API key from your \(type.displayName) account")
+        case (.anthropic, .oauth):
+            return AppLocalized("Sign in with your Claude account")
+        case (.gemini, .oauth):
+            return AppLocalized("Sign in with Google for Cloud Code Assist")
+        case (.openAI, .oauth):
+            return AppLocalized("Sign in with OpenAI Codex")
+        case (.antigravity, .oauth):
+            return AppLocalized("Sign in with Google for Antigravity Cloud Code")
+        case (.openRouter, .oauth):
+            return AppLocalized("Sign in with your OpenRouter account")
+        case (.openAIResponses, .oauth):
+            return "" // Not reachable — API key only
+        case (.xAI, .oauth):
+            return AppLocalized("Sign in with your SuperGrok / X Premium+ subscription. xAI may restrict API access on some plans — if you hit HTTP 403, switch to an API key.")
+        case (.kimiCode, .oauth):
+            return AppLocalized("Sign in with your Kimi Code / Coding Plan subscription.")
+        case (.githubCopilot, _):
+            // [T-copilot-provider] The risk warning belongs where the user
+            // decides, not only inside the sign-in sheet.
+            return AppLocalized("Unofficial integration. Using it may get your GitHub Copilot account restricted — use at your own risk.")
+        case (.unsupported, _):
+            return AppLocalized("This provider isn't supported in this app version.")
+        }
+    }
+}
+
+/// Provider guidance stays beside the relevant authentication and settings form.
+struct ProviderDescriptionFooter: View {
+    let type: ProviderType
+    var voiceTemplate: VoiceProviderTemplate? = nil
+    var credentials: [ProviderCredential] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
+            if let voiceTemplate {
+                Text(voiceTemplate.capability)
+                if let note = voiceTemplate.note {
+                    Text(note)
+                }
+            } else {
+                Text(type.pickerSubtitle)
+                ForEach(credentials, id: \.self) { credential in
+                    Text(ProviderDisplayNotes.credentialDescription(type: type, credential: credential))
+                }
+            }
+        }
+        .settingsSectionFooter()
     }
 }

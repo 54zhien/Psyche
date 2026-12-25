@@ -502,6 +502,17 @@ struct ProviderInstanceDetailView: View {
                 .settingsNovaListCardRow()
             }
             .listSectionSeparator(.hidden)
+
+            Section {
+                ProviderDescriptionFooter(
+                    type: instance.providerType,
+                    voiceTemplate: VoiceProviderTemplate.template(forBaseURL: instance.effectiveCustomBaseURL),
+                    credentials: [instance.credentialType]
+                )
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+            .listSectionSeparator(.hidden)
         }
         .psycheSettingsFlatListCanvas()
         .sheet(item: $shareItem) { item in
@@ -1024,6 +1035,10 @@ struct ProviderInstanceDetailView: View {
 
     private func modelEntryRow(_ entry: ModelEntry, isHidden: Bool) -> some View {
         HStack(spacing: PsycheSpacing.sm) {
+            ModelBrandMark(
+                model: entry.model,
+                providerBrand: store.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) }
+            )
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 HStack(spacing: PsycheSpacing.xsPlus) {
                     Text(entry.model.displayName)

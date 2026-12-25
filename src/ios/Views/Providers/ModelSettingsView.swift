@@ -47,7 +47,19 @@ struct ModelSettingsView: View {
                 onClear: { entryId.wrappedValue = nil }
             ))
         } label: {
-            LabeledContent(title, value: selectionLabel(for: entryId.wrappedValue))
+            LabeledContent {
+                HStack(spacing: PsycheSpacing.xs) {
+                    if let id = entryId.wrappedValue, let entry = store.entry(for: id) {
+                        ModelBrandMark(
+                            model: entry.model,
+                            providerBrand: store.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) }
+                        )
+                    }
+                    Text(selectionLabel(for: entryId.wrappedValue))
+                }
+            } label: {
+                Text(title)
+            }
         }
         .settingsNovaListCardRow()
     }
@@ -64,9 +76,21 @@ struct ModelSettingsView: View {
         NavigationLink {
             UnifiedModelPicker(config: config)
         } label: {
-            LabeledContent(title, value: id.flatMap {
-                (store.entry(for: $0) ?? UnifiedModelPicker.systemEntry(for: $0))?.model.displayName
-            } ?? AppLocalized("System"))
+            LabeledContent {
+                HStack(spacing: PsycheSpacing.xs) {
+                    if let id, let entry = store.entry(for: id) ?? UnifiedModelPicker.systemEntry(for: id) {
+                        ModelBrandMark(
+                            model: entry.model,
+                            providerBrand: store.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) }
+                        )
+                        Text(entry.model.displayName)
+                    } else {
+                        Text("System")
+                    }
+                }
+            } label: {
+                Text(title)
+            }
         }
         .settingsNovaListCardRow()
     }

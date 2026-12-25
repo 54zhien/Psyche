@@ -35,12 +35,7 @@ struct PsycheUICardView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(Color(uiColor: .separator).opacity(0.25), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .psycheSettingsCapsulePill()
         .task(id: copiedItem) {
             guard copiedItem != nil else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -55,7 +50,6 @@ struct PsycheUICardView: View {
                 .font(.headline)
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 30, height: 30)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                 .accessibilityHidden(true)
             Text(verbatim: card.title)
                 .font(.headline)
@@ -445,8 +439,8 @@ struct PsycheUICardView: View {
         } label: {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.semibold))
-                .frame(width: 34, height: 34)
-                .background(Color.accentColor.opacity(0.1), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

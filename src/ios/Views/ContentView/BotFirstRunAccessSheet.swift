@@ -22,11 +22,16 @@ struct BotFirstRunAccessSheet: View {
             Form {
                 Section {
                     Text(AppLocalized("Choose how the Main Bot may work before its first request."))
-                    Picker(AppLocalized("Model"), selection: $modelId) {
-                        Text(AppLocalized("Select a model")).tag(nil as String?)
-                        ForEach(providers.chatEntries) { item in
-                            let name = providers.instance(for: item.providerInstanceId)?.label ?? ""
-                            Text(verbatim: "\(name) · \(item.model.displayName)").tag(Optional(item.id))
+                    NavigationLink {
+                        BotModelChooser(selection: $modelId, allowDefault: false)
+                    } label: {
+                        HStack {
+                            Text("Model")
+                            Spacer()
+                            if let entry {
+                                BotModelMark(entry: entry)
+                                Text(verbatim: entry.model.displayName)
+                            } else { Text("Select a model") }
                         }
                     }
                     if let instance {

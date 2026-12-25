@@ -37,7 +37,7 @@ extension ContentView {
             controls: homeControls,
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
-            topInset: topHeight + 14,
+            topInset: topHeight,
             bottomInset: max(homeDockClearance, restingInset + HomeDockMetrics.pillHeight) + 34,
             botPreviewText: { botPreviewText($0) },
             botTimestamp: { botTimestamp($0) },
@@ -387,7 +387,7 @@ private struct HomeBotListScrollBody: View {
                                            onOpenHit: onOpenHistory)
                     }
                 }
-                .padding(.top, topInset)
+                .padding(.top, topInset + (result.stars.isEmpty ? 0 : 6))
                 .padding(.bottom, bottomInset)
                 .id("home.roster.start")
                 // Store writes complete asynchronously. Animate the observed change,
@@ -428,8 +428,8 @@ private struct HomeBotListScrollBody: View {
     private var noBotsEmptyCard: some View {
         HomeEmptyCard(
             icon: .bot,
-            title: "No Bots Yet",
-            subtitle: "Create specialized Bots for coding, research, or private workflows.",
+            title: "Create your first Bot",
+            subtitle: "Give your Bot a name and choose a model to start chatting.",
             buttonTitle: "Create a Bot",
             action: { onNewBot(false) }
         )

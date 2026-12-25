@@ -273,6 +273,10 @@ struct UsageStatsView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
                                     HStack {
+                                        ModelBrandMark(
+                                            model: LLMModel(id: model.modelId, displayName: model.displayName, provider: provider.id),
+                                            providerBrand: ProviderBrand.named(provider.id)
+                                        )
                                         VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                                             Text(model.displayName)
                                                 .font(PsycheTypography.bodyLarge)

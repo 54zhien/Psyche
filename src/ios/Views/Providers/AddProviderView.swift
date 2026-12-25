@@ -529,14 +529,9 @@ struct AddProviderView: View {
                     HStack(spacing: PsycheSpacing.md) {
                         ProviderBrandMark(brand: ProviderBrand.forType(type))
 
-                        VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                            Text(providerPickerLabel(type))
-                                .font(PsycheTypography.titleMedium)
-                                .foregroundStyle(PsycheColors.textPrimary)
-                            Text(type.pickerSubtitle)
-                                .font(PsycheTypography.bodySmall)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                        }
+                        Text(providerPickerLabel(type))
+                            .font(PsycheTypography.titleMedium)
+                            .foregroundStyle(PsycheColors.textPrimary)
 
                         Spacer(minLength: PsycheSpacing.sm)
 
@@ -548,9 +543,6 @@ struct AddProviderView: View {
                 }
                 .settingsNovaListCardRow()
             }
-        } header: {
-            Text("Choose Provider")
-                .psycheSectionHeaderText()
         }
         .listSectionSeparator(.hidden)
 
@@ -585,7 +577,6 @@ struct AddProviderView: View {
     @ViewBuilder
     private var voiceProviderSection: some View {
         let templates = VoiceProviderTemplate.all
-        let notes = templates.compactMap { $0.note }
         Section {
             ForEach(templates) { template in
                 Button {
@@ -594,14 +585,9 @@ struct AddProviderView: View {
                     HStack(spacing: PsycheSpacing.md) {
                         ProviderBrandMark(brand: ProviderBrand.forVoiceTemplate(template.id))
 
-                        VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                            Text(template.name)
-                                .font(PsycheTypography.titleMedium)
-                                .foregroundStyle(PsycheColors.textPrimary)
-                            Text(template.capability)
-                                .font(PsycheTypography.bodySmall)
-                                .foregroundStyle(PsycheColors.textSecondary)
-                        }
+                        Text(template.name)
+                            .font(PsycheTypography.titleMedium)
+                            .foregroundStyle(PsycheColors.textPrimary)
 
                         Spacer(minLength: PsycheSpacing.sm)
 
@@ -616,13 +602,6 @@ struct AddProviderView: View {
         } header: {
             Text("Voice Chat Providers")
                 .psycheSectionHeaderText()
-        } footer: {
-            VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
-                ForEach(notes, id: \.self) { note in
-                    Text(note)
-                }
-            }
-                .settingsSectionFooter()
         }
         .listSectionSeparator(.hidden)
     }
@@ -664,14 +643,9 @@ struct AddProviderView: View {
                                     tint: cred == .apiKey ? .blue : .purple
                                 )
 
-                                VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                                    Text(cred == .apiKey ? "API Key" : "OAuth")
-                                        .font(PsycheTypography.titleMedium)
-                                        .foregroundStyle(PsycheColors.textPrimary)
-                                    Text(credentialDescription(type: type, credential: cred))
-                                        .font(PsycheTypography.bodySmall)
-                                        .foregroundStyle(PsycheColors.textSecondary)
-                                }
+                                Text(cred == .apiKey ? "API Key" : "OAuth")
+                                    .font(PsycheTypography.titleMedium)
+                                    .foregroundStyle(PsycheColors.textPrimary)
 
                                 Spacer(minLength: PsycheSpacing.sm)
 
@@ -687,6 +661,10 @@ struct AddProviderView: View {
             } header: {
                 Text("Authentication")
                     .psycheSectionHeaderText()
+            } footer: {
+                if let type = selectedType {
+                    ProviderDescriptionFooter(type: type, credentials: availableCredentials(for: type))
+                }
             }
             .listSectionSeparator(.hidden)
 
@@ -800,6 +778,19 @@ struct AddProviderView: View {
                         .foregroundStyle(PsycheColors.statusErrorText)
                         .textSelection(.enabled)
                         .settingsSectionFooter()
+                }
+                .listSectionSeparator(.hidden)
+            }
+
+            if let type = selectedType, let credential = selectedCredential {
+                Section {
+                    ProviderDescriptionFooter(
+                        type: type,
+                        voiceTemplate: VoiceProviderTemplate.all.first { $0.id == configuringVoiceTemplateID },
+                        credentials: [credential]
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
                 .listSectionSeparator(.hidden)
             }
@@ -1377,41 +1368,6 @@ struct AddProviderView: View {
             return [.apiKey]
         default:
             return [.apiKey, .oauth]
-        }
-    }
-
-    private func credentialDescription(type: ProviderType, credential: ProviderCredential) -> String {
-        switch (type, credential) {
-        case (.openAI, .apiKey):
-            return AppLocalized("Supports OpenAI official API and third-party services like OpenRouter, MiniMax, etc.")
-        case (.openAIResponses, .apiKey):
-            return AppLocalized("Use an API key for a Responses API endpoint")
-        case (_, .apiKey):
-            return AppLocalized("Use an API key from your \(type.displayName) account")
-        case (.anthropic, .oauth):
-            return AppLocalized("Sign in with your Claude account")
-        case (.gemini, .oauth):
-            return AppLocalized("Sign in with Google for Cloud Code Assist")
-        case (.openAI, .oauth):
-            return AppLocalized("Sign in with OpenAI Codex")
-        case (.antigravity, .oauth):
-            return AppLocalized("Sign in with Google for Antigravity Cloud Code")
-        case (.openRouter, .oauth):
-            return AppLocalized("Sign in with your OpenRouter account")
-        case (.openAIResponses, .oauth):
-            return "" // Not reachable — API key only
-        case (.xAI, .oauth):
-            return AppLocalized("Sign in with your SuperGrok / X Premium+ subscription. xAI may restrict API access on some plans — if you hit HTTP 403, switch to an API key.")
-        case (.kimiCode, .oauth):
-            return AppLocalized("Sign in with your Kimi Code / Coding Plan subscription.")
-        case (.kimiCode, .apiKey):
-            return AppLocalized("Use a Kimi Coding API key.")
-        case (.githubCopilot, _):
-            // [T-copilot-provider] The risk warning belongs where the user
-            // decides, not only inside the sign-in sheet.
-            return AppLocalized("Unofficial integration. Using it may get your GitHub Copilot account restricted — use at your own risk.")
-        case (.unsupported, _):
-            return AppLocalized("This provider isn't supported in this app version.")
         }
     }
 }

@@ -120,7 +120,21 @@ enum BotApprovalMode: String, Codable, CaseIterable, Equatable, Hashable, Sendab
     }
 }
 
-/// The initial choice applies only to a newly seeded Main Bot.
+/// Empty installations wait for an explicit first Bot. A legacy conversation
+/// or a customized global SOUL still follows the existing adoption flow.
+enum BotCreationRules {
+    static func needsFirstBot(sessionCount: Int, legacyFile: String?, defaultFile: String) -> Bool {
+        sessionCount == 0 && (legacyFile == nil || legacyFile == defaultFile)
+    }
+
+    static func canSave(isNew: Bool, selectedID: String?, availableIDs: [String]) -> Bool {
+        guard isNew else { return true }
+        guard let selectedID, !selectedID.isEmpty else { return false }
+        return availableIDs.contains(selectedID)
+    }
+}
+
+/// Retain the pending permission flow for Bots created by earlier versions.
 enum BotFirstRunAccess: String, CaseIterable {
     case ask
     case full

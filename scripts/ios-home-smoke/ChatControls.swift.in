@@ -7,17 +7,17 @@ final class BotStore: ObservableObject {
     static let shared = BotStore()
     let lastPersistenceError: String? = nil
     let needsMainBotAccessChoice = ProcessInfo.processInfo.arguments.contains("-pendingAccess")
-    let bots = [
+    let bots: [BotProfile] = ProcessInfo.processInfo.arguments.contains("-freshHome") ? [] : [
         BotProfile(id: "a", name: "Alpha", flatColor: "#8B5CF6", flatShape: .pebble, activeSessionId: "active"),
         BotProfile(id: "b", name: "Beta", flatColor: "#18987D", flatShape: .ghost),
-        BotProfile(id: "p", name: "Private", isPrivate: true, pinnedAt: Date())
+        BotProfile(id: "p", name: "Private", isPrivate: true, pinnedAt: ProcessInfo.processInfo.arguments.contains("-noStars") ? nil : Date())
     ]
     func bot(id: String) -> BotProfile? { bots.first { $0.id == id } }
 }
 
 final class BotRoomStore: ObservableObject {
     static let shared = BotRoomStore()
-    @Published var rooms = [BotRoom(name: "Project", topic: "Design team", memberBotIds: ["a", "b"], defaultResponder: .member(botId: "a"))]
+    @Published var rooms: [BotRoom] = ProcessInfo.processInfo.arguments.contains("-freshHome") ? [] : [BotRoom(name: "Project", topic: "Design team", memberBotIds: ["a", "b"], defaultResponder: .member(botId: "a"))]
     func room(id: String) -> BotRoom? { rooms.first { $0.id == id } }
     func updateRoom(_ room: BotRoom, expectedMembers: [String]? = nil) async -> Result<BotRoom, Error> {
         await MainActor.run { rooms = [room] }
@@ -94,6 +94,11 @@ extension EnvironmentValues {
 func AppLocalized(_ key: String) -> String { key }
 
 final class AIChatViewModel: ObservableObject {
+    let sessionTokenStats = (context: 512, input: 90, cacheRead: 20, cacheWrite: 10, output: 14, loopCount: 2)
+    let currentModelContextWindow: Int? = 4096
+    let currentModelMaxOutputTokens: Int? = nil
+    let currentModelThinkingInfo: (enabled: Bool, level: String, supported: Bool)? = nil
+    let sessionOutputTokensPerSecond: Double = 11.5
     let activeBotId: String? = BotProfile.defaultMainId
     @Published var inputText = ""
     struct Message: Identifiable {

@@ -14,7 +14,9 @@ struct HomeTopFade: View {
     let height: CGFloat
     var body: some View {
         ConversationEdgeFade(edge: .top)
-            .frame(height: height + 52)
+            // End the fade at the bar. At rest even the first avatar is clear.
+            .frame(height: height)
+            .clipped()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

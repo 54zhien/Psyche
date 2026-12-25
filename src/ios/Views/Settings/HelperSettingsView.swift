@@ -295,7 +295,15 @@ struct SubAgentEditorView: View {
                         Picker(AppLocalized("Model"), selection: $modelEntryId) {
                             Text(AppLocalized("Auto")).tag(String?.none)
                         ForEach(providerStore.chatEntries) { entry in
-                            Text(entry.model.displayName).tag(String?.some(entry.id))
+                            Label {
+                                Text(entry.model.displayName)
+                            } icon: {
+                                ModelBrandMark(
+                                    model: entry.model,
+                                    providerBrand: providerStore.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) }
+                                )
+                            }
+                            .tag(String?.some(entry.id))
                             }
                         }
                         .labelsHidden()

@@ -161,6 +161,14 @@ jobs:
             src/ios/PsycheTests/Standalone/RoomReplyComparisonChecks.swift -o "$RUNNER_TEMP/reply-comparison-checks"
           "$RUNNER_TEMP/reply-comparison-checks"
 
+      - name: Verify file browser link deletion in isolated folders
+        if: inputs.package_only != true
+        run: |
+          set -euo pipefail
+          xcrun swiftc src/ios/Views/Rootfs/FileBrowserLinkSafety.swift \
+            src/ios/PsycheTests/Standalone/FileBrowserLinkChecks.swift -o "$RUNNER_TEMP/file-browser-link-checks"
+          "$RUNNER_TEMP/file-browser-link-checks"
+
       - name: Verify Nova tab bar geometry
         if: inputs.package_only != true
         run: |

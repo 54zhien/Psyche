@@ -61,7 +61,7 @@ struct ShadowVoiceProviderDetailView: View {
             if let asr = shadow?.inputModels, !asr.isEmpty {
                 Section {
                     ForEach(asr) { entry in
-                        modelRow(entry, systemImage: "waveform.and.mic", tint: .purple)
+                        modelRow(entry)
                             .settingsNovaListCardRow()
                     }
                 } header: {
@@ -74,7 +74,7 @@ struct ShadowVoiceProviderDetailView: View {
             if let tts = shadow?.outputModels, !tts.isEmpty {
                 Section {
                     ForEach(tts) { entry in
-                        modelRow(entry, systemImage: "speaker.wave.2.fill", tint: .green)
+                        modelRow(entry)
                             .settingsNovaListCardRow()
                     }
                 } header: {
@@ -114,12 +114,15 @@ struct ShadowVoiceProviderDetailView: View {
         }
     }
 
-    private func modelRow(_ entry: ModelEntry, systemImage: String, tint: PsycheCategoryTint) -> some View {
+    private func modelRow(_ entry: ModelEntry) -> some View {
         Button {
             quickTestEntry = entry
         } label: {
             HStack(spacing: PsycheSpacing.md) {
-                PsycheSettingsIconBadge(systemImage: systemImage, tint: tint)
+                ModelBrandMark(
+                    model: entry.baseModel,
+                    providerBrand: store.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) }
+                )
                 Text(entry.baseModel.displayName)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)

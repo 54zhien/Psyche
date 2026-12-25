@@ -83,36 +83,12 @@ private struct PsychePressFeedback: ViewModifier {
 }
 
 struct PsycheListIconBadge: View {
-    enum Outline {
-        case roundedSquare, circle
-    }
-
     let systemImage: String
     var tint: PsycheCategoryTint? = nil
-    var outline: Outline = .roundedSquare
 
     var body: some View {
-        Group {
-            switch outline {
-            case .roundedSquare:
-                badge(in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous))
-            case .circle:
-                badge(in: Circle())
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func badge<S: InsettableShape>(in shape: S) -> some View {
-        PsycheIconView(systemName: systemImage, size: PsycheIconMetrics.action)
-            .foregroundStyle(tint?.color ?? PsycheColors.iconPrimary)
-            .frame(width: PsycheMetrics.Sidebar.iconSize, height: PsycheMetrics.Sidebar.iconSize)
-            .background(shape.fill(PsycheColors.bgListIcon))
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
+        SettingsLeadingIcon(systemImage: systemImage, tint: tint)
+            .accessibilityHidden(true)
     }
 }
 

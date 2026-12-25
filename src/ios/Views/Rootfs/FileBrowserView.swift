@@ -74,95 +74,23 @@ struct FileBrowserView: View {
         _viewModel = StateObject(wrappedValue: FileBrowserViewModel(rootPath: path, initialPath: initialPath, rootLabel: rootLabel))
     }
 
-    private var standardBreadcrumb: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: PsycheSpacing.xsPlus) {
-                ForEach(viewModel.pathComponents.indices, id: \.self) { index in
-                    let isCurrent = index == viewModel.pathComponents.count - 1
-                    Button(action: {
-                        viewModel.navigateToPathComponent(at: index)
-                    }) {
-                        Text(viewModel.pathComponents[index])
-                            .font(PsycheTypography.labelMedium)
-                            .foregroundStyle(isCurrent ? PsycheColors.textPrimary : PsycheColors.textAccent)
-                            .padding(.horizontal, PsycheSpacing.sm)
-                            .padding(.vertical, PsycheSpacing.xs)
-                            .background(
-                                isCurrent ? PsycheColors.bgGroupedSurface : PsycheColors.bgSecondary,
-                                in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(PsychePressableButtonStyle())
-                    if !isCurrent {
-                        PsycheIconView(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(PsycheColors.iconDisclosure)
-                            .accessibilityHidden(true)
-                    }
-                }
+    private var breadcrumb: some View {
+        FileBrowserBreadcrumb(
+            components: viewModel.pathComponents,
+            compact: usesCompactBreadcrumb,
+            onNavigate: { viewModel.navigateToPathComponent(at: $0) },
+            onBack: { viewModel.goBack() },
+            onCopyPath: {
+                UIPasteboard.general.string = viewModel.currentDisplayPath
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showCopiedToast()
             }
-            .padding(.horizontal, PsycheSpacing.lg)
-            .padding(.vertical, PsycheSpacing.sm)
-        }
-        .background(PsycheColors.bgGrouped)
-        .overlay(alignment: .bottom) {
-            Divider().overlay(PsycheColors.separator)
-        }
-    }
-
-    private var compactBreadcrumb: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    PsycheIconView(systemName: "folder")
-                        .foregroundStyle(PsycheColors.iconTertiary)
-                        .accessibilityHidden(true)
-                    ForEach(viewModel.pathComponents.indices, id: \.self) { index in
-                        let isCurrent = index == viewModel.pathComponents.count - 1
-                        if isCurrent {
-                            compactPathLabel(at: index, isCurrent: true)
-                                .accessibilityAddTraits(.isSelected)
-                        } else {
-                            Button {
-                                viewModel.navigateToPathComponent(at: index)
-                            } label: {
-                                compactPathLabel(at: index, isCurrent: false)
-                            }
-                            .buttonStyle(PsychePressableButtonStyle())
-                            PsycheIconView(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(PsycheColors.iconTertiary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    Color.clear.frame(width: 0).id("path-end").accessibilityHidden(true)
-                }
-                .font(PsycheTypography.labelMedium)
-                .padding(.horizontal, PsycheSpacing.lg)
-            }
-            .onChange(of: viewModel.pathComponents) { _ in proxy.scrollTo("path-end", anchor: .trailing) }
-        }
-        .padding(.top, 3)
-        .padding(.bottom, 5)
-    }
-
-    private func compactPathLabel(at index: Int, isCurrent: Bool) -> some View {
-        Text(verbatim: viewModel.pathComponents[index])
-            .font(PsycheTypography.labelMedium.monospaced())
-            .foregroundStyle(isCurrent ? PsycheColors.textPrimary : PsycheColors.textSecondary)
-            .lineLimit(1)
-            .fixedSize()
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
+        )
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if usesCompactBreadcrumb {
-                compactBreadcrumb
-            } else {
-                standardBreadcrumb
-            }
+            breadcrumb
 
             // File list
             if viewModel.isLoading {
@@ -171,22 +99,14 @@ struct FileBrowserView: View {
                     .font(PsycheTypography.bodyMedium)
                     .foregroundStyle(PsycheColors.textSecondary)
                 Spacer()
+            } else if let failure = viewModel.loadFailure {
+                FileBrowserLoadError(message: failure, retry: viewModel.loadItems)
             } else if viewModel.items.isEmpty {
                 Spacer()
                 VStack(spacing: PsycheSpacing.md) {
-                    PsycheIconView(systemName: "folder")
-                        .font(.system(size: 28, weight: .medium))
+                    Image(systemName: "folder")
+                        .font(.system(size: 30, weight: .regular))
                         .foregroundStyle(PsycheColors.iconTertiary)
-                        .frame(width: PsycheSpacing.s56, height: PsycheSpacing.s56)
-                        .background(
-                            PsycheColors.bgListIcon,
-                            in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                                .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                                .allowsHitTesting(false)
-                        }
                         .accessibilityHidden(true)
                     Text("Empty folder")
                         .font(PsycheTypography.titleSmall)
@@ -199,7 +119,10 @@ struct FileBrowserView: View {
                     List {
                         ForEach(viewModel.items) { item in
                             FileBrowserRow(item: item, viewModel: viewModel, itemToDelete: $itemToDelete) {
-                                if item.isDirectory {
+                                if item.isUnavailableLink {
+                                    viewModel.errorMessage = AppLocalized("Link destination is unavailable.")
+                                    viewModel.showError = true
+                                } else if item.isDirectory {
                                     viewModel.navigateTo(item)
                                 } else {
                                     previewingFile = item
@@ -217,14 +140,16 @@ struct FileBrowserView: View {
                                 showCopiedToast()
                             }
                             .id(item.id)
-                            // [T-browser-download-ux-v2] Transient locate
-                            // highlight (downloads panel "Show in Files").
-                            .listRowBackground(
-                                highlightActive && item.name == highlightFileName
-                                    ? PsycheColors.bgProgressTrack
-                                    : PsycheColors.bgCanvas
-                            )
-                            .listRowSeparatorTint(PsycheColors.separator)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            .overlay {
+                                if highlightActive && item.name == highlightFileName {
+                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                        .strokeBorder(PsycheColors.textAccent, lineWidth: 2)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                         }
                     }
                     .listStyle(.plain)
@@ -298,7 +223,11 @@ struct FileBrowserView: View {
             }
             Button("Cancel", role: .cancel) { itemToDelete = nil }
         } message: {
-            Text("\(itemToDelete?.formattedSize ?? "") · This action cannot be undone.")
+            if itemToDelete?.isSymlink == true {
+                Text("Only the link will be deleted. Its destination will be kept.")
+            } else {
+                Text("\(itemToDelete?.formattedSize ?? "") · This action cannot be undone.")
+            }
         }
         .sheet(item: $previewingFile) { file in
             FilePreviewSheet(item: file)
@@ -438,7 +367,8 @@ struct FileBrowserView: View {
                 )
             }
         } label: {
-            PsycheIconView(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .semibold))
         }
         .accessibilityLabel(Text("More options"))
     }
@@ -958,6 +888,130 @@ private struct FileInfoView: View {
     }
 }
 
+// MARK: - File browser navigation
+
+/// Shared by the browser and destination picker so both retain the same
+/// logical path, including paths that pass through a mounted folder.
+struct FileBrowserBreadcrumb: View {
+    let components: [String]
+    var compact = false
+    let onNavigate: (Int) -> Void
+    let onBack: () -> Void
+    var onCopyPath: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if components.count > 1 {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                .accessibilityLabel(Text("Go to Parent Folder"))
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(components.indices, id: \.self) { index in
+                            let current = index == components.count - 1
+                            if index > 0 {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(PsycheColors.iconTertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            if current {
+                                currentPathLabel(index)
+                                    .id("file-browser-path-end")
+                            } else {
+                                Button { onNavigate(index) } label: {
+                                    pathLabel(index)
+                                        .foregroundStyle(PsycheColors.textSecondary)
+                                }
+                                .buttonStyle(.plain)
+                                .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .onAppear { proxy.scrollTo("file-browser-path-end", anchor: .trailing) }
+                .onChange(of: components) { _ in
+                    proxy.scrollTo("file-browser-path-end", anchor: .trailing)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, compact ? 5 : 9)
+    }
+
+    @ViewBuilder
+    private func currentPathLabel(_ index: Int) -> some View {
+        let label = pathLabel(index)
+            .foregroundStyle(PsycheColors.textPrimary)
+            .overlay { Capsule().strokeBorder(PsycheColors.borderDefault, lineWidth: 0.75) }
+            .accessibilityAddTraits(.isSelected)
+        if let onCopyPath {
+            label
+                .contextMenu {
+                    Button(action: onCopyPath) { Label("Copy Absolute Path", systemImage: "doc.on.doc") }
+                }
+                .accessibilityAction(named: Text("Copy Absolute Path"), onCopyPath)
+        } else {
+            label
+        }
+    }
+
+    private func pathLabel(_ index: Int) -> some View {
+        HStack(spacing: 6) {
+            if index == 0 {
+                Image(systemName: "folder")
+                    .accessibilityHidden(true)
+            }
+            Text(verbatim: components[index])
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 220)
+        }
+        .font(PsycheTypography.labelMedium)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .contentShape(Capsule())
+    }
+}
+
+struct FileBrowserLoadError: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(PsycheColors.statusWarningText)
+                .accessibilityHidden(true)
+            Text("Unable to load folder")
+                .font(PsycheTypography.titleSmall)
+            Text(verbatim: message)
+                .font(PsycheTypography.bodySmall)
+                .foregroundStyle(PsycheColors.textSecondary)
+                .multilineTextAlignment(.center)
+            Button(action: retry) {
+                Text("Try Again")
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 // MARK: - File Browser Row (with per-row delete confirmation)
 
 private struct FileBrowserRow: View {
@@ -1002,7 +1056,7 @@ private struct FileBrowserRow: View {
                     PsycheLabel("Move to…", icon: .navFiles)
                 }
                 Divider()
-                if !item.isDirectory {
+                if !item.isDirectory && !item.isUnavailableLink {
                     Button { onExport() } label: {
                         PsycheLabel("Export", icon: .share)
                     }
@@ -1046,68 +1100,79 @@ struct FileItemRow: View {
     let onTap: () -> Void
     let onExport: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .title2) private var iconSize: CGFloat = 26
+
     var body: some View {
-        HStack(spacing: PsycheSpacing.md) {
-            // Colorful file-type / folder vector icon
-            ZStack(alignment: .bottomLeading) {
-                PsycheFileTypeIconView(fileName: item.name, isDirectory: item.isDirectory, size: 28)
-                    .frame(width: 34, height: 34)
-                    .accessibilityHidden(true)
-                if item.isSymlink {
-                    PsycheIconView(.arrowTurnRightDown, size: 10)
-                        .foregroundStyle(PsycheColors.statusWarningText)
-                        .offset(x: -3, y: 2)
+        HStack(spacing: 4) {
+            Button(action: onTap) {
+                HStack(spacing: 12) {
+                    Image(systemName: item.isDirectory ? "folder" : item.iconName)
+                        .font(.system(size: iconSize, weight: .regular))
+                        .foregroundStyle(PsycheColors.iconPrimary)
+                        .frame(width: iconSize + 10)
                         .accessibilityHidden(true)
-                }
-            }
 
-            // Name and info
-            VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
-                Text(item.name)
-                    .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(PsycheColors.textPrimary)
-                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: item.name)
+                            .font(PsycheTypography.bodyLarge)
+                            .foregroundStyle(PsycheColors.textPrimary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            .multilineTextAlignment(.leading)
 
-                HStack(spacing: PsycheSpacing.xsPlus) {
-                    if !item.isDirectory {
-                        Text(item.formattedSize)
-                            .monospacedDigit()
-                    }
-                    if item.modificationDate != nil {
-                        if !item.isDirectory {
-                            Text("·")
+                        HStack(spacing: 6) {
+                            if item.isSymlink {
+                                if item.isUnavailableLink {
+                                    Label("Unavailable link", systemImage: "arrow.turn.down.right")
+                                        .foregroundStyle(PsycheColors.statusWarningText)
+                                } else {
+                                    Label("Symbolic link", systemImage: "arrow.turn.down.right")
+                                        .foregroundStyle(PsycheColors.statusWarningText)
+                                }
+                            }
+                            if !item.isDirectory {
+                                Text(verbatim: item.formattedSize).monospacedDigit()
+                            }
+                            if item.modificationDate != nil {
+                                Text(verbatim: item.formattedDate)
+                            }
                         }
-                        Text(item.formattedDate)
+                        .font(PsycheTypography.bodySmall)
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if item.isDirectory {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(PsycheColors.iconDisclosure)
+                            .accessibilityHidden(true)
                     }
                 }
-                .font(PsycheTypography.bodySmall)
-                .foregroundStyle(PsycheColors.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
-            Spacer()
-
-            // Export button for files
-            if !item.isDirectory {
+            if !item.isDirectory && !item.isUnavailableLink {
                 Button(action: onExport) {
-                    PsycheIconView(systemName: "square.and.arrow.up")
-                        .foregroundStyle(PsycheColors.iconAccent)
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 18))
+                        .foregroundStyle(PsycheColors.iconSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(Text("Export"))
             }
-
-            // Chevron for directories
-            if item.isDirectory {
-                PsycheIconView(systemName: "chevron.right")
-                    .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
-                    .foregroundStyle(PsycheColors.iconDisclosure)
-                    .accessibilityHidden(true)
-            }
         }
-        .padding(.vertical, PsycheSpacing.xxs)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onTap()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(PsycheColors.borderDefault, lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
     }
 }

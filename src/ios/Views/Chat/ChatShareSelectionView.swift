@@ -146,18 +146,25 @@ struct ChatShareSelectionView: View {
             // Selected: a tint plus a check badge floating at the leading edge
             // (not a column, so the row keeps the chat's layout); unselected rows
             // show nothing extra.
-            .background(isOn ? Color.accentColor.opacity(0.18) : Color.clear)
+            .padding(.vertical, 8)
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(isOn ? Color.accentColor : PsycheSettingsHairline.strokeColor,
+                                  lineWidth: isOn ? 1.5 : PsycheSpacing.px)
+                    .allowsHitTesting(false)
+            }
             .overlay(alignment: .leading) {
                 if isOn {
                     // Small, tucked into the 16pt side margin and centred on the row's
                     // height, so it marks the row without covering the reply's text.
-                    PsycheIconView(.checkCircleFilled, size: 13)
+                    PsycheIconView(systemName: "checkmark", size: 13)
                         .foregroundStyle(Color.accentColor)
-                        .background(Circle().fill(.white).padding(2))
                         .padding(.leading, 1)
                         .allowsHitTesting(false)
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
             .onTapGesture { toggle(cell.id) }
             .contextMenu {

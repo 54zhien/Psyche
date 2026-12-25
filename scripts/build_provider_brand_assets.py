@@ -11,11 +11,27 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 import resvg_py
-from PIL import Image
+from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "branding/provider-logos"
 ASSETS = ROOT / "src/ios/Assets.xcassets"
+
+
+def kimi_glyph(image):
+    """Extract the light and blue lettering from the black Kimi tile for tinting."""
+    red, green, blue, alpha = image.convert("RGBA").split()
+    ink = ImageChops.multiply(ImageChops.lighter(ImageChops.lighter(red, green), blue), alpha)
+    bounds = ink.getbbox()
+    if bounds is None:
+        return Image.new("RGBA", (256, 256))
+    ink = ink.crop(bounds)
+    scale = min(224 / ink.width, 224 / ink.height)
+    ink = ink.resize((round(ink.width * scale), round(ink.height * scale)), Image.Resampling.LANCZOS)
+    glyph = Image.new("RGBA", (256, 256))
+    glyph.paste((0, 0, 0, 255), ((256 - ink.width) // 2, (256 - ink.height) // 2,
+                                (256 - ink.width) // 2 + ink.width, (256 - ink.height) // 2 + ink.height), ink)
+    return glyph
 
 
 def main():
@@ -52,6 +68,11 @@ def main():
         contents = {"images": [{"filename": "mark.png", "idiom": "universal"}],
                     "info": {"author": "xcode", "version": 1}}
         (folder / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n", encoding="utf-8")
+        if brand == "kimi":
+            glyph_folder = ASSETS / "ProviderBrand-kimiGlyph.imageset"
+            glyph_folder.mkdir(parents=True, exist_ok=True)
+            kimi_glyph(canvas).save(glyph_folder / "mark.png")
+            (glyph_folder / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

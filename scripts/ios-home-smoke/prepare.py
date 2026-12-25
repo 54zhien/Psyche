@@ -14,8 +14,9 @@ shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
 for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
              "ContentView/HomeRoster", "ContentView/HomeBotRows", "ContentView/HomeStarStrip",
              "DesignSystem/PsycheSettingsComponents", "DesignSystem/PsycheTokens", "DesignSystem/PsycheTypography",
-             "Chat/AIChatView/Support/ViewWillDisappearHook",
+             "Chat/AIChatView/Support/ViewWillDisappearHook", "Chat/AIChatView/Sheets/TokenUsageSheet",
              "ContentView/RoomReplyIndicator", "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
+             "ContentView/RoomConversationStarters", "DesignSystem/SessionMenuSurfaces",
              "ContentView/RoomReplyComparisonView", "ContentView/RoomMention", "ContentView/RoomMentionField", "DesignSystem/ChatScrollIndicator",
              "ContentView/Sheets/BotThinkingControl", "DesignSystem/PsycheChatBubble",
              "DesignSystem/ConversationSendMotion", "DesignSystem/ConversationEdgeFade", "ContentView/RoomScrollPosition", "ContentView/RoomTranscript",
@@ -101,6 +102,6 @@ source += """
 """
 source += home[home.index("private struct HomeBottomSearchDock"):]
 source += "\n" + surfaces[surfaces.index("struct PsychePressableButtonStyle"):surfaces.index("struct PsycheListIconBadge")]
-source += "\n" + surfaces[surfaces.index("struct PsycheLiquidGlassContainer"):]
+source += "\n" + surfaces[surfaces.index("struct PsycheProgressBar"):]
 (app / "Fixture.swift").write_text(source, encoding="utf-8", newline="\n")
 shutil.copy(Path(__file__).with_name("project.yml"), out)

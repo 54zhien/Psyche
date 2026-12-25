@@ -57,7 +57,7 @@ struct ChatSearchBar: View {
                         search.query = ""
                         fieldFocused = true
                     } label: {
-                        PsycheIconView(.closeCircleFilled, size: searchIconSize)
+                        PsycheIconView(systemName: "xmark", size: searchIconSize)
                             .foregroundStyle(PsycheColors.iconTertiary)
                             .frame(width: PsycheSpacing.xxl, height: PsycheControlHeight.compact)
                             .contentShape(Rectangle().inset(by: -PsycheSpacing.xs))
@@ -68,9 +68,9 @@ struct ChatSearchBar: View {
             }
             .padding(.horizontal, PsycheSpacing.md)
             .frame(height: PsycheControlHeight.compact)
-            .background(fieldShape.fill(PsycheColors.bgTertiary))
+            .background(fieldShape.fill(PsycheSettingsHairline.cardFill))
             .overlay {
-                fieldShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
+                fieldShape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
                     .allowsHitTesting(false)
             }
 

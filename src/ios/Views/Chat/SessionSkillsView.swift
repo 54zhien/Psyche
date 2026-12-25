@@ -96,14 +96,14 @@ struct SessionSkillsView: View {
                         SessionOverrideEmptyCard(systemImage: "doc.text",
                                                  title: AppLocalized("No skills installed"),
                                                  subtitle: AppLocalized("Import skills from Settings → Skills."))
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                     }
                 } else if filteredSkills.isEmpty {
                     Section {
                         Text(AppLocalized("No skills match \"\(searchQuery)\"."))
                             .foregroundStyle(PsycheColors.textSecondary)
                             .font(PsycheTypography.bodyMedium)
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                     }
                 } else {
                     Section {
@@ -136,7 +136,7 @@ struct SessionSkillsView: View {
                                 }
                                 .padding(.vertical, PsycheSpacing.xxs)
                             }
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                             // [T-skill-copy-source-url] Same long-press as the
                             // Settings list; the success haptic is the feedback.
                             .modifier(SkillSourceURLContextMenu(url: skill.importSource.copyableURL) {})
@@ -154,7 +154,7 @@ struct SessionSkillsView: View {
                     }
                 }
             }
-            .psycheGroupedListCanvas()
+            .sessionMenuCanvas()
             .navigationTitle("Skills in Session")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
@@ -185,7 +185,7 @@ private struct SessionSkillDetailView: View {
                     .font(PsycheTypography.code)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .textSelection(.enabled)
-                    .psycheGroupedRow()
+                    .sessionMenuRow()
             } header: {
                 Text("SKILL.md")
                     .settingsSectionHeading()
@@ -205,7 +205,7 @@ private struct SessionSkillDetailView: View {
                                 PsycheSettingsIconBadge(systemImage: iconName(for: relativePath), tint: .neutral)
                             }
                         }
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                     }
                 } header: {
                     Text("Other Files")
@@ -213,7 +213,7 @@ private struct SessionSkillDetailView: View {
                 }
             }
         }
-        .psycheGroupedListCanvas()
+        .sessionMenuCanvas()
         .navigationTitle(skill.name)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -274,7 +274,7 @@ private struct SkillFilePreviewView: View {
                 }
             }
         }
-        .background(PsycheColors.bgGrouped)
+        .background(PsycheColors.bgCanvas)
         .navigationTitle(fileName)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

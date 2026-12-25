@@ -22,7 +22,7 @@ struct SessionMemoryView: View {
                         } label: {
                             row(name: item.name, detail: item.detail, icon: item.icon, tint: .purple)
                         }
-                        .psycheGroupedRow()
+                        .sessionMenuRow()
                     }
                 } header: {
                     Text("Auto-injected")
@@ -50,7 +50,7 @@ struct SessionMemoryView: View {
                                     tint: item.isWrite ? .orange : .blue
                                 )
                             }
-                            .psycheGroupedRow()
+                            .sessionMenuRow()
                         }
                     } header: {
                         Text("Tool Activity")
@@ -61,7 +61,7 @@ struct SessionMemoryView: View {
                     }
                 }
             }
-            .psycheGroupedListCanvas()
+            .sessionMenuCanvas()
             .navigationTitle("Memories in Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -275,8 +275,9 @@ private struct MemoryContentView: View {
                     .font(PsycheTypography.code)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .scrollContentBackground(.hidden)
-                    .background(PsycheColors.bgGroupedSurface)
-                    .padding(.horizontal, PsycheSpacing.sm)
+                    .padding(12)
+                    .psycheSettingsCapsulePill()
+                    .padding(PsycheSpacing.lg)
             } else {
                 ScrollView {
                     Text(content)
@@ -284,11 +285,13 @@ private struct MemoryContentView: View {
                         .foregroundStyle(PsycheColors.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(PsycheSpacing.lg)
+                        .psycheSettingsCapsulePill()
+                        .padding(PsycheSpacing.lg)
                         .textSelection(.enabled)
                 }
             }
         }
-        .background(PsycheColors.bgGrouped)
+        .background(PsycheColors.bgCanvas)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -369,8 +372,9 @@ private struct MemoryWriteDetailView: View {
                     .font(PsycheTypography.code)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .scrollContentBackground(.hidden)
-                    .background(PsycheColors.bgGroupedSurface)
-                    .padding(.horizontal, PsycheSpacing.sm)
+                    .padding(12)
+                    .psycheSettingsCapsulePill()
+                    .padding(PsycheSpacing.lg)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: PsycheSpacing.md) {
@@ -381,7 +385,7 @@ private struct MemoryWriteDetailView: View {
                                 .foregroundStyle(PsycheColors.textPrimary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(PsycheSpacing.md)
-                                .modifier(PsycheSurfaceModifier(radius: PsycheRadius.surface))
+                                .psycheSettingsCapsulePill()
                                 .padding(.horizontal, PsycheSpacing.lg)
                                 .textSelection(.enabled)
                         }
@@ -392,7 +396,7 @@ private struct MemoryWriteDetailView: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(PsycheSpacing.md)
-                            .modifier(PsycheSurfaceModifier(radius: PsycheRadius.surface))
+                            .psycheSettingsCapsulePill()
                             .padding(.horizontal, PsycheSpacing.lg)
                             .textSelection(.enabled)
                     }
@@ -400,7 +404,7 @@ private struct MemoryWriteDetailView: View {
                 }
             }
         }
-        .background(PsycheColors.bgGrouped)
+        .background(PsycheColors.bgCanvas)
         .navigationTitle(item.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -560,13 +564,13 @@ private struct MemoryGetDetailView: View {
                     .foregroundStyle(PsycheColors.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(PsycheSpacing.md)
-                    .modifier(PsycheSurfaceModifier(radius: PsycheRadius.surface))
+                    .psycheSettingsCapsulePill()
                     .padding(.horizontal, PsycheSpacing.lg)
                     .textSelection(.enabled)
             }
             .padding(.bottom, PsycheSpacing.lg)
         }
-        .background(PsycheColors.bgGrouped)
+        .background(PsycheColors.bgCanvas)
         .navigationTitle(item.title)
         .navigationBarTitleDisplayMode(.inline)
     }

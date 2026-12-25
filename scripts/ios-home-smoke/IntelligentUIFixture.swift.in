@@ -73,3 +73,20 @@ struct IntelligentUIFixture: View {
         }
     }
 }
+
+struct RoomStarterFixture: View {
+    @State private var draft = RoomMentionDraft()
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Text("What would you like to discuss?").font(.title2.bold())
+            RoomConversationStarters(members: BotStore.shared.bots.filter { !$0.isPrivate }) { member in
+                draft.insert(member.map { RoomMentionAttachment(RoomMention($0), portrait: nil, dark: false) })
+            } introduce: {
+                draft.appendRoomIntroduction("@everyone Please briefly introduce yourselves and your roles.")
+            }
+            Text(verbatim: draft.text).accessibilityIdentifier("room.starter.draft")
+        }
+        .padding(24)
+    }
+}

@@ -879,15 +879,10 @@ struct UnifiedModelPicker: View {
                     .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
                     .accessibilityHidden(true)
 
-                if traits.iconSymbol != "circle.fill" {
-                    PsycheIconView(systemName: traits.iconSymbol, size: 14)
-                        .foregroundStyle(
-                            VoiceProviderResolver.isSystemEntry(entry.providerInstanceId)
-                                ? PsycheCategoryTint.blue.color
-                                : PsycheProviderVisuals.tint(forProviderName: entry.model.provider).color
-                        )
-                        .accessibilityHidden(true)
-                }
+                ModelBrandMark(
+                    model: entry.model,
+                    providerBrand: store.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) }
+                )
 
                 VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
                     Text(entry.model.displayName)

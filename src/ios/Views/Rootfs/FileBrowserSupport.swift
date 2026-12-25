@@ -14,6 +14,7 @@ class FileBrowserViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var showError = false
     @Published var errorMessage = ""
+    @Published private(set) var loadFailure: String?
     @Published var pathComponents: [String] = []
 
     var sortKey: FileSortKey = .name
@@ -24,6 +25,7 @@ class FileBrowserViewModel: ObservableObject {
     /// sort menu; persisted by the SwiftUI side via `@AppStorage`.
     var showHidden: Bool = false
     private var rawItems: [FileItem] = []
+    private var loadGeneration = UUID()
 
     let rootPath: URL
     let rootLabel: String
@@ -32,6 +34,10 @@ class FileBrowserViewModel: ObservableObject {
 
     var canGoBack: Bool {
         currentPath.path != rootPath.path
+    }
+
+    var currentDisplayPath: String {
+        pathComponents.dropFirst().reduce(rootLabel) { join($0, $1) }
     }
 
     init(rootPath: URL, initialPath: URL? = nil, rootLabel: String? = nil) {
@@ -50,14 +56,17 @@ class FileBrowserViewModel: ObservableObject {
 
     func loadItems() {
         isLoading = true
+        loadFailure = nil
+        let generation = UUID()
+        loadGeneration = generation
+        let directory = currentPath
+        let includeHidden = showHidden
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else { return }
-
             do {
                 // Resolve symlinks so contentsOfDirectory works on bind-mounted dirs
                 // (e.g. /var/psyche/attachments -> Library/PsycheChat/...)
-                let resolvedPath = self.currentPath.resolvingSymlinksInPath()
+                let resolvedPath = directory.resolvingSymlinksInPath()
                 // Note: we deliberately do NOT bulk-prefetch iCloud placeholder
                 // files here. A large iCloud folder could contain thousands of
                 // files, and kicking off that many simultaneous downloads just
@@ -74,23 +83,25 @@ class FileBrowserViewModel: ObservableObject {
                     options: []
                 )
 
-                let showHiddenLocal = self.showHidden
                 let fileItems = contents.compactMap { url -> FileItem? in
-                    if !showHiddenLocal && url.lastPathComponent.hasPrefix(".") {
+                    if !includeHidden && url.lastPathComponent.hasPrefix(".") {
                         return nil
                     }
                     return FileItem(url: url)
                 }
 
                 DispatchQueue.main.async {
+                    guard let self, self.loadGeneration == generation else { return }
                     self.rawItems = fileItems
                     self.applySort()
                     self.isLoading = false
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.errorMessage = error.localizedDescription
-                    self.showError = true
+                    guard let self, self.loadGeneration == generation else { return }
+                    self.rawItems = []
+                    self.items = []
+                    self.loadFailure = error.localizedDescription
                     self.isLoading = false
                 }
             }
@@ -143,17 +154,23 @@ class FileBrowserViewModel: ObservableObject {
     func deleteItem(_ item: FileItem) {
         let fm = FileManager.default
         do {
-            // For symlinks, also try removing the resolved target
-            if item.isSymlink {
-                let resolved = item.url.resolvingSymlinksInPath()
-                try? MountedFolderCoordinator.remove(at: resolved)
-            }
             // Remove the item (or symlink) at the logical path.
             // Use the path relative to currentPath to ensure we hit the right file
             // in case the URL was resolved differently.
-            let logicalURL = currentPath.resolvingSymlinksInPath().appendingPathComponent(item.name)
+            let logicalURL = FileBrowserLinkSafety.entryURL(in: currentPath, named: item.name)
             let removedURL: URL
-            if fm.fileExists(atPath: logicalURL.path) {
+            if item.isSymlink || FileBrowserLinkSafety.isLink(at: logicalURL) {
+                // The link itself may be dangling, so fileExists is unsuitable.
+                // Enforce mount permissions before unlinking only this entry.
+                try MountedFolderCoordinator.requireWritable(logicalURL)
+                try removeLink(at: logicalURL)
+                if let linux = linuxPath(for: logicalURL) {
+                    RootfsManager.shared.removeFakefsPath(linux)
+                    Self.signalFileProviderParent(forLinuxPath: linux)
+                }
+                loadItems()
+                return
+            } else if fm.fileExists(atPath: logicalURL.path) {
                 try MountedFolderCoordinator.remove(at: logicalURL)
                 removedURL = logicalURL
             } else {
@@ -179,6 +196,26 @@ class FileBrowserViewModel: ObservableObject {
             errorMessage = "Cannot delete \"\(item.name)\": \(error.localizedDescription)"
             showError = true
         }
+    }
+
+    private func removeLink(at url: URL) throws {
+        let parent = url.deletingLastPathComponent()
+        guard MountedFolderCoordinator.isUnderMount(parent) else {
+            try FileBrowserLinkSafety.removeLink(at: url)
+            return
+        }
+        // Coordinate the parent directory. The coordinator must never replace
+        // the link URL with its target for the actual unlink operation.
+        var coordinationError: NSError?
+        var removalError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: parent, options: .forMerging,
+                                       error: &coordinationError) { coordinatedParent in
+            let entry = coordinatedParent.appendingPathComponent(url.lastPathComponent)
+            do { try FileBrowserLinkSafety.removeLink(at: entry) }
+            catch { removalError = error }
+        }
+        if let coordinationError { throw coordinationError }
+        if let removalError { throw removalError }
     }
 
     /// Maps a Linux path under `/var/psyche/{shared,skills,memory}/...` to the
@@ -479,7 +516,7 @@ class FileBrowserViewModel: ObservableObject {
     }
 
     func navigateToPathComponent(at index: Int) {
-        guard index >= 0 else { return }
+        guard pathComponents.indices.contains(index), index < pathComponents.count - 1 else { return }
 
         var targetPath = rootPath
         if index > 0 {
@@ -519,6 +556,7 @@ struct FileItem: Identifiable {
     let name: String
     let isDirectory: Bool
     let isSymlink: Bool
+    let isUnavailableLink: Bool
     let size: Int64
     let modificationDate: Date?
     /// Lowercased extension of the symlink *target* (or of `url` itself when
@@ -540,7 +578,7 @@ struct FileItem: Identifiable {
             .contentModificationDateKey,
         ]
         let values = try? url.resourceValues(forKeys: allKeys)
-        let isLink = values?.isSymbolicLink ?? false
+        let isLink = values?.isSymbolicLink ?? FileBrowserLinkSafety.isLink(at: url)
         self.isSymlink = isLink
 
         if isLink {
@@ -550,6 +588,7 @@ struct FileItem: Identifiable {
             let targetValues = try? resolved.resourceValues(forKeys: [
                 .isDirectoryKey, .fileSizeKey, .contentModificationDateKey,
             ])
+            self.isUnavailableLink = targetValues?.isDirectory == nil
             self.isDirectory = targetValues?.isDirectory ?? false
             self.size = Int64(targetValues?.fileSize ?? 0)
             self.modificationDate = targetValues?.contentModificationDate
@@ -562,6 +601,7 @@ struct FileItem: Identifiable {
             self.resolvedPathExtension = resolved.pathExtension.lowercased()
         } else {
             guard let values else { return nil }
+            self.isUnavailableLink = false
             self.isDirectory = values.isDirectory ?? false
             self.size = Int64(values.fileSize ?? 0)
             self.modificationDate = values.contentModificationDate
@@ -682,6 +722,9 @@ struct DirectoryPickerView: View {
     @State private var currentDir: URL
     @State private var items: [FileItem] = []
     @State private var pathComponents: [String] = []
+    @State private var isLoading = false
+    @State private var loadFailure: String?
+    @State private var isInsideSource = false
     /// Monotonic id for the in-flight `loadDirectories` task, so a slow
     /// enumeration that finishes after the user has already navigated
     /// elsewhere doesn't overwrite the newer listing.
@@ -704,86 +747,46 @@ struct DirectoryPickerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Breadcrumb
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PsycheSpacing.xsPlus) {
-                    ForEach(pathComponents.indices, id: \.self) { index in
-                        let isCurrent = index == pathComponents.count - 1
-                        Button { navigateTo(index: index) } label: {
-                            Text(pathComponents[index])
-                                .font(PsycheTypography.labelMedium)
-                                .foregroundStyle(isCurrent ? PsycheColors.textPrimary : PsycheColors.textAccent)
-                                .padding(.horizontal, PsycheSpacing.sm)
-                                .padding(.vertical, PsycheSpacing.xs)
-                                .background(
-                                    isCurrent ? PsycheColors.bgGroupedSurface : PsycheColors.bgSecondary,
-                                    in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-                                )
-                        }
-                        .buttonStyle(PsychePressableButtonStyle())
-                        if !isCurrent {
-                            PsycheIconView(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(PsycheColors.iconDisclosure)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                }
-                .padding(.horizontal, PsycheSpacing.lg)
-                .padding(.vertical, PsycheSpacing.sm)
-            }
-            .background(PsycheColors.bgGrouped)
-            .overlay(alignment: .bottom) {
-                Divider().overlay(PsycheColors.separator)
+            FileBrowserBreadcrumb(
+                components: pathComponents,
+                onNavigate: { navigateTo(index: $0) },
+                onBack: { navigateTo(index: pathComponents.count - 2) }
+            )
+
+            if isInsideSource && !isLoading {
+                Text("Choose a folder outside the source folder.")
+                    .font(PsycheTypography.bodySmall)
+                    .foregroundStyle(PsycheColors.statusWarningText)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
             }
 
-            // Directory list
-            if items.isEmpty {
-                Spacer()
-                VStack(spacing: PsycheSpacing.md) {
-                    PsycheIconView(systemName: "folder")
-                        .font(.system(size: 28, weight: .medium))
+            if isLoading {
+                ProgressView("Loading...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let loadFailure {
+                FileBrowserLoadError(message: loadFailure, retry: loadDirectories)
+            } else if items.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 30, weight: .regular))
                         .foregroundStyle(PsycheColors.iconTertiary)
-                        .frame(width: PsycheSpacing.s56, height: PsycheSpacing.s56)
-                        .background(
-                            PsycheColors.bgListIcon,
-                            in: RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-                                .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                                .allowsHitTesting(false)
-                        }
                         .accessibilityHidden(true)
                     Text("Empty folder")
                         .font(PsycheTypography.titleSmall)
                         .foregroundStyle(PsycheColors.textSecondary)
                 }
-                .padding(.horizontal, PsycheSpacing.lg)
-                Spacer()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(items) { item in
-                        HStack(spacing: PsycheSpacing.md) {
-                            PsycheListIconBadge(systemImage: "folder.fill", tint: .blue)
-                            Text(item.name)
-                                .font(PsycheTypography.bodyLarge)
-                                .foregroundStyle(PsycheColors.textPrimary)
-                                .lineLimit(1)
-                            Spacer()
-                            PsycheIconView(systemName: "chevron.right")
-                                .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
-                                .foregroundStyle(PsycheColors.iconDisclosure)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.vertical, PsycheSpacing.xxs)
-                        .contentShape(Rectangle())
-                        .listRowBackground(PsycheColors.bgCanvas)
-                        .listRowSeparatorTint(PsycheColors.separator)
-                        .onTapGesture {
+                        FileItemRow(item: item, onTap: {
                             currentDir = currentDir.appendingPathComponent(item.name)
                             loadDirectories()
-                        }
+                        }, onExport: {})
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     }
                 }
                 .listStyle(.plain)
@@ -802,9 +805,11 @@ struct DirectoryPickerView: View {
                 Button("Select") {
                     onSelect(currentDir)
                 }
+                .disabled(isLoading || loadFailure != nil || isInsideSource)
             }
         }
         .onAppear { loadDirectories() }
+        .onDisappear { loadToken &+= 1 }
     }
 
     /// Enumerate `currentDir`'s subdirectories on a background queue.
@@ -822,16 +827,30 @@ struct DirectoryPickerView: View {
         updatePathComponents()
         let dir = currentDir
         let excluded = excludedURL
+        isLoading = true
+        loadFailure = nil
         loadToken &+= 1
         let token = loadToken
         Task.detached(priority: .userInitiated) {
             let resolved = dir.resolvingSymlinksInPath()
             let fm = FileManager.default
-            let contents = (try? fm.contentsOfDirectory(
-                at: resolved,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )) ?? []
+            let contents: [URL]
+            do {
+                contents = try fm.contentsOfDirectory(
+                    at: resolved,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                )
+            } catch {
+                let message = error.localizedDescription
+                await MainActor.run {
+                    guard token == loadToken else { return }
+                    items = []
+                    loadFailure = message
+                    isLoading = false
+                }
+                return
+            }
             // Resolve the exclusion once, not once per child.
             let excludedPath = excluded.resolvingSymlinksInPath().path
             let loaded = contents.compactMap { url -> FileItem? in
@@ -846,11 +865,14 @@ struct DirectoryPickerView: View {
                 // while a slow volume was still enumerating).
                 guard token == loadToken else { return }
                 items = loaded
+                isInsideSource = resolved.path == excludedPath || resolved.path.hasPrefix(excludedPath + "/")
+                isLoading = false
             }
         }
     }
 
     func navigateTo(index: Int) {
+        guard pathComponents.indices.contains(index), index < pathComponents.count - 1 else { return }
         var target = rootPath
         if index > 0 {
             for i in 1...index where i < pathComponents.count {

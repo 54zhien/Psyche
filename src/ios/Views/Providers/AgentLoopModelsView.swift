@@ -47,8 +47,9 @@ struct AgentLoopModelsSection: View {
 
     private func entryRow(_ entry: ModelEntry) -> some View {
         HStack(spacing: PsycheSpacing.smPlus) {
-            ProviderBrandMark(
-                brand: brand(for: entry),
+            ModelBrandMark(
+                model: entry.model,
+                providerBrand: brand(for: entry),
                 size: 30
             )
 

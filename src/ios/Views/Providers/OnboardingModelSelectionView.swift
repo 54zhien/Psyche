@@ -267,6 +267,10 @@ struct OnboardingModelSelectionView: View {
             selectedModelEntryId = entry.id
         } label: {
             HStack(spacing: PsycheSpacing.md) {
+                ModelBrandMark(
+                    model: entry.model,
+                    providerBrand: store.instance(for: entry.providerInstanceId).flatMap { ProviderBrand.resolve($0) }
+                )
                 Text(entry.model.displayName)
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)

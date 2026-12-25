@@ -69,7 +69,7 @@ final class BotStore: ObservableObject {
 
     // MARK: - Bootstrap / reload
 
-    /// Load the roster, seeding the permanent Main Bot on a fresh install.
+    /// Load existing Bots or migrate a legacy installation. A fresh roster stays empty.
     /// The legacy global SOUL.md is read only — it is copied into the Main
     /// Bot's own SOUL.md and never modified.
     func bootstrapIfNeeded() async {
@@ -81,15 +81,23 @@ final class BotStore: ObservableObject {
         var seededMainBot: BotProfile?
         var persisted = true
         if existing.isEmpty {
-            let legacySoul = SoulStore.load()
-            let sessionCount = await ChatStore.shared.sessionCount()
-            let requestAccess = BotFirstRunAccess.shouldRequest(
-                existingBots: existing.count, existingSessions: sessionCount, hasLegacySoul: legacySoul != nil
-            )
-            if requestAccess {
-                UserDefaults.standard.set(true, forKey: BotFirstRunAccess.pendingKey)
-                needsMainBotAccessChoice = true
+            guard await ChatStore.shared.isBotRosterEmpty() == true else {
+                lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
+                return
             }
+            // PsycheApp also seeds the global SOUL.md on a new install.
+            // Its untouched template is not evidence of a pre-Bot user.
+            let globalSoul = try? String(contentsOf: SoulStore.fileURL, encoding: .utf8)
+            let sessionCount = await ChatStore.shared.sessionCount()
+            if BotCreationRules.needsFirstBot(sessionCount: sessionCount, legacyFile: globalSoul,
+                                             defaultFile: SoulStore.defaultContent) {
+                guard bots.isEmpty else { return }
+                hasBootstrapped = true
+                lastPersistenceError = nil
+                NotificationCenter.default.post(name: .botsDidChange, object: self)
+                return
+            }
+            let legacySoul = SoulStore.load()
             let legacyName = legacySoul?.metadata.name
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let defaultName = legacyName.isEmpty ? "Psyche" : legacyName
@@ -101,7 +109,7 @@ final class BotStore: ObservableObject {
                 isMain: true,
                 isPrivate: false,
                 toolPolicy: .default,
-                approvalMode: requestAccess ? .ask : .defaultMode
+                approvalMode: .defaultMode
             )
             seededMainBot = mainBot
 
@@ -113,7 +121,7 @@ final class BotStore: ObservableObject {
                 lang: legacySoul?.metadata.lang ?? "auto",
                 body: legacySoul?.body ?? ""
             )
-            persisted = await ChatStore.shared.upsertBot(mainBot)
+            persisted = await ChatStore.shared.insertNewBot(mainBot)
             if !persisted {
                 lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
                 botLog.error("[BotStore] bootstrapIfNeeded: upsertBot failed for Main Bot")
@@ -256,12 +264,19 @@ final class BotStore: ObservableObject {
         soulStyle: String = "",
         soulLang: String = "auto",
         soulBody: String = ""
-    ) async -> BotProfile {
+    ) async -> BotProfile? {
+        guard hasBootstrapped, BotCreationRules.canSave(
+            isNew: true, selectedID: modelIdOverride, availableIDs: ProviderConfigStore.shared.chatEntries.map(\.id)
+        ) else { return nil }
+        let first = bots.isEmpty
+        guard !first || !isPrivate else { return nil }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let bot = BotProfile(
+            id: first ? BotProfile.defaultMainId : UUID().uuidString,
             name: trimmedName.isEmpty ? "Bot" : trimmedName,
             flatColor: flatColor,
             roleSummary: roleSummary,
+            isMain: first,
             isPrivate: isPrivate,
             flatShape: flatShape,
             flatExpression: flatExpression,
@@ -273,6 +288,11 @@ final class BotStore: ObservableObject {
             alwaysAllow: alwaysAllow
         )
 
+        guard await ChatStore.shared.insertNewBot(bot) else {
+            await reload()
+            lastPersistenceError = AppLocalized("Unable to save Bot data to local database.")
+            return nil
+        }
         BotDirectoryLayout.ensureDirectories(for: bot.id)
         SoulStore.ensureExists(
             for: bot.id,
@@ -281,27 +301,13 @@ final class BotStore: ObservableObject {
             lang: soulLang,
             body: soulBody
         )
-        let persisted = await ChatStore.shared.upsertBot(bot)
-        var merged = bots
-        if !merged.contains(where: { $0.id == bot.id }) {
-            let insertIndex = merged.firstIndex(where: { !$0.isMain && !$0.isPinned }) ?? merged.endIndex
-            merged.insert(bot, at: insertIndex)
-            bots = merged
-        }
         let fetched = await ChatStore.shared.listBots()
-        if !persisted || !fetched.contains(where: { $0.id == bot.id }) {
-            lastPersistenceError = AppLocalized("Bot created in memory, but failed to persist to local database.")
-            botLog.error("[BotStore] createBot persistence check failed for id=\(bot.id) persisted=\(persisted) fetchedCount=\(fetched.count)")
-        } else {
+        if fetched.contains(where: { $0.id == bot.id }) {
+            bots = fetched
             lastPersistenceError = nil
-        }
-        if !fetched.isEmpty {
-            var next = fetched
-            if !next.contains(where: { $0.id == bot.id }) {
-                let insertIndex = next.firstIndex(where: { !$0.isMain && !$0.isPinned }) ?? next.endIndex
-                next.insert(bot, at: insertIndex)
-            }
-            bots = next
+        } else {
+            if !bots.contains(where: { $0.id == bot.id }) { bots.append(bot) }
+            lastPersistenceError = AppLocalized("Unable to read Bots from local database. Changes may not persist after restart.")
         }
         hasBootstrapped = true
         botLog.info("[BotStore] createBot id=\(bot.id) name=\(bot.name) bots.count=\(bots.count)")
