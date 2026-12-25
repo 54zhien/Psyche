@@ -112,3 +112,38 @@ private struct AnimatedPortrait: UIViewRepresentable {
         view.update(style: style, activity: activity, identity: identity, enabled: enabled)
     }
 }
+
+/// The speaking member's capsule retains its silhouette. The transcript
+/// owns the separate three-dot waiting indicator.
+struct BloubPillPortrait: View {
+    let bot: BotProfile
+    let size: CGFloat
+    let mode: BloubActivity
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var poseIndex = 0
+    private let bodyPoses: [BloubActivity] = [.wide, .wink, .egg, .hexagon]
+
+    private var cyclesBody: Bool {
+        guard !reduceMotion else { return false }
+        switch mode {
+        case .thinking, .play, .orbit, .hexagon, .swirl, .comet: return true
+        default: return false
+        }
+    }
+
+    var body: some View {
+        BloubAvatar(name: bot.name, size: size, botID: bot.id,
+                    activity: cyclesBody ? bodyPoses[poseIndex] : (mode == .thinking ? .idle : mode), live: true,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+            .task(id: cyclesBody) {
+                guard cyclesBody else { poseIndex = 0; return }
+                while !Task.isCancelled {
+                    let duration = bodyPoses[poseIndex].duration
+                    do { try await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000)) }
+                    catch { return }
+                    guard !Task.isCancelled else { return }
+                    poseIndex = (poseIndex + 1) % bodyPoses.count
+                }
+            }
+    }
+}

@@ -883,7 +883,6 @@ struct BotRoomChatView: View {
 
         let outgoing = sendSource.capture(text: text, files: readyAttachments.map(\.id))
         let messageID = UUID().uuidString
-        outgoing?.register(messageID: messageID)
         let submittedDraft = draft
         let submittedExpanded = composerExpanded
         let allDrafts = draftAttachments.takeAllForSend()
@@ -906,6 +905,9 @@ struct BotRoomChatView: View {
             var saved: [BotRoomAttachment] = []
             do {
                 saved = try await RoomDraftAttachmentImporter.persist(allDrafts, roomId: roomId)
+                // The destination can only appear after the imports finish. Do
+                // not spend the animation's layout timeout copying a large file.
+                outgoing?.register(messageID: messageID)
                 guard await orchestrator.sendHumanMessage(roomId: roomId, text: text, attachments: saved,
                                                            addressedBotIds: addressedIDs, messageID: messageID) else {
                     throw RoomSubmissionError()
@@ -917,11 +919,11 @@ struct BotRoomChatView: View {
                 draftAttachments.restoreUnsent(allDrafts)
                 let combined = NSMutableAttributedString(attributedString: submittedDraft.content)
                 if draft.content.length > 0 {
-                    combined.append(NSAttributedString(string: "\n"))
+                    combined.append(NSAttributedString(string: "\n", attributes: RoomMentionDraft.attributes))
                     combined.append(draft.content)
                 }
                 draft.read(combined, selection: NSRange(location: combined.length, length: 0))
-                if submittedExpanded { composerExpanded = true }
+                if submittedExpanded || combined.string.contains("\n") { composerExpanded = true }
                 PsycheToast.show(error.localizedDescription, duration: 3, systemImage: "exclamationmark.triangle.fill")
             }
         }

@@ -77,7 +77,6 @@ struct RoomReplyIndicator: View {
                 Text("Queued").font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("Replying").layoutPriority(1)
-                LoadingDotsView(dotSize: 4.5)
             }
         }
         .font(PsycheTypography.labelLarge)
@@ -155,7 +154,9 @@ struct RoomReplyIndicator: View {
                 // Erase the exact silhouette and its rim from earlier portraits
                 // before drawing this one. The glass underneath stays visible.
                 ZStack {
-                    portrait(bot, rim: 2.5).blendMode(.destinationOut)
+                    if bot.id != participants.first?.id {
+                        portrait(bot, rim: 2.5).blendMode(.destinationOut)
+                    }
                     portrait(bot)
                 }
             }
@@ -168,9 +169,13 @@ struct RoomReplyIndicator: View {
         .compositingGroup()
     }
 
+    @ViewBuilder
     private func portrait(_ bot: BotProfile, rim: CGFloat = 0) -> some View {
-        BloubAvatar(name: bot.name, size: 27, botID: bot.id, ringColor: .black, ringWidth: rim,
-                    live: rim == 0 && bot.id == speakerID,
-                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+        if rim == 0 && bot.id == speakerID {
+            BloubPillPortrait(bot: bot, size: 27, mode: .thinking)
+        } else {
+            BloubAvatar(name: bot.name, size: 27, botID: bot.id, ringColor: .black, ringWidth: rim,
+                        live: false, shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+        }
     }
 }
