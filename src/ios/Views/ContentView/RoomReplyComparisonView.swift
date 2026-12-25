@@ -1,5 +1,17 @@
 import SwiftUI
 
+extension RoomMentionDraft {
+    /// Append without replacing the current text selection or flattening
+    /// existing mention attachments. Sending is always a separate user action.
+    mutating func appendComparisonPrompt(_ tag: RoomMentionAttachment, text followUp: String) {
+        if content.length > 0 { text += "\n" }
+        selection = NSRange(location: content.length, length: 0)
+        insert(tag)
+        text += followUp
+        selection = NSRange(location: content.length, length: 0)
+    }
+}
+
 struct RoomComparisonSelection: Identifiable {
     let id = UUID()
     let ids: [String]
@@ -58,6 +70,7 @@ struct RoomReplyComparisonView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(selected.contains(message.id) ? [.isSelected] : [])
+                                .accessibilityIdentifier("psyche-ui-room-select-\(message.id)")
                             }
                         } footer: {
                             Text("Select up to 8 answers from this room.")
@@ -70,6 +83,7 @@ struct RoomReplyComparisonView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(selected.count < 2)
+                        .accessibilityIdentifier("psyche-ui-room-compare")
                         .padding()
                         .background(.bar)
                     }
@@ -103,6 +117,7 @@ struct RoomReplyComparisonView: View {
                                         Label("Draft a follow-up", systemImage: "arrowshape.turn.up.right")
                                     }
                                     .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("psyche-ui-room-ask-\(message.id)")
                                 }
                                 .padding(16)
                                 .frame(maxWidth: .infinity, alignment: .leading)

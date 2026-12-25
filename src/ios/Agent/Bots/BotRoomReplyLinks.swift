@@ -25,7 +25,7 @@ final class BotRoomReplyLinks {
 
     private func digest(_ parts: [String]) -> String {
         let input = parts.map { "\($0.utf8.count):\($0)" }.joined()
-        return SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+        return Data(SHA256.hash(data: Data(input.utf8))).base64EncodedString()
     }
 
     private func load() -> [Link]? {

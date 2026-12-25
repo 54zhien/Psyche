@@ -1223,10 +1223,10 @@ struct BotRoomChatView: View {
         guard message.roomId == roomId, !voiceInputActive, !isWaitingToSendVoice,
               let bot = botStore.bot(id: message.senderId), !bot.isPrivate,
               memberBots.contains(where: { $0.id == bot.id }) else { return }
-        if !draft.text.isEmpty { draft.text += "\n" }
-        draft.selection = NSRange(location: draft.content.length, length: 0)
-        draft.insert(RoomMentionAttachment(RoomMention(bot), portrait: portraits[bot.id], dark: scheme == .dark))
-        draft.text += AppLocalized("Please expand on your previous answer.")
+        draft.appendComparisonPrompt(
+            RoomMentionAttachment(RoomMention(bot), portrait: portraits[bot.id], dark: scheme == .dark),
+            text: AppLocalized("Please expand on your previous answer.")
+        )
         isComposerFocused = true
     }
 

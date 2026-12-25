@@ -79,7 +79,10 @@ struct PsycheUICardView: View {
     }
 
     private func number(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...3)))
+        if value != 0 && (abs(value) < 0.0001 || abs(value) > 1e12) {
+            return value.formatted(.number.notation(.scientific).precision(.significantDigits(1...6)))
+        }
+        return value.formatted(.number.precision(.fractionLength(0...8)))
     }
 
     private func quantity(_ value: Double, unit: String) -> String {
@@ -266,7 +269,15 @@ struct PsycheUICardView: View {
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
             }
-            .chartXAxis(.hidden)
+            .chartXAxis {
+                AxisMarks(values: Array(stride(from: 0, to: card.items.count, by: max(1, (card.items.count + 4) / 5)))) { mark in
+                    AxisValueLabel {
+                        if let i = mark.as(Int.self), card.items.indices.contains(i) {
+                            Text(verbatim: String(card.items[i].label.prefix(9))).lineLimit(1)
+                        }
+                    }
+                }
+            }
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
                     AxisGridLine()
@@ -275,7 +286,7 @@ struct PsycheUICardView: View {
                     }
                 }
             }
-            .chartXSelection(value: chartSelection)
+            .modifier(PsycheUIChartSelection(selection: chartSelection))
             .frame(height: 180)
             // The controls below provide the same values and selection to VoiceOver.
             .accessibilityHidden(true)
@@ -370,6 +381,17 @@ struct PsycheUICardView: View {
         }, set: { setParameter(index, to: $0) })
     }
 
+    private var expression: String {
+        let symbol: String
+        switch card.operation {
+        case .sum: symbol = " + "
+        case .product: symbol = " × "
+        case .difference: symbol = " − "
+        case .ratio: symbol = " ÷ "
+        }
+        return parameterValues.map { $0 < 0 ? "(" + number($0) + ")" : number($0) }.joined(separator: symbol)
+    }
+
     private var calculator: some View {
         VStack(alignment: .leading, spacing: 16) {
             ForEach(card.parameters.indices, id: \.self) { index in
@@ -403,6 +425,8 @@ struct PsycheUICardView: View {
             separator()
             VStack(alignment: .leading, spacing: 4) {
                 Text("Result").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text(verbatim: expression).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let result = card.result(for: parameterValues), result.isFinite {
                     Text(verbatim: quantity(result, unit: card.unit))
                         .font(.title2.weight(.semibold).monospacedDigit())
@@ -504,6 +528,33 @@ struct PsycheUICardView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
+                }
+            }
+        }
+    }
+}
+
+
+/// The app supports iOS 16. Keep tap-to-inspect there and use native chart
+/// selection on later releases. The labeled rows work with VoiceOver on both.
+private struct PsycheUIChartSelection: ViewModifier {
+    @Binding var selection: Int?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.chartXSelection(value: $selection)
+        } else {
+            content.chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .gesture(SpatialTapGesture().onEnded { event in
+                            let frame = geometry[proxy.plotAreaFrame]
+                            guard frame.contains(event.location) else { return }
+                            selection = proxy.value(atX: event.location.x - frame.minX, as: Int.self)
+                        })
                 }
             }
         }

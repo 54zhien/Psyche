@@ -429,6 +429,39 @@ extension HomeInteractionTests {
     }
 
     @MainActor
+    private func captureCard(_ name: String, in app: XCUIApplication) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Intelligent UI - " + name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
+    func testIntelligentRoomSelectionAndFollowUpPreserveDraft() {
+        let app = launchIntelligentUI()
+        selectIntelligentUI("room", in: app)
+        let first = app.buttons["psyche-ui-room-select-r1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        first.tap()
+        let compare = app.buttons["psyche-ui-room-compare"]
+        XCTAssertFalse(compare.isEnabled)
+        app.buttons["psyche-ui-room-select-r2"].tap()
+        XCTAssertTrue(compare.isEnabled)
+        compare.tap()
+        let ask = app.buttons["psyche-ui-room-ask-r2"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["The river route"].exists)
+        XCTAssertTrue(app.staticTexts["The mountain route"].exists)
+        captureCard("Room answers", in: app)
+        ask.tap()
+        let draft = app.staticTexts["fixture.ui.draft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue(draft.label.hasPrefix("Existing draft"))
+        XCTAssertTrue(draft.label.contains("@Aster"))
+        XCTAssertTrue(draft.label.hasSuffix("More details please."))
+    }
+
+    @MainActor
     func testIntelligentComparisonSortFilterAndOriginal() {
         let app = launchIntelligentUI()
         let first = app.buttons["psyche-ui-comparison-item-0"]
@@ -452,6 +485,7 @@ extension HomeInteractionTests {
         let second = app.buttons["psyche-ui-comparison-item-1"]
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         XCTAssertLessThan(second.frame.minY, first.frame.minY)
+        captureCard("Compare", in: app)
 
         let original = app.buttons["psyche-ui-original"]
         reveal(original, in: app)
@@ -475,6 +509,7 @@ extension HomeInteractionTests {
         let selected = app.staticTexts["psyche-ui-chart-selected"]
         XCTAssertTrue(selected.waitForExistence(timeout: 5))
         XCTAssertTrue(selected.label.contains("-4"))
+        captureCard("Chart", in: app)
         let reset = app.buttons["psyche-ui-chart-reset"]
         reveal(reset, in: app)
         reset.tap()
@@ -489,6 +524,7 @@ extension HomeInteractionTests {
         XCTAssertTrue(item.waitForExistence(timeout: 10))
         item.tap()
         XCTAssertEqual(item.value as? String, "Completed")
+        captureCard("Checklist", in: app)
         let reset = app.buttons["psyche-ui-checklist-reset"]
         reveal(reset, in: app)
         reset.tap()
@@ -506,6 +542,7 @@ extension HomeInteractionTests {
         reveal(plus, in: app)
         plus.tap()
         XCTAssertTrue(result.label.contains("9"))
+        captureCard("Calculator", in: app)
         let minus = app.buttons["psyche-ui-calculator-minus-0"]
         minus.tap()
         XCTAssertTrue(result.label.contains("6"))
@@ -527,6 +564,7 @@ extension HomeInteractionTests {
         correct.tap()
         XCTAssertTrue(app.staticTexts["Correct"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Read the question first."].waitForExistence(timeout: 5))
+        captureCard("Knowledge", in: app)
     }
 
     @MainActor

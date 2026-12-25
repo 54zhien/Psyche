@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Shared by the live chat and the group transcript. The original Markdown
 /// renderer stays the only path for untagged prose, invalid or unsupported data.
@@ -68,7 +69,7 @@ struct PsycheUIResponse<Markdown: View>: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: Int.self) { geometry in
             Int(geometry.size.height.rounded(.up))
-        } action: { _, _ in
+        } action: { _ in
             onResize?()
         }
     }
@@ -102,6 +103,7 @@ struct PsycheUIResponse<Markdown: View>: View {
 }
 
 private struct PsycheUILocalCard: View {
+    private static let stateChanged = Notification.Name("PsycheUIStateDidChange")
     let card: PsycheUICard
     let key: String
     let persistent: Bool
@@ -120,10 +122,19 @@ private struct PsycheUILocalCard: View {
             get: { state },
             set: { next in
                 state = next
-                if persistent { PsycheUIStateStore.shared.update(next, for: key) }
+                if persistent {
+                    PsycheUIStateStore.shared.update(next, for: key)
+                    NotificationCenter.default.post(name: Self.stateChanged, object: key)
+                }
             }
         ))
-        .onChange(of: phase) { _, next in
+        // A room answer can be visible both in the transcript and its comparison sheet.
+        .onReceive(NotificationCenter.default.publisher(for: Self.stateChanged)) { change in
+            guard persistent, change.object as? String == key else { return }
+            let latest = PsycheUIStateStore.shared.value(for: key, card: card)
+            if latest != state { state = latest }
+        }
+        .onChange(of: phase) { next in
             if persistent && next != .active { PsycheUIStateStore.shared.flush() }
         }
     }
