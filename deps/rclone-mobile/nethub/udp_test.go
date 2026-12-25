@@ -333,6 +333,12 @@ func TestUDPAssociateTailnetAndDirect(t *testing.T) {
 	if d := ts.dialed(); len(d) != 1 || d[0] != "udp 100.100.1.2:41641" {
 		t.Fatalf("tailnet dials: %v", d)
 	}
+	// The relay publishes counters after each successful socket write. The
+	// receiver can finish first, especially when the two run on separate CPUs.
+	waitFor(t, "all three UDP sends and replies to be counted", func() bool {
+		stats := h.UDPStats()
+		return stats.Sent >= 3 && stats.Received >= 3
+	})
 	st := h.UDPStats()
 	if st.Active != 1 || st.Flows != 3 || st.Sent != 3 || st.Received != 3 {
 		t.Fatalf("stats: %+v", st)
