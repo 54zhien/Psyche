@@ -116,8 +116,6 @@ struct BloubFrame: Decodable {
     let bodyAlpha: CGFloat
     let eyes: [Eye]
     let dots: [Dot]
-    let notch: CGPath?
-    let notification: CGPath?
     let dotsBehind: Bool
     let notch, notif: Circle?
     let arcs: [Arc]
@@ -247,6 +245,8 @@ struct BloubVectorPose {
     let bodyAlpha: CGFloat
     let eyes: [Eye]
     let dots: [Dot]
+    let notch: CGPath?
+    let notification: CGPath?
 }
 
 extension BloubFrame {

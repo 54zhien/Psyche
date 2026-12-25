@@ -222,6 +222,8 @@ struct AddProviderView: View {
     @State private var importSucceeded = false
     // [T-add-provider-unsaved-exit-confirm]
     @State private var showUnsavedExitDialog = false
+    @State private var returningToPicker = false
+    @State private var authorizing = false
 
     /// Whether the data-sharing consent has been accepted (persisted in UserDefaults).
     private var consentAccepted: Bool {
@@ -241,7 +243,11 @@ struct AddProviderView: View {
     private var navigationPath: Binding<[Step]> {
         Binding(get: { steps }, set: { newPath in
             let current = steps
-            guard newPath.count < current.count, current.starts(with: newPath) else { return }
+            guard !authorizing, newPath.count < current.count, current.starts(with: newPath) else { return }
+            if current.last == .configure && hasUnsavedInput {
+                requestExit(back: true)
+                return
+            }
             // Includes a long-press jump back through both levels and OAuth cleanup.
             for _ in newPath.count..<current.count { goBack() }
         })
@@ -258,9 +264,20 @@ struct AddProviderView: View {
         .psycheSettingsFlatListCanvas()
         .navigationTitle(step == .credential ? AppLocalized("Auth Method") : AppLocalized("Configure \(configuringDisplayName)"))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(step == .configure && (hasUnsavedInput || authorizing))
         .toolbar {
+            if step == .configure && (hasUnsavedInput || authorizing) {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { requestExit(back: true) } label: {
+                        Image(systemName: "chevron.backward")
+                    }
+                    .accessibilityLabel(Text("Back"))
+                    .disabled(authorizing)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
-                Button(action: requestExit) { PsycheIconView(systemName: "xmark") }
+                Button { requestExit() } label: { PsycheIconView(systemName: "xmark") }
+                    .disabled(authorizing)
                     .accessibilityLabel(Text("Cancel"))
             }
         }
@@ -274,6 +291,11 @@ struct AddProviderView: View {
         if pendingOAuthDone { return true }
         if !apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         if !manualOAuthTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if enteredViaVoiceTemplate,
+           let template = VoiceProviderTemplate.all.first(where: { $0.id == configuringVoiceTemplateID }) {
+            return labelInput != template.name || customBaseURLInput != template.baseURL ||
+                appendV1SuffixInput != template.appendV1
+        }
         if labelEdited && !labelInput.trimmingCharacters(in: .whitespaces).isEmpty { return true }
         if !customBaseURLInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         return false
@@ -319,7 +341,9 @@ struct AddProviderView: View {
     }
 
     /// Exit intent chokepoint: confirm when input would be lost, else leave.
-    private func requestExit() {
+    private func requestExit(back: Bool = false) {
+        guard !authorizing else { return }
+        returningToPicker = back
         if hasUnsavedInput {
             showUnsavedExitDialog = true
         } else {
@@ -335,14 +359,14 @@ struct AddProviderView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", action: requestExit)
+                        Button("Cancel") { requestExit() }
                     }
                 }
                 .navigationDestination(for: Step.self) { step in page(step) }
         }
         // Block the interactive pull-down while input would be lost; exits
         // then go through requestExit()'s confirmation.
-        .interactiveDismissDisabled(hasUnsavedInput)
+        .interactiveDismissDisabled(hasUnsavedInput || authorizing)
         .confirmationDialog(
             AppLocalized("You have unsaved provider settings."),
             isPresented: $showUnsavedExitDialog,
@@ -354,7 +378,15 @@ struct AddProviderView: View {
                 }
             }
             Button(AppLocalized("Discard Changes"), role: .destructive) {
-                cleanupAndDismiss()
+                if returningToPicker {
+                    goBack()
+                    labelEdited = false
+                    if let type = selectedType { labelInput = defaultLabel(for: type) }
+                    showApiKeyPlaintext = false
+                    appendV1SuffixInput = true
+                } else {
+                    cleanupAndDismiss()
+                }
             }
             Button(AppLocalized("Keep Editing"), role: .cancel) {}
         }
@@ -694,6 +726,9 @@ struct AddProviderView: View {
                     // must never offer to save it as a credential.
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.words)
+                    // The initial seed predates this navigation destination. It
+                    // must not swallow the first edit after the page appears.
+                    .onAppear { isSeedingLabel = false }
                     .onChange(of: labelInput) { _ in
                         // Mark the field as user-edited so subsequent
                         // provider-type taps no longer clobber it.
@@ -923,6 +958,7 @@ struct AddProviderView: View {
                         Spacer()
                     }
                 }
+                .disabled(authorizing)
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
@@ -980,7 +1016,7 @@ struct AddProviderView: View {
                     }
                 }
                 .buttonStyle(PsychePrimaryCapsuleButtonStyle())
-                .disabled(manualOAuthTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(authorizing || manualOAuthTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: PsycheSpacing.sm, leading: PsycheSpacing.lg,
                                           bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
@@ -1130,17 +1166,20 @@ struct AddProviderView: View {
 
     @MainActor
     private func startOAuth() async {
-        guard let type = selectedType else { return }
+        guard !authorizing, let type = selectedType, selectedCredential == .oauth else { return }
+        authorizing = true
+        defer { authorizing = false }
+        let instanceID = pendingInstanceId
         errorMessage = nil
         do {
             switch type {
-            case .anthropic: try await ClaudeOAuthManager.shared.login(instanceId: pendingInstanceId)
-            case .gemini: try await GeminiOAuthManager.shared.login(instanceId: pendingInstanceId)
-            case .openAI: try await CodexOAuthManager.shared.login(instanceId: pendingInstanceId)
-            case .antigravity: try await AntigravityOAuthManager.shared.login(instanceId: pendingInstanceId)
-            case .openRouter: try await OpenRouterOAuthManager.shared.login(instanceId: pendingInstanceId)
+            case .anthropic: try await ClaudeOAuthManager.shared.login(instanceId: instanceID)
+            case .gemini: try await GeminiOAuthManager.shared.login(instanceId: instanceID)
+            case .openAI: try await CodexOAuthManager.shared.login(instanceId: instanceID)
+            case .antigravity: try await AntigravityOAuthManager.shared.login(instanceId: instanceID)
+            case .openRouter: try await OpenRouterOAuthManager.shared.login(instanceId: instanceID)
             case .openAIResponses: break // API key only, no OAuth
-            case .xAI: try await XAIOAuthManager.shared.login(instanceId: pendingInstanceId)
+            case .xAI: try await XAIOAuthManager.shared.login(instanceId: instanceID)
             case .kimiCode: break // device-code flow runs in KimiDeviceLoginSheet, not here
             // [T-copilot-provider] Same shape — the device flow lives in
             // CopilotDeviceLoginSheet so the risk notice is shown before it starts.
