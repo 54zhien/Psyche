@@ -449,12 +449,32 @@ final class SyncCore {
         let registry = SyncableTypeRegistry.shared
         var batchRecords: [PortableRecord] = []
         var batchDeletes: [SyncRecordID] = []
+        var removedStaleRows = false
 
         for row in dirty {
             guard let metadata = registry.metadata(for: row.recordType) else {
                 continue
             }
             let recordId = SyncRecordID(type: row.recordType, id: row.recordId)
+            // Recheck preferences and ownership at send time. A record may
+            // have been queued before the user changed the sync settings.
+            guard UploadPolicy.allowsRecordType(row.recordType) else { continue }
+            if row.operation != "delete" {
+                let scope = await ChatStore.shared.ordinaryUploadScope(
+                    recordType: row.recordType, recordId: row.recordId)
+                switch scope {
+                case .roomExecution, .missing:
+                    removedStaleRows = true
+                    await ChatStore.shared.clearDirtyRecord(
+                        recordName: recordId.description, ifOperation: row.operation,
+                        ifCreatedAtAtMost: row.createdAt)
+                    continue
+                case .unavailable:
+                    continue
+                case .ordinary, .unrelated:
+                    break
+                }
+            }
             if row.operation == "delete" {
                 batchDeletes.append(recordId)
                 _ = metadata
@@ -502,6 +522,7 @@ final class SyncCore {
 
         let batch = SyncOutboundBatch(records: batchRecords, deletes: batchDeletes)
         guard !batch.records.isEmpty || !batch.deletes.isEmpty else {
+            if removedStaleRows { scheduleSend(delay: 1) }
             return
         }
 
@@ -593,6 +614,7 @@ final class SyncCore {
                 retryNeeded = true
             }
         }
+        if removedStaleRows { scheduleSend(delay: 1) }
         if retryNeeded {
             // If a throttle gate was set, schedule respecting it; otherwise
             // a generic 10s backoff (network blip, transient partial).
@@ -980,6 +1002,9 @@ final class SyncCore {
             }
             i = end
         }
+        // processInbound schedules serial asynchronous hydration. Wait for
+        // the last scheduled batch before reporting the merge as complete.
+        await inboundTail?.value
     }
 
     // MARK: - SessionFile change tracker drain

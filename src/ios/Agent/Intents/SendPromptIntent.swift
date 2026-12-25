@@ -43,6 +43,7 @@ struct SendPromptIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<SendPromptResult> & ProvidesDialog {
+        try SessionLockStore.shared.requireShortcutAccess(session?.id)
         // Ensure BackgroundKeepAliveManager is set up
         BackgroundKeepAliveManager.shared.setup()
 
@@ -155,6 +156,7 @@ struct SendPromptIntent: AppIntent {
         }
 
         // Apply model override if specified (nil = use app default, backward-compatible)
+        try SessionLockStore.shared.requireShortcutAccess(vm.sessionId)
         if let modelSelection = model, let sid = vm.sessionId {
             let store = ProviderConfigStore.shared
             if let binding = modelSelection.toSessionModelBinding(sessionId: sid, store: store) {
@@ -341,6 +343,7 @@ struct SendPromptIntent: AppIntent {
     /// Extracts the full response text from the last assistant message in the VM.
     @MainActor
     static func extractResponseText(from vm: AIChatViewModel) -> String {
+        guard SessionLockStore.shared.permitsShortcut(vm.sessionId) else { return AppLocalized("This session is locked") }
         // [T-bgnotif-internal-text-leak] Skip internal bridge turns — they are
         // instructions addressed to the model, not a response, and returning one
         // to a Shortcut (or any intent caller) leaks prompt text verbatim.
@@ -361,7 +364,9 @@ enum ShortcutNotification {
     /// Category ID for shortcut task notifications — enables tap-to-open-session.
     static let categoryId = "SHORTCUT_TASK"
 
+    @MainActor
     static func post(id: String, title: String, body: String, sessionId: String) {
+        guard SessionLockStore.shared.permitsShortcut(sessionId) else { return }
         // Respect the global task notifications toggle
         guard UserDefaults.standard.object(forKey: "backgroundNotificationsEnabled") == nil
                 || UserDefaults.standard.bool(forKey: "backgroundNotificationsEnabled") else { return }

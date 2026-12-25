@@ -125,6 +125,9 @@ final class FontSettings: ObservableObject {
 final class SessionLockStore: ObservableObject {
     static let shared = SessionLockStore()
     let lockedSessionIds = Set<String>()
+    let globalEnabled = false
+    var protectedSessionIds: Set<String> { lockedSessionIds }
+    func toggleProtection(_ sid: String) async {}
     func isLocked(_ id: String) -> Bool { false }
 }
 final class SessionBadgeStore: ObservableObject {

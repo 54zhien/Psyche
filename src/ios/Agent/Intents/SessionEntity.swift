@@ -31,7 +31,8 @@ struct SessionEntityQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [SessionEntity] {
         var results: [SessionEntity] = []
         for id in identifiers {
-            if let session = await ChatStore.shared.getSession(id) {
+            if let session = await ChatStore.shared.getSession(id), session.source != "room",
+               await SessionLockStore.shared.permitsShortcut(id) {
                 results.append(SessionEntity(from: session))
             }
         }
@@ -39,7 +40,11 @@ struct SessionEntityQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [SessionEntity] {
-        let sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
+        let candidates = await ChatStore.shared.listSessions()
+        let sessions = await MainActor.run {
+            candidates.filter { !$0.isChild && $0.source != "room" &&
+                SessionLockStore.shared.permitsShortcut($0.id) }
+        }
         return sessions.prefix(100).map { SessionEntity(from: $0) }
     }
 }

@@ -112,7 +112,6 @@ extension ChatStore {
         addColumnIfMissing(table: "sessions", column: "memory_enabled", definition: "INTEGER NOT NULL DEFAULT 1")
         addColumnIfMissing(table: "sessions", column: "last_synced_at", definition: "REAL")
         addColumnIfMissing(table: "sessions", column: "remote_origin_device_id", definition: "TEXT")
-        addColumnIfMissing(table: "sync_devices", column: "upload_types", definition: "TEXT NOT NULL DEFAULT ''")
         addColumnIfMissing(table: "sessions", column: "pinned_at", definition: "REAL")
         // Folder membership. NULL = ungrouped. Intentionally NOT a declared FK:
         // a folder_id pointing at a folder that does not exist locally is a
@@ -190,8 +189,6 @@ extension ChatStore {
         // 28k+ row backlog never starves freshly-typed user messages.
         // priority: 0 = user-driven (default), 1 = migration backlog
         // (push only after priority=0 drains in each batch).
-        addColumnIfMissing(table: "sync_dirty_records", column: "priority", definition: "INTEGER NOT NULL DEFAULT 0")
-        addColumnIfMissing(table: "sync_dirty_records", column: "created_at", definition: "REAL NOT NULL DEFAULT 0")
 
         // [T-token-attribution-snapshot] Which model actually produced each
         // message, captured at write time.
@@ -538,6 +535,10 @@ extension ChatStore {
                 os_version  TEXT NOT NULL DEFAULT ''
             )
         """)
+        // These tables are created above. Migrate existing installations only after creation.
+        addColumnIfMissing(table: "sync_devices", column: "upload_types", definition: "TEXT NOT NULL DEFAULT ''")
+        addColumnIfMissing(table: "sync_dirty_records", column: "priority", definition: "INTEGER NOT NULL DEFAULT 0")
+        addColumnIfMissing(table: "sync_dirty_records", column: "created_at", definition: "REAL NOT NULL DEFAULT 0")
         exec("""
             CREATE TABLE IF NOT EXISTS remote_sessions (
                 id          TEXT NOT NULL,

@@ -29,20 +29,16 @@ struct PersistedSessionError: Sendable, Equatable {
 extension ChatStore {
     // MARK: - Message CRUD
 
-    func appendMessage(_ message: RawMessage) {
-        appendMessages([message])
+    @discardableResult
+    func appendMessage(_ message: RawMessage, replacingTail: [String] = []) -> Bool {
+        appendMessages([message], replacingTail: replacingTail)
     }
 
     /// Batch-insert multiple messages in a single SQLite transaction.
     /// This reduces disk I/O by coalescing multiple writes into one fsync.
-    func appendMessages(_ messages: [RawMessage]) {
-        guard !messages.isEmpty else { return }
-        // PER-SESSION: a batch can span sessions, so mark each one it touches.
-        // Moved below the empty guard — an empty batch changes nothing and
-        // should not invalidate at all.
-        for sessionId in Set(messages.map(\.sessionId)) {
-            invalidateSessionListCache(sessionId: sessionId)
-        }
+    @discardableResult
+    func appendMessages(_ messages: [RawMessage], replacingTail: [String] = []) -> Bool {
+        guard !messages.isEmpty else { return true }
         // Drop assistant messages that carry no content the model could echo back —
         // a stream that aborts before producing any text or tool_use leaves an
         // assistant row with empty parts. On the next turn DeepSeek/OpenAI-compat
@@ -58,7 +54,7 @@ extension ChatStore {
         }
         guard !messages.isEmpty else {
             logger.info("[Store] appendMessages: all messages dropped after empty-assistant filter")
-            return
+            return false
         }
         let dbOK = (db != nil)
         let firstSid = messages.first?.sessionId.prefix(8) ?? "?"
@@ -69,7 +65,19 @@ extension ChatStore {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
 
-        exec("BEGIN TRANSACTION")
+        guard let db, sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
+        let priorPeers = peerPreviewSessions
+        var committed = false
+        defer {
+            if !committed {
+                sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+                peerPreviewSessions = priorPeers
+            }
+        }
+        if !replacingTail.isEmpty {
+            guard messages.count == 1, let first = messages.first,
+                  removeVerifiedTail(sessionId: first.sessionId, ids: replacingTail) else { return false }
+        }
 
         var touchedSessions = Set<String>()
         for message in messages {
@@ -81,7 +89,7 @@ extension ChatStore {
                 partsJSON = String(data: data, encoding: .utf8) ?? "[]"
             } catch {
                 logger.error("Failed to encode message parts: \(error)")
-                continue
+                return false
             }
             // [T-ios-listsessions-part-flags] derived from the parts we just encoded.
             let partFlags = Self.partFlags(for: message.parts)
@@ -119,15 +127,19 @@ extension ChatStore {
                 // [T-responses-echo-persist]
                 bindOptionalText(stmt, index: 17, value: message.reasoningEchoJSON)
                 let stepRC = sqlite3_step(stmt)
-                if stepRC != SQLITE_DONE {
+                if stepRC != SQLITE_DONE || sqlite3_changes(db) != 1 {
                     let errMsg = String(cString: sqlite3_errmsg(db))
                     logger.error("[Store] INSERT step failed rc=\(stepRC) sid=\(message.sessionId.prefix(8)) mid=\(message.id.prefix(8)) so=\(sortOrder) err=\(errMsg)")
+                    sqlite3_finalize(stmt)
+                    return false
                 } else {
                     logger.info("[Store] INSERT ok sid=\(message.sessionId.prefix(8)) mid=\(message.id.prefix(8)) so=\(sortOrder) role=\(message.role.rawValue)")
                 }
             } else {
                 let errMsg = String(cString: sqlite3_errmsg(db))
                 logger.error("[Store] INSERT prepare failed rc=\(prepRC) sid=\(message.sessionId.prefix(8)) err=\(errMsg)")
+                sqlite3_finalize(stmt)
+                return false
             }
             sqlite3_finalize(stmt)
 
@@ -136,10 +148,10 @@ extension ChatStore {
             // work listSessions used to redo for every session on every
             // refresh. Inside the same transaction as the INSERT, so the row
             // and its preview can never disagree after a crash.
-            updateStoredPreview(
+            guard updateStoredPreview(
                 sessionId: message.sessionId, parts: message.parts,
                 partsJSON: partsJSON, role: message.role, sortOrder: sortOrder
-            )
+            ) else { return false }
 
             touchedSessions.insert(message.sessionId)
             // Always write dirty mark to DB immediately (crash-safe).
@@ -149,13 +161,12 @@ extension ChatStore {
 
         // Touch sessions once per session
         for sessionId in touchedSessions {
-            touchSession(sessionId)
+            guard touchSession(sessionId) else { return false }
             markDirty(recordType: "Session", recordId: sessionId)
-            // Track for file scanning on flush
-            pendingSyncSessionIds.insert(sessionId)
         }
-
-        exec("COMMIT")
+        guard sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else { return false }
+        committed = true
+        pendingSyncSessionIds.formUnion(touchedSessions)
 
         // Prune oldest messages if any session exceeds the threshold
         for sessionId in touchedSessions {
@@ -166,6 +177,38 @@ extension ChatStore {
         for sessionId in touchedSessions {
             NotificationCenter.default.post(name: .sessionDidUpdate, object: sessionId)
         }
+        return true
+    }
+
+    /// Never truncate by a stale UI offset. Compare every persisted identity
+    /// under the same write transaction as the replacement message.
+    private func removeVerifiedTail(sessionId: String, ids: [String]) -> Bool {
+        let query = """
+            SELECT id FROM messages WHERE session_id = ?
+            ORDER BY sort_order DESC, created_at DESC, id DESC LIMIT ?
+            """
+        var select: OpaquePointer?
+        guard sqlite3_prepare_v2(db, query, -1, &select, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(select) }
+        bindText(select, index: 1, value: sessionId)
+        sqlite3_bind_int64(select, 2, Int64(ids.count))
+        for id in ids.reversed() {
+            guard sqlite3_step(select) == SQLITE_ROW, Self.colText(select, 0) == id else { return false }
+        }
+        guard sqlite3_step(select) == SQLITE_DONE else { return false }
+        var delete: OpaquePointer?
+        let sql = "DELETE FROM messages WHERE session_id = ? AND id = ?"
+        guard sqlite3_prepare_v2(db, sql, -1, &delete, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(delete) }
+        for id in ids {
+            sqlite3_reset(delete)
+            bindText(delete, index: 1, value: sessionId)
+            bindText(delete, index: 2, value: id)
+            markDirty(recordType: "Message", recordId: id, operation: "delete")
+            guard sqlite3_step(delete) == SQLITE_DONE, sqlite3_changes(db) == 1 else { return false }
+        }
+        recomputeStoredPreview(sessionId: sessionId)
+        return true
     }
 
     /// Diagnostic helper: returns (count, maxSortOrder) for a session. Used to detect
@@ -832,7 +875,7 @@ extension ChatStore {
             let staged = sqlite3_step(stmt) == SQLITE_ROW
             sqlite3_finalize(stmt)
             guard staged, sessionExists(id: message.sessionId) else { return false }
-            appendMessage(message)
+            guard appendMessage(message) else { return false }
         }
         guard sessionIdForMessage(message.id) == message.sessionId else { return false }
         discardConversationInput(id: message.id)

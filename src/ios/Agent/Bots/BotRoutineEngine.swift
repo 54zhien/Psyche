@@ -481,7 +481,10 @@ actor BotRoutineEngine {
         } else {
             updated.nextRunAt = previous.nextRunAt
         }
-        try await store.upsertRoutine(updated)
+        guard try await store.replaceRoutine(updated, ifUnchangedFrom: previous,
+                                             cancelOutstanding: previous.enabled && !updated.enabled, at: now) else {
+            throw BotRoutineEngineError.invalidInput("The routine changed while it was being edited. Reload and try again.")
+        }
         return updated
     }
 
@@ -531,7 +534,7 @@ actor BotRoutineEngine {
         )
         routine.nextRunAt = nil
         routine.updatedAt = now
-        try await store.upsertRoutine(routine)
+        _ = try await store.replaceRoutine(routine, at: now)
         try await store.addUndo(record)
         return routine
     }
@@ -549,7 +552,7 @@ actor BotRoutineEngine {
         routine.pause = nil
         routine.nextRunAt = routine.enabled ? next : nil
         routine.updatedAt = now
-        try await store.upsertRoutine(routine)
+        _ = try await store.replaceRoutine(routine, at: now)
         return routine
     }
 
@@ -775,20 +778,22 @@ actor BotRoutineEngine {
         guard routine.enabled, routine.pause == nil else {
             return DueProcessingResult()
         }
+        let previous = routine
         routine.nextRunAt = item.advancedNextRunAt
         if item.advancedNextRunAt == nil {
             routine.enabled = false
         }
         routine.updatedAt = now
-        try await store.upsertRoutine(routine)
+        guard try await store.replaceRoutine(routine, ifUnchangedFrom: previous, at: now) else { return DueProcessingResult() }
 
         let activeRuns = await store.runs(routineId: routine.id, limit: 200).filter { run in
             run.status == .running || (run.status == .pending && run.scheduledFor <= now)
         }
         if !activeRuns.isEmpty && routine.overlap == .skip {
+            let scheduled = routine
             routine.skippedRuns += 1
             routine.updatedAt = now
-            try await store.upsertRoutine(routine)
+            guard try await store.replaceRoutine(routine, ifUnchangedFrom: scheduled, at: now) else { return DueProcessingResult() }
             let skipped = BotRoutineRun(
                 id: "run_\(idGenerator())",
                 routineId: routine.id,
@@ -804,7 +809,7 @@ actor BotRoutineEngine {
                 createdAt: now,
                 updatedAt: now
             )
-            try await store.recordRun(skipped)
+            guard try await store.recordRun(skipped, ifCurrent: routine) else { return DueProcessingResult() }
             return DueProcessingResult(enqueued: nil, skipped: skipped)
         }
 
@@ -827,18 +832,19 @@ actor BotRoutineEngine {
             createdAt: now,
             updatedAt: now
         )
-        try await store.recordRun(run)
+        guard try await store.recordRun(run, ifCurrent: routine) else { return DueProcessingResult() }
         return DueProcessingResult(enqueued: run, skipped: nil)
     }
 
     private func applyMissedDueItem(_ item: BotRoutineDueItem, now: Date) async throws -> BotRoutineRun? {
         guard var routine = await store.routine(id: item.routineId) else { return nil }
+        let previous = routine
         routine.nextRunAt = item.advancedNextRunAt
         if item.advancedNextRunAt == nil {
             routine.enabled = false
         }
         routine.updatedAt = now
-        try await store.upsertRoutine(routine)
+        guard try await store.replaceRoutine(routine, ifUnchangedFrom: previous, at: now) else { return nil }
         let count = max(1, item.occurrenceCount)
         let message = count == 1
             ? "Missed its scheduled time."
@@ -859,7 +865,7 @@ actor BotRoutineEngine {
             createdAt: now,
             updatedAt: now
         )
-        try await store.recordRun(run)
+        guard try await store.recordRun(run, ifCurrent: routine) else { return nil }
         return run
     }
 
@@ -880,7 +886,7 @@ actor BotRoutineEngine {
             createdAt: now,
             updatedAt: now
         )
-        try await store.recordRun(run)
+        guard try await store.recordRun(run, ifCurrent: routine) else { return nil }
         _ = try await drainPendingRuns(now: now)
         return await store.run(id: run.id) ?? run
     }
@@ -918,17 +924,27 @@ actor BotRoutineEngine {
                nextAllowed > now {
                 run.scheduledFor = nextAllowed
                 run.updatedAt = now
-                try await store.updateRun(run)
+                _ = try await store.updatePendingRun(run, ifCurrent: routine)
                 continue
             }
             run.status = .running
             run.startedAt = now
             run.updatedAt = now
-            try await store.updateRun(run)
+            guard try await store.updatePendingRun(run, ifCurrent: routine) else { continue }
 
             var findings: [BotRoutineCheckFinding] = []
-            if !routine.checks.isEmpty, let checkRunner = checkRunner {
+            if routine.checks.contains(where: { $0.enabled }) && checkRunner == nil {
+                try await handleFireFailure(
+                    run: run, routine: routine,
+                    error: BotRoutineFireError.setup("Routine checks are unavailable. No model call was made."),
+                    now: now
+                )
+                processed.append(await store.run(id: run.id) ?? run)
+                continue
+            }
+            if routine.checks.contains(where: { $0.enabled }), let checkRunner = checkRunner {
                 let checkResult = await checkRunner(routine, now)
+                guard await store.run(id: run.id)?.status == .running else { continue }
                 if checkResult.outcome == .failed {
                     var updatedRoutine = await store.routine(id: routine.id) ?? routine
                     var state = updatedRoutine.checkState ?? BotRoutineCheckState()
@@ -942,7 +958,7 @@ actor BotRoutineEngine {
                     state.lastOutcome = .failed
                     updatedRoutine.checkState = state
                     updatedRoutine.updatedAt = now
-                    try await store.upsertRoutine(updatedRoutine)
+                    try await store.updateRuntimeState(updatedRoutine, for: run.id)
                     let message = checkResult.error ?? "Check failed."
                     try await handleFireFailure(
                         run: run,
@@ -972,20 +988,20 @@ actor BotRoutineEngine {
                 state.nextAllowedAt = nil
                 updatedRoutine.checkState = state
                 updatedRoutine.updatedAt = now
-                try await store.upsertRoutine(updatedRoutine)
+                try await store.updateRuntimeState(updatedRoutine, for: run.id)
                 if quiet {
                     run.status = .succeeded
                     run.goalStatus = .completed
                     run.output = "Checked — nothing new."
                     run.finishedAt = now
                     run.updatedAt = now
-                    try await store.updateRun(run)
+                    guard try await store.finishRunningRun(run) else { continue }
                     updatedRoutine.lastRunAt = now
                     updatedRoutine.failureStreak = 0
                     updatedRoutine.warning = nil
                     updatedRoutine.heldFor = nil
                     updatedRoutine.updatedAt = now
-                    try await store.upsertRoutine(updatedRoutine)
+                    try await store.updateRuntimeState(updatedRoutine, for: run.id)
                     processed.append(run)
                     continue
                 }
@@ -1015,6 +1031,8 @@ actor BotRoutineEngine {
                 continuityCarry: continuity,
                 findings: findings
             )
+            guard await store.run(id: run.id)?.status == .running,
+                  await store.routine(id: routine.id) != nil else { continue }
             do {
                 let fireResult: BotRoutineFireResult
                 switch routine.target.kind {
@@ -1089,7 +1107,7 @@ actor BotRoutineEngine {
         } else {
             updatedRun.status = .succeeded
         }
-        try await store.updateRun(updatedRun)
+        guard try await store.finishRunningRun(updatedRun) else { return }
         guard var current = await store.routine(id: routine.id) else { return }
         current.lastRunAt = now
         current.updatedAt = now
@@ -1106,7 +1124,7 @@ actor BotRoutineEngine {
         default:
             break
         }
-        try await store.upsertRoutine(current)
+        try await store.updateRuntimeState(current, for: run.id)
     }
 
     private func handleFireFailure(
@@ -1121,19 +1139,20 @@ actor BotRoutineEngine {
         failedRun.finishedAt = now
         failedRun.error = message
         failedRun.updatedAt = now
-        var current = await store.routine(id: routine.id) ?? routine
+        guard var current = await store.routine(id: routine.id),
+              await store.run(id: run.id)?.status == .running else { return }
         switch kind {
         case .retry(let cause, let delaySeconds):
             failedRun.retried = cause
             failedRun.status = .failed
-            try await store.updateRun(failedRun)
+            guard try await store.finishRunningRun(failedRun) else { return }
             current.failureStreak += 1
             current.lastRunAt = now
             current.updatedAt = now
             if current.failureStreak >= 3 {
                 current.warning = "Failed \(current.failureStreak) times in a row."
             }
-            try await store.upsertRoutine(current)
+            try await store.updateRuntimeState(current, for: run.id)
             if run.attempt < BotRoutineLimits.maxAutomaticRetries {
                 let retry = BotRoutineRun(
                     id: "run_\(idGenerator())",
@@ -1152,7 +1171,7 @@ actor BotRoutineEngine {
                     createdAt: now,
                     updatedAt: now
                 )
-                try await store.recordRun(retry)
+                try await store.enqueueRetry(retry, after: run.id)
             }
         case .busy:
             if run.busyRetries < BotRoutineLimits.maxBusyRetries
@@ -1164,20 +1183,20 @@ actor BotRoutineEngine {
                 waiting.startedAt = nil
                 waiting.error = nil
                 waiting.updatedAt = now
-                try await store.updateRun(waiting)
+                _ = try await store.finishRunningRun(waiting)
             } else {
                 failedRun.status = .needsAttention
                 failedRun.attention = message
-                try await store.updateRun(failedRun)
+                guard try await store.finishRunningRun(failedRun) else { return }
                 current.failureStreak += 1
                 current.lastRunAt = now
                 current.updatedAt = now
-                try await store.upsertRoutine(current)
+                try await store.updateRuntimeState(current, for: run.id)
             }
         case .owner(let cause, let resetsAt):
             current.heldFor = cause
             current.updatedAt = now
-            try await store.upsertRoutine(current)
+            try await store.updateRuntimeState(current, for: run.id)
             if let resetsAt = resetsAt, resetsAt > now {
                 var waiting = run
                 waiting.status = .pending
@@ -1189,14 +1208,14 @@ actor BotRoutineEngine {
                     waiting.retried = .usageLimit
                 }
                 waiting.updatedAt = now
-                try await store.updateRun(waiting)
+                _ = try await store.finishRunningRun(waiting)
             } else {
                 failedRun.status = .needsAttention
                 failedRun.attention = message
-                try await store.updateRun(failedRun)
+                guard try await store.finishRunningRun(failedRun) else { return }
                 current.lastRunAt = now
                 current.updatedAt = now
-                try await store.upsertRoutine(current)
+                try await store.updateRuntimeState(current, for: run.id)
             }
         case .final:
             if let fireError = error as? BotRoutineFireError, fireError == .cancelled {
@@ -1204,11 +1223,11 @@ actor BotRoutineEngine {
             } else {
                 failedRun.status = .failed
             }
-            try await store.updateRun(failedRun)
+            guard try await store.finishRunningRun(failedRun) else { return }
             current.failureStreak += 1
             current.lastRunAt = now
             current.updatedAt = now
-            try await store.upsertRoutine(current)
+            try await store.updateRuntimeState(current, for: run.id)
         }
     }
 

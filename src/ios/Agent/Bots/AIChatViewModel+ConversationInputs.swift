@@ -91,12 +91,15 @@ extension AIChatViewModel {
                 errorMessage = bubble.error
                 continue
             }
+            guard await ChatStore.shared.commitConversationInput(prepared.raw) else {
+                bubble.error = AppLocalized("Unable to save this message.")
+                errorMessage = bubble.error
+                continue
+            }
             agentHistory.append(prepared.message)
             bubble.historyAnchorId = prepared.message.anchorId
+            bubble.historySourceIds.insert(prepared.raw.id)
             last = bubble.id
-            if !(await ChatStore.shared.commitConversationInput(prepared.raw)) {
-                errorMessage = AppLocalized("Unable to save this message.")
-            }
         }
         return last
     }

@@ -29,6 +29,7 @@ struct FollowUpSessionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<SendPromptResult> & ProvidesDialog {
+        try SessionLockStore.shared.requireShortcutAccess(session.id)
         BackgroundKeepAliveManager.shared.setup()
 
         // [T-shortcuts-eager-keepalive] AppIntent-woken processes get very
@@ -95,6 +96,7 @@ struct FollowUpSessionIntent: AppIntent {
             }
         }
 
+        try SessionLockStore.shared.requireShortcutAccess(vm.sessionId)
         let submitOutcome = vm.submitProgrammaticPrompt(
             prompt, origin: .shortcut, silent: true,
             attachmentFiles: (files ?? []).map { ($0.data, SendPromptIntent.resolvedFileName(for: $0)) }

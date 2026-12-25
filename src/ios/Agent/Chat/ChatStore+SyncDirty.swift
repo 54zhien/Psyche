@@ -25,6 +25,42 @@ extension ChatStore {
 
     // MARK: - Sync Dirty Tracking
 
+    /// Room execution sessions contain private prompts and tool results. They
+    /// stay on this device; the room transport syncs the visible room history.
+    enum OrdinaryUploadScope {
+        case unrelated, ordinary, roomExecution, missing, unavailable
+    }
+
+    func ordinaryUploadScope(recordType: String, recordId: String) -> OrdinaryUploadScope {
+        let sql: String
+        let id: String
+        switch recordType {
+        case "Session", "SessionV2":
+            sql = "SELECT source FROM sessions WHERE id = ?"
+            id = recordId
+        case "Message", "MessageV2":
+            sql = "SELECT s.source FROM messages m JOIN sessions s ON s.id = m.session_id WHERE m.id = ?"
+            id = recordId
+        case "CompactMarker", "CompactMarkerV2":
+            sql = "SELECT s.source FROM compact_markers m JOIN sessions s ON s.id = m.session_id WHERE m.id = ?"
+            id = recordId
+        case "SessionFile", "SessionFileV2":
+            guard let separator = recordId.firstIndex(of: ":") else { return .unavailable }
+            sql = "SELECT source FROM sessions WHERE id = ?"
+            id = String(recordId[..<separator])
+        default:
+            return .unrelated
+        }
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return .unavailable }
+        sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
+        let result = sqlite3_step(stmt)
+        guard result == SQLITE_ROW else { return result == SQLITE_DONE ? .missing : .unavailable }
+        let source = sqlite3_column_text(stmt, 0).map { String(cString: $0) }
+        return source == "room" ? .roomExecution : .ordinary
+    }
+
     /// Mark a record as needing sync to iCloud. Only active in DEBUG builds.
     func markDirty(recordType: String, recordId: String, operation: String = "upsert", priority: Int = 0) {
         // DIAG: log every silent early-return so "I added a Skill but
@@ -60,6 +96,15 @@ extension ChatStore {
             "ProviderThinkingRuleV3", "SubAgentV3", "Message",
             "SessionFile", "SessionFileV2"].contains(recordType) {
             recordDeletedRecordTombstone(type: recordType, id: recordId)
+        }
+        // Room worker conversations must never enter the ordinary chat
+        // upload queue, even when group sync is enabled. Deletions contain
+        // only identifiers and may still be needed to remove an old upload.
+        if operation != "delete" {
+            switch ordinaryUploadScope(recordType: recordType, recordId: recordId) {
+            case .roomExecution, .missing, .unavailable: return
+            case .ordinary, .unrelated: break
+            }
         }
         // Trace priority=0 (user-driven) writes so we can follow a
         // freshly-typed message from local INSERT through CK push and
@@ -615,7 +660,17 @@ extension ChatStore {
         //      sees parents before their children.
         //   3. created_at ASC within the same priority/type — push the
         //      oldest dirty first so the queue drains FIFO.
-        let whereClause = v2Only ? "WHERE record_type IN (\(Self.v2SyncRecordTypesSQL))" : ""
+        // Disabled categories can already have queued rows. Filter them
+        // before LIMIT so they cannot starve enabled categories.
+        let disabled = UploadPolicy.Category.allCases
+            .filter { !UploadPolicy.isEnabled($0) }
+            .flatMap { Array($0.recordTypes) }
+            .sorted()
+        let exclusions = disabled.map { "'" + $0 + "'" }.joined(separator: ",")
+        var predicates: [String] = []
+        if v2Only { predicates.append("record_type IN (\(Self.v2SyncRecordTypesSQL))") }
+        if !exclusions.isEmpty { predicates.append("record_type NOT IN (\(exclusions))") }
+        let whereClause = predicates.isEmpty ? "" : "WHERE " + predicates.joined(separator: " AND ")
         // [T-icloud-sync-tier2-fifo] Oldest first within each priority+type
         // group, as the numbered comment above always said. The code had
         // `created_at DESC`, which meant a backlog of N > 100 rows never
@@ -728,144 +783,35 @@ extension ChatStore {
         return count
     }
 
-    /// Outcome of a Force Pull attempt.
     enum ForcePullOutcome {
-        /// Cloud returned ≥1 record; local was wiped and replaced. localDeleted
-        /// counts messages+markers that existed locally before the swap.
         case applied(pulledFromCloud: Int, localDeleted: Int)
-        /// Cloud returned 0 records or threw — local rows are preserved
-        /// untouched. The chat view should surface a warning to the user.
         case cloudEmpty
-        /// Underlying transport threw an error. Local rows preserved.
         case failed(String)
     }
 
-    /// Reconcile a session against cloud truth.
-    ///
-    /// New (safe) flow:
-    ///   1. Pull from cloud first — does NOT touch local rows yet.
-    ///   2. If cloud returned 0 records → bail out, keep local intact,
-    ///      surface .cloudEmpty so the UI can warn the user that there
-    ///      is no remote copy to fall back to (avoids the "Force Pull
-    ///      silently wipes everything" footgun).
-    ///   3. If cloud returned ≥1 record → only NOW wipe local rows +
-    ///      clear dirty/pushed bookkeeping, then re-emit the cached cloud
-    ///      portables through the inbound path so they land in SQLite.
-    ///
-    /// This means the pull network round-trip happens with local
-    /// untouched, and the swap is committed atomically only after we
-    /// know cloud has something to give us.
+    /// Pull and merge through the normal LWW hydrators. Local-only rows and
+    /// pending changes are retained. Replacing rows before asynchronous
+    /// hydration can lose data on a partial CloudKit response or a crash.
     func forcePullSession(sessionId: String) async -> ForcePullOutcome {
-        // PER-SESSION: re-pulls one known session's messages. It cannot add or
-        // remove a sidebar row — the session already exists locally, which is
-        // what makes a force-pull meaningful.
-        invalidateSessionListCache(sessionId: sessionId)
-        iCloudLogger.warning("[ForcePull] sid=\(sessionId.prefix(8)) START — pulling cloud first, local untouched")
-
-        // 1. Cloud first (no local mutation yet). Returns the portables
-        //    so we can replay them after the swap. If the transport
-        //    can't be reached we treat it as a hard failure rather than
-        //    "empty cloud" so the caller can distinguish.
-        let pullResult: ([PortableRecord], Error?)
-        if #available(iOS 17.0, *) {
-            pullResult = await SyncCore.shared.fetchSessionPortables(sessionId: sessionId)
-        } else {
-            iCloudLogger.warning("[ForcePull] sid=\(sessionId.prefix(8)) iOS < 17 — pull unavailable")
+        guard #available(iOS 17.0, *) else {
             return .failed(AppLocalized("Force Pull requires iOS 17 or newer."))
         }
-        let portables = pullResult.0
-        if let err = pullResult.1 {
-            iCloudLogger.warning("[ForcePull] sid=\(sessionId.prefix(8)) transport err: \(err.localizedDescription) — keeping local intact")
-            return .failed(err.localizedDescription)
+        let (portables, error) = await SyncCore.shared.fetchSessionPortables(sessionId: sessionId)
+        if let error { return .failed(error.localizedDescription) }
+        guard !portables.isEmpty else { return .cloudEmpty }
+        // Check the complete batch before starting any writes. CloudKit's
+        // per-record errors and decoding failures are already surfaced by
+        // fetchSessionPortables.
+        guard portables.allSatisfy({ record in
+            guard ["SessionV2", "MessageV2", "CompactMarkerV2"].contains(record.id.type),
+                  case .string(let owner)? = record.fields["sessionId"] else { return false }
+            return owner == sessionId
+        }) else {
+            return .failed(AppLocalized("The cloud response is incomplete or belongs to another conversation."))
         }
-        if portables.isEmpty {
-            iCloudLogger.warning("[ForcePull] sid=\(sessionId.prefix(8)) cloud returned 0 records — keeping local intact")
-            return .cloudEmpty
-        }
-        iCloudLogger.warning("[ForcePull] sid=\(sessionId.prefix(8)) cloud returned \(portables.count) records — committing swap")
-
-        // 2. Now safe to swap. Collect ids for bookkeeping cleanup.
-        var messageIds: [String] = []
-        var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "SELECT id FROM messages WHERE session_id = ?", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (sessionId as NSString).utf8String, -1, nil)
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                messageIds.append(String(cString: sqlite3_column_text(stmt, 0)))
-            }
-        }
-        sqlite3_finalize(stmt)
-        var markerIds: [String] = []
-        var mStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "SELECT id FROM compact_markers WHERE session_id = ?", -1, &mStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(mStmt, 1, (sessionId as NSString).utf8String, -1, nil)
-            while sqlite3_step(mStmt) == SQLITE_ROW {
-                markerIds.append(String(cString: sqlite3_column_text(mStmt, 0)))
-            }
-        }
-        sqlite3_finalize(mStmt)
-
-        // 3. Hard-delete local rows (cloud truth will be replayed below).
-        var locallyDeleted = 0
-        var dStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "DELETE FROM messages WHERE session_id = ?", -1, &dStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(dStmt, 1, (sessionId as NSString).utf8String, -1, nil)
-            sqlite3_step(dStmt)
-            locallyDeleted += Int(sqlite3_changes(db))
-        }
-        sqlite3_finalize(dStmt)
-        var dmStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "DELETE FROM compact_markers WHERE session_id = ?", -1, &dmStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(dmStmt, 1, (sessionId as NSString).utf8String, -1, nil)
-            sqlite3_step(dmStmt)
-            locallyDeleted += Int(sqlite3_changes(db))
-        }
-        sqlite3_finalize(dmStmt)
-
-        // 4. Clear sync_dirty_records and sync_pushed_records so the
-        // replay treats incoming portables as fresh, and so we don't
-        // immediately re-push stale rows.
-        // Clear both the v2 names (what the active engine reads/writes) and
-        // the legacy v1 names, so neither engine re-pushes the rows we just
-        // replaced with cloud truth.
-        for id in messageIds {
-            clearDirtyRecord(recordName: "MessageV2:\(id)")
-            clearDirtyRecord(recordName: "Message:\(id)")
-        }
-        for id in markerIds {
-            clearDirtyRecord(recordName: "CompactMarkerV2:\(id)")
-            clearDirtyRecord(recordName: "CompactMarker:\(id)")
-        }
-        clearDirtyRecord(recordName: "SessionV2:\(sessionId)")
-        clearDirtyRecord(recordName: "Session:\(sessionId)")
-
-        var pushedClearStmt: OpaquePointer?
-        let clearPushedSQL = "DELETE FROM sync_pushed_records WHERE record_name = ?"
-        if sqlite3_prepare_v2(db, clearPushedSQL, -1, &pushedClearStmt, nil) == SQLITE_OK {
-            func clearPushed(_ name: String) {
-                sqlite3_bind_text(pushedClearStmt, 1, (name as NSString).utf8String, -1, nil)
-                sqlite3_step(pushedClearStmt)
-                sqlite3_reset(pushedClearStmt)
-            }
-            for id in messageIds {
-                clearPushed("MessageV2:\(id)")
-                clearPushed("Message:\(id)")
-            }
-            for id in markerIds {
-                clearPushed("CompactMarkerV2:\(id)")
-                clearPushed("CompactMarker:\(id)")
-            }
-            clearPushed("SessionV2:\(sessionId)")
-            clearPushed("Session:\(sessionId)")
-        }
-        sqlite3_finalize(pushedClearStmt)
-
-        iCloudLogger.warning("[ForcePull] sid=\(sessionId.prefix(8)) local cleared: messages=\(messageIds.count) markers=\(markerIds.count) deletedRows=\(locallyDeleted)")
-
-        // 5. Replay cloud portables through SyncCore (same path normal
-        // inbound traffic uses, so hydrators land them in SQLite).
         await SyncCore.shared.applyPortables(portables, transportName: "ForcePull")
-        iCloudLogger.warning("[ForcePull] sid=\(sessionId.prefix(8)) DONE pulled=\(portables.count) localDeleted=\(locallyDeleted)")
-        return .applied(pulledFromCloud: portables.count, localDeleted: locallyDeleted)
+        invalidateSessionListCache(sessionId: sessionId)
+        return .applied(pulledFromCloud: portables.count, localDeleted: 0)
     }
 
     /// Drop all priority=1 dirty rows (migration backlog). Used by Cancel

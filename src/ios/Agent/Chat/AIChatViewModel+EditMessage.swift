@@ -69,7 +69,7 @@ extension AIChatViewModel {
     /// The next call to send() will truncate the conversation from this message
     /// and re-run the agent loop with the edited content.
     func editMessage(_ messageId: UUID) {
-        guard !isProcessing else { return }
+        guard !isProcessing, !hasLoadingAttachments, loadingVideoCount == 0 else { return }
         guard let idx = messages.firstIndex(where: { $0.id == messageId }),
               messages[idx].role == .user else { return }
 
@@ -109,27 +109,26 @@ extension AIChatViewModel {
             return
         }
 
-        inputText = text
-        editingMessageIndex = idx
-        editingMessageId = msg.id
-        editingOriginalText = text
-
-        // Restore attachments: convert AttachmentMeta back to InputAttachment
-        // by locating the files in the session uploads directory.
-        if !msg.attachments.isEmpty, let sid = sessionId {
+        // Prepare every file before disturbing either the draft or an active edit.
+        var restored: [InputAttachment] = []
+        if !msg.attachments.isEmpty {
+            guard let sid = sessionId else { return }
             let uploadsDir = Self.psycheUploadsDir(for: sid)
-            var restored: [InputAttachment] = []
+            let fm = FileManager.default
+            let cacheDir = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("InputAttachments")
             for meta in msg.attachments {
                 let fileName = (meta.path as NSString).lastPathComponent
                 let fileURL = uploadsDir.appendingPathComponent(fileName)
-                guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }
-                // Copy to Caches so the normal send() flow works
-                let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                    .appendingPathComponent("InputAttachments")
-                try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-                let cacheURL = cacheDir.appendingPathComponent(fileName)
-                try? FileManager.default.removeItem(at: cacheURL)
-                try? FileManager.default.copyItem(at: fileURL, to: cacheURL)
+                let cacheURL = cacheDir.appendingPathComponent("\(UUID().uuidString)-\(fileName)")
+                do {
+                    try fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+                    try fm.copyItem(at: fileURL, to: cacheURL)
+                } catch {
+                    Self.cleanupAttachmentFiles(restored)
+                    errorMessage = AppLocalized("Attachment unavailable") + " · " + fileName
+                    return
+                }
 
                 let ext = (fileName as NSString).pathExtension.lowercased()
                 let kind: InputAttachment.Kind
@@ -142,21 +141,45 @@ extension AIChatViewModel {
                 }
                 restored.append(InputAttachment(fileName: fileName, cacheURL: cacheURL, kind: kind))
             }
-            attachments = restored
         }
+        if draftBeforeEdit == nil {
+            draftBeforeEdit = SuspendedDraft(text: inputText, attachments: attachments, pastes: pastedTexts)
+        } else {
+            Self.cleanupAttachmentFiles(attachments)
+        }
+        pastedTexts = []
+        attachments = restored
+        inputText = text
+        editingMessageIndex = idx
+        editingMessageId = msg.id
+        editingOriginalText = text
 
         scrollToBottomSignal.send()
         logger.info("✏️ editMessage idx=\(idx) text=\(text.count)ch attachments=\(msg.attachments.count)")
     }
 
     func cancelEdit() {
+        guard let draft = draftBeforeEdit else { return }
+        Self.cleanupAttachmentFiles(attachments)
         clearEditingState()
-        inputText = ""
-        attachments = []
-        logger.info("✏️ cancelEdit")
+        inputText = draft.text
+        attachments = draft.attachments
+        pastedTexts = draft.pastes
+    }
+
+    /// The UI may have changed while a sync or a second window was active.
+    /// A missing link must never turn an edit into a positional delete.
+    func editTail(for index: Int) -> [String]? {
+        guard let anchor = messages[index].historyAnchorId,
+              let first = agentHistory.firstIndex(where: { $0.anchorId == anchor }) else { return nil }
+        let tail = agentHistory[first...]
+        let ids = tail.compactMap(\.dbMessageId)
+        guard ids.count == tail.count, !ids.isEmpty else { return nil }
+        return ids
     }
 
     func clearEditingState() {
+        draftBeforeEdit = nil
         editingMessageIndex = nil
         editingMessageId = nil
         editingOriginalText = nil
@@ -171,21 +194,6 @@ extension AIChatViewModel {
         let endBound = end?.upperBound ?? content.endIndex
         return String(content[content.startIndex..<start.lowerBound] + content[endBound...])
             .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// [T-bubble-span] Re-find the bubble being edited. By id first — the
-    /// stored index can shift between Edit and Send. A DB reload re-creates
-    /// rows with new ids, so the stored index is trusted only while that row
-    /// still holds the text the edit started from.
-    func resolveEditedBubbleIndex() -> Int? {
-        if let id = editingMessageId, let i = messages.firstIndex(where: { $0.id == id }) {
-            return i
-        }
-        if let i = editingMessageIndex, i < messages.count, messages[i].role == .user,
-           Self.editableText(of: messages[i].content) == (editingOriginalText ?? "") {
-            return i
-        }
-        return nil
     }
 
     /// [T-bubble-span] Where a user bubble lives in agentHistory.

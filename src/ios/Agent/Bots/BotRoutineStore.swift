@@ -36,6 +36,7 @@ actor BotRoutineStore {
     private var database: BotRoutineDatabase
     private var didLoad = false
     private var readOnlyReason: String?
+    private var invalidatedRunIds = Set<String>()
 
     init(fileURL: URL, fileManager: FileManager = .default) {
         self.fileURL = fileURL
@@ -168,14 +169,69 @@ actor BotRoutineStore {
         NotificationCenter.default.post(name: .botRoutinesDidChange, object: nil)
     }
 
+    /// Update an existing routine without recreating one removed during an
+    /// asynchronous fire. User disables cancel outstanding work atomically.
+    @discardableResult
+    func replaceRoutine(_ routine: BotRoutine, ifUnchangedFrom expected: BotRoutine? = nil,
+                        cancelOutstanding: Bool = false, at now: Date) throws -> Bool {
+        ensureLoaded()
+        guard let index = database.routines.firstIndex(where: { $0.id == routine.id }) else { return false }
+        if let expected, database.routines[index] != expected { return false }
+        var next = database
+        next.routines[index] = routine
+        if cancelOutstanding {
+            Self.cancelOutstandingRuns(in: &next, routineId: routine.id, at: now, reason: "Routine was disabled.")
+        }
+        try persist(next)
+        database = next
+        if cancelOutstanding {
+            invalidatedRunIds.formUnion(next.runs.filter { $0.routineId == routine.id }.map(\.id))
+        }
+        NotificationCenter.default.post(name: .botRoutinesDidChange, object: nil)
+        return true
+    }
+
+    private static func cancelOutstandingRuns(in database: inout BotRoutineDatabase, routineId: String, at now: Date, reason: String) {
+        for index in database.runs.indices where database.runs[index].routineId == routineId {
+            switch database.runs[index].status {
+            case .pending, .running, .paused:
+                database.runs[index].status = .cancelled
+                database.runs[index].error = reason
+                database.runs[index].finishedAt = now
+                database.runs[index].updatedAt = now
+            default: break
+            }
+        }
+    }
+
+    /// Merge only execution bookkeeping into the current configuration.
+    /// A callback must never overwrite edits made while its provider awaited.
+    func updateRuntimeState(_ routine: BotRoutine, for runId: String) throws {
+        ensureLoaded()
+        guard !invalidatedRunIds.contains(runId),
+              let index = database.routines.firstIndex(where: { $0.id == routine.id }) else { return }
+        var next = database
+        next.routines[index].lastRunAt = routine.lastRunAt
+        next.routines[index].failureStreak = routine.failureStreak
+        next.routines[index].warning = routine.warning
+        next.routines[index].heldFor = routine.heldFor
+        next.routines[index].checkState = routine.checkState
+        next.routines[index].updatedAt = max(next.routines[index].updatedAt, routine.updatedAt)
+        try persist(next)
+        database = next
+        NotificationCenter.default.post(name: .botRoutinesDidChange, object: nil)
+    }
+
     @discardableResult
     func removeRoutine(id: String) throws -> BotRoutine? {
         ensureLoaded()
         guard let index = database.routines.firstIndex(where: { $0.id == id }) else { return nil }
         var next = database
         let removed = next.routines.remove(at: index)
+        Self.cancelOutstandingRuns(in: &next, routineId: id, at: Date(), reason: "Routine was removed.")
         try persist(next)
         database = next
+        invalidatedRunIds.formUnion(next.runs.filter { $0.routineId == id }.map(\.id))
         NotificationCenter.default.post(name: .botRoutinesDidChange, object: nil)
         return removed
     }
@@ -194,7 +250,50 @@ actor BotRoutineStore {
         database = next
     }
 
+    /// Scheduling may suspend between reading a routine and writing its run.
+    /// Reject that write if the person changed or removed the routine.
+    @discardableResult
+    func recordRun(_ run: BotRoutineRun, ifCurrent routine: BotRoutine) throws -> Bool {
+        ensureLoaded()
+        guard database.routines.contains(routine) else { return false }
+        try recordRun(run)
+        return true
+    }
+
     func updateRun(_ run: BotRoutineRun) throws {
+        try recordRun(run)
+    }
+
+    @discardableResult
+    func updatePendingRun(_ run: BotRoutineRun, ifCurrent routine: BotRoutine) throws -> Bool {
+        ensureLoaded()
+        guard !invalidatedRunIds.contains(run.id),
+              database.routines.contains(routine),
+              database.runs.contains(where: { $0.id == run.id && $0.status == .pending }) else { return false }
+        try recordRun(run)
+        return true
+    }
+
+    /// Ignore a late callback after cancellation, deletion or recovery.
+    @discardableResult
+    func finishRunningRun(_ run: BotRoutineRun) throws -> Bool {
+        ensureLoaded()
+        guard let index = database.runs.firstIndex(where: { $0.id == run.id }),
+              database.runs[index].status == .running,
+              !invalidatedRunIds.contains(run.id),
+              database.routines.contains(where: { $0.id == run.routineId }) else { return false }
+        var next = database
+        next.runs[index] = run
+        try persist(next)
+        database = next
+        return true
+    }
+
+    func enqueueRetry(_ run: BotRoutineRun, after failedRunId: String) throws {
+        ensureLoaded()
+        guard !invalidatedRunIds.contains(failedRunId),
+              database.routines.contains(where: { $0.id == run.routineId }),
+              database.runs.contains(where: { $0.id == failedRunId && $0.status == .failed }) else { return }
         try recordRun(run)
     }
 

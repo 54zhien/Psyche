@@ -29,6 +29,7 @@ struct RetryRunIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<SendPromptResult> & ProvidesDialog {
+        try SessionLockStore.shared.requireShortcutAccess(session.id)
         BackgroundKeepAliveManager.shared.setup()
 
         // [T-shortcuts-eager-keepalive] Arm keep-alive BEFORE any await so
@@ -132,6 +133,7 @@ struct RetryRunIntent: AppIntent {
 
         // Resolve which message to retry from
         let chosenEntity: UserMessageEntity
+        try SessionLockStore.shared.requireShortcutAccess(session.id)
         if let provided = message {
             chosenEntity = provided
         } else if entities.count == 1 {

@@ -630,15 +630,10 @@ actor BackupExporter {
                       let roomId = BotRoom.roomId(sessionId: sid, botId: bot),
                       roomsById[roomId]?.memberBotIds.contains(bot) == true else { continue }
             }
-            // Snapshot cut-off: a session created/updated after the user
-            // pressed Create Backup is not part of this backup's view of the
-            // data. Excluding the whole session (rather than trimming its
-            // messages) keeps the package internally consistent — a session row
-            // is never written without the messages that belong to it.
-            guard session.updatedAt <= snapshotAt else {
-                logger.info("[Backup] skip session newer than snapshot: \(sid)")
-                continue
-            }
+            // Keep older conversations even when a new message arrives
+            // during export. Messages are individually bounded below by the
+            // export start time; a changed session must not disappear.
+            guard session.createdAt <= snapshotAt else { continue }
 
             let extras = await store.getSessionExtras(sid)
             try sessions.write(BackupRecordEnvelope(t: "SessionV2", d: SessionRecord(
@@ -672,7 +667,8 @@ actor BackupExporter {
             let dir = AIChatViewModel.psychePersistentBase
                 .appendingPathComponent(sid, isDirectory: true)
             let r = try trees.export(root: dir, logicalPrefix: "chats/\(sid)",
-                                     category: .chats, sessionId: sid)
+                                     category: .chats, sessionId: sid,
+                                     includeChangesAfterSnapshot: true)
             fileCount += r.filesIncluded
             fileBytes += r.bytesIncluded
         }
@@ -731,7 +727,7 @@ actor BackupExporter {
         // part: "did my 400 conversations really go in?" is answerable from
         // the log rather than only from the finished package.
         reporter.finish(AppLocalized("Chats exported"),
-                        detail: AppLocalized("\(inScope.count) conversations, \(messageCount) messages, \(fileCount) files"))
+                        detail: AppLocalized("\(rescueSessions.count) conversations, \(messageCount) messages, \(fileCount) files"))
 
         return BackupManifest.CategoryStat(
             entries: messageCount + fileCount,

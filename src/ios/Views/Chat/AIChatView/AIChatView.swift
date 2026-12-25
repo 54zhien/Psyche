@@ -899,12 +899,12 @@ struct AIChatView: View {
             if locked { editingChatBot = nil }
         }
         .alert(AppLocalized("Force Pull Messages"), isPresented: $showForcePullConfirm) {
-            Button(AppLocalized("Pull from iCloud"), role: .destructive) {
+            Button(AppLocalized("Merge from iCloud")) {
                 runForcePull()
             }
             Button(AppLocalized("Cancel"), role: .cancel) {}
         } message: {
-            Text(AppLocalized("This will delete all local messages for this chat and re-download them from iCloud. Local changes that haven't synced yet will be lost. Continue?"))
+            Text(AppLocalized("Merge available iCloud messages into this chat. Local-only messages and newer local changes are kept."))
         }
         // [T-ios-json-open-provider-import-prompt] Shared/opened Provider-export
         // JSON: let the user choose import-as-provider vs add-as-attachment.

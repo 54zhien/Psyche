@@ -277,6 +277,10 @@ extension AIChatViewModel {
                 }
                 if let pid = await self.persistAgentMessage(queueAgentMsg, pastedParts: drainPastedParts), qIdx < self.agentHistory.count {
                     self.agentHistory[qIdx].dbMessageId = pid
+                } else {
+                    self.agentHistory.removeAll { $0.anchorId == queueAgentMsg.anchorId }
+                    self.errorMessage = AppLocalized("Could not save message. Nothing was sent.")
+                    break
                 }
             }
 
@@ -469,6 +473,10 @@ extension AIChatViewModel {
         }
         if let pid = await persistAgentMessage(queueMsg, snapshots: [:], pastedParts: qPastedParts), queueIdx < agentHistory.count {
             agentHistory[queueIdx].dbMessageId = pid
+        } else {
+            agentHistory.removeAll { $0.anchorId == queueMsg.anchorId }
+            errorMessage = AppLocalized("Could not save message. Nothing was sent.")
+            return .none
         }
         // Cache markdown on the completed assistant message before starting a new one
         if msgIdx < messages.count {

@@ -67,9 +67,11 @@ struct GetSessionStatusIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<SessionStatus> {
+        try SessionLockStore.shared.requireShortcutAccess(sessionID)
         let isRunning = SessionActivityTracker.shared.isActive(sessionID)
 
         let session = await ChatStore.shared.getSession(sessionID)
+        try SessionLockStore.shared.requireShortcutAccess(sessionID)
         let title = session?.title ?? "Untitled"
         let updatedAt = session?.updatedAt ?? Date()
 

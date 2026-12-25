@@ -738,10 +738,22 @@ struct ModelEntryDetailSheet: View {
 
 // MARK: - Share Sheet
 
-struct ProviderShareSheet: UIViewControllerRepresentable {
+final class ProviderShareItem: Identifiable {
     let url: URL
+
+    init(json: String) throws {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Psyche-provider-\(UUID().uuidString).json")
+        try Data(json.utf8).write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+struct ProviderShareSheet: UIViewControllerRepresentable {
+    let item: ProviderShareItem
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: [item.url], applicationActivities: nil)
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

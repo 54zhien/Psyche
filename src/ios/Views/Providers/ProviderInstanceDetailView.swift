@@ -24,7 +24,8 @@ struct ProviderInstanceDetailView: View {
     /// [T-ios-model-refresh-visible] What the last tap on Refresh did.
     @State private var refreshOutcome: ModelRefreshOutcome?
     @State private var showDeleteConfirm = false
-    @State private var showExportShare = false
+    @State private var shareItem: ProviderShareItem?
+    @State private var shareFailed = false
     @State private var showAddCustomModel = false
     @State private var oauthRefreshTrigger = false
     @State private var editingCustomBaseURL = ""
@@ -57,7 +58,12 @@ struct ProviderInstanceDetailView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    showExportShare = true
+                    guard let json = store.exportInstanceJSON(instanceId),
+                          let item = try? ProviderShareItem(json: json) else {
+                        shareFailed = true
+                        return
+                    }
+                    shareItem = item
                 } label: {
                     PsycheIconView(systemName: "square.and.arrow.up")
                 }
@@ -498,18 +504,12 @@ struct ProviderInstanceDetailView: View {
             .listSectionSeparator(.hidden)
         }
         .psycheSettingsFlatListCanvas()
-        .sheet(isPresented: $showExportShare) {
-            if let json = store.exportInstanceJSON(instanceId) {
-                let label = store.instance(for: instanceId).map(\.label) ?? "provider"
-                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(label).json")
-                let _ = try? json.write(to: tempURL, atomically: true, encoding: .utf8)
-                ProviderShareSheet(url: tempURL)
-                    .presentationDetents([.medium])
-            } else {
-                Text("Failed to export provider configuration.")
-                    .foregroundStyle(.secondary)
-                    .presentationDetents([.medium])
-            }
+        .sheet(item: $shareItem) { item in
+            ProviderShareSheet(item: item)
+                .presentationDetents([.medium])
+        }
+        .alert("Failed to export provider configuration.", isPresented: $shareFailed) {
+            Button("OK", role: .cancel) {}
         }
     }
 

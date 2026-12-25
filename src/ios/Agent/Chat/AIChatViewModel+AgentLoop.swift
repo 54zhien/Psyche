@@ -87,6 +87,10 @@ extension AIChatViewModel {
         toolFoldSeparatorSignal.send(messageId)
     }
 
+    private struct MessageCommitError: LocalizedError {
+        var errorDescription: String? { AppLocalized("Could not save this turn. Generation stopped.") }
+    }
+
     func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil) async throws {
         if activeBotId == BotProfile.defaultMainId && BotStore.shared.needsMainBotAccessChoice {
             throw BotAccessChoiceRequired()
@@ -627,11 +631,11 @@ extension AIChatViewModel {
                 // same iteration. Incrementing here too would move the index
                 // past the message and leave the resync nothing wrong to fix.
                 if let raw = await buildRawMessage(steerMsg) {
-                    await ChatStore.shared.appendMessages([raw])
+                    guard await ChatStore.shared.appendMessages([raw]) else { throw MessageCommitError() }
                     if steerIdx < agentHistory.count {
                         agentHistory[steerIdx].dbMessageId = raw.id
                     }
-                }
+                } else { throw MessageCommitError() }
                 logger.info("[subagent_task] steer delivered count=\(steers.count) turn=\(turnCount + 1)/\(turnCap)")
             }
             // [LoopHeartbeat] (#181) One line per loop iteration. If the loop
@@ -1610,6 +1614,8 @@ extension AIChatViewModel {
                     if msgIdx < messages.count {
                         await ChatStore.shared.updateMessageErrorInfo(messageId: persistedId, errorInfo: messages[msgIdx].error)
                     }
+                } else if !assistantMessage.parts.isEmpty {
+                    throw MessageCommitError()
                 }
                 hitTurnLimit = false
 
@@ -1652,7 +1658,7 @@ extension AIChatViewModel {
                     agentHistory.append(nudge)
                     if let pid = await persistAgentMessage(nudge), nudgeIdx < agentHistory.count {
                         agentHistory[nudgeIdx].dbMessageId = pid
-                    }
+                    } else { throw MessageCommitError() }
                     self.prevCommittedBlockCount = self.committedBlockCount
                     committedBlockCount = messages[msgIdx].blocks.count
                     self.committedBlockCount = committedBlockCount
@@ -1674,7 +1680,7 @@ extension AIChatViewModel {
                     agentHistory.append(nudge)
                     if let pid = await persistAgentMessage(nudge), nudgeIdx < agentHistory.count {
                         agentHistory[nudgeIdx].dbMessageId = pid
-                    }
+                    } else { throw MessageCommitError() }
                     self.prevCommittedBlockCount = self.committedBlockCount
                     committedBlockCount = messages[msgIdx].blocks.count
                     self.committedBlockCount = committedBlockCount
@@ -1723,7 +1729,7 @@ extension AIChatViewModel {
                     agentHistory.append(nudge)
                     if let pid = await persistAgentMessage(nudge), nudgeIdx < agentHistory.count {
                         agentHistory[nudgeIdx].dbMessageId = pid
-                    }
+                    } else { throw MessageCommitError() }
                     if msgIdx < messages.count {
                         messages[msgIdx].error = nil
                         messages[msgIdx].isAwaitingModelResponse = true
@@ -1753,11 +1759,8 @@ extension AIChatViewModel {
             // Phase B: write the DB id back into agentHistory immediately — even though
             // we defer the actual appendMessages to batch with the tool results below,
             // the id is deterministic and compact lookups rely on it.
-            if let raw = deferredAssistantRaw, assistantAgentIdx < agentHistory.count {
-                agentHistory[assistantAgentIdx].dbMessageId = raw.id
-                if msgIdx < messages.count { messages[msgIdx].historySourceIds.insert(raw.id) }
-            }
-            // Flush any remaining unspoken text (streaming TTS already spoke most sentences)
+            guard deferredAssistantRaw != nil else { throw MessageCommitError() }
+
             do {
                 let remainingSpeak: String
                 if streamResult.spokenTextOffset < streamResult.assistantText.count {
@@ -1945,7 +1948,11 @@ extension AIChatViewModel {
                 var batch: [RawMessage] = []
                 if let assistantRaw = deferredAssistantRaw { batch.append(assistantRaw) }
                 batch.append(toolResultRaw)
-                await ChatStore.shared.appendMessages(batch)
+                guard await ChatStore.shared.appendMessages(batch) else { throw MessageCommitError() }
+                if let raw = deferredAssistantRaw, assistantAgentIdx < agentHistory.count {
+                    agentHistory[assistantAgentIdx].dbMessageId = raw.id
+                    if msgIdx < messages.count { messages[msgIdx].historySourceIds.insert(raw.id) }
+                }
                 // [T-user-ask] The answers are in the transcript now: drop the
                 // recovery records (delivery is exactly-once per toolCallId).
                 let askIds = toolEntries.filter { $0.name == UserAskTool.name }.map(\.id)
@@ -1955,12 +1962,10 @@ extension AIChatViewModel {
                 if toolResultAgentIdx < agentHistory.count {
                     agentHistory[toolResultAgentIdx].dbMessageId = toolResultRaw.id
                 }
-            } else if let assistantRaw = deferredAssistantRaw {
-                await ChatStore.shared.appendMessage(assistantRaw)
-                // (assistantAgentIdx was already populated above via deferredAssistantRaw path)
+            } else {
+                throw MessageCommitError()
             }
 
-            // Signal that tools are done and we're waiting for the model's next response.
             guard msgIdx < messages.count else { break }
             messages[msgIdx].isAwaitingModelResponse = true
 

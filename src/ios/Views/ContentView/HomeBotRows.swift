@@ -190,6 +190,7 @@ struct HomeRoomListRow: View {
 /// Chief / Private / Pinned status stays available without
 /// adding visual chrome to the flat row.
 struct HomeBotContextMenu: View {
+    @ObservedObject private var locks = SessionLockStore.shared
     let bot: BotProfile
     var onEdit: (() -> Void)? = nil
     var onTogglePin: (() -> Void)? = nil
@@ -214,6 +215,14 @@ struct HomeBotContextMenu: View {
             Divider()
         }
 
+        if locks.globalEnabled, let sid = bot.activeSessionId, !sid.isEmpty {
+            Button {
+                Task { await locks.toggleProtection(sid) }
+            } label: {
+                PsycheLabel(locks.isLocked(sid) ? AppLocalized("Unlock") : AppLocalized("Lock Sessions"),
+                            systemName: locks.isLocked(sid) ? "lock.open" : "lock")
+            }
+        }
         if let onEdit {
             Button(action: onEdit) {
                 PsycheLabel("Edit Bot", icon: .pencil)
@@ -336,7 +345,7 @@ struct HomeHistoryResults: View {
     @State private var hits: [ChatStore.HomeHit] = []
 
     var body: some View {
-        let key = HistoryQuery(text: query, excluded: locks.lockedSessionIds)
+        let key = HistoryQuery(text: query, excluded: locks.protectedSessionIds)
         let shown = completed == key ? hits.filter { title(for: $0) != nil } : []
         VStack(alignment: .leading, spacing: 0) {
             if !shown.isEmpty {

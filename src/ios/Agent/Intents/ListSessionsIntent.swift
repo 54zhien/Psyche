@@ -8,7 +8,11 @@ struct ListSessionsIntent: AppIntent {
     static var openAppWhenRun = false
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
+        let candidates = await ChatStore.shared.listSessions()
+        let sessions = await MainActor.run {
+            candidates.filter { !$0.isChild && $0.source != "room" &&
+                SessionLockStore.shared.permitsShortcut($0.id) }
+        }
 
         if sessions.isEmpty {
             return .result(value: "No sessions found.")

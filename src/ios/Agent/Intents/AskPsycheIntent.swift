@@ -27,6 +27,7 @@ struct AskPsycheIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try SessionLockStore.shared.requireShortcutAccess(session?.id)
         // Same eager keep-alive discipline as SendPromptIntent: arm before any
         // await so an intent-woken process isn't suspended before the send path
         // flips isActive. No-op unless enhancedBackgroundEffective is on.
@@ -72,6 +73,7 @@ struct AskPsycheIntent: AppIntent {
 
         // [T-programmatic-prompt-no-composer] Existing sessions reuse the
         // user's cached vm — never route the prompt through their composer.
+        try SessionLockStore.shared.requireShortcutAccess(vm.sessionId)
         vm.send(overrideText: prompt)
 
         let sid = vm.sessionId ?? session?.id ?? ""

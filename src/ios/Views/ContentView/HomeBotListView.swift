@@ -441,7 +441,7 @@ private struct HomeBotListScrollBody: View {
         HomeBotListRow(
             bot: bot, motion: avatarMotion,
             status: status,
-            previewText: bot.activeSessionId.map { locks.isLocked($0) } == true ? nil : botPreviewText(bot),
+            previewText: bot.activeSessionId.map { locks.protectedSessionIds.contains($0) } == true ? nil : botPreviewText(bot),
             timestamp: botTimestamp(bot),
             highlightQuery: highlightQuery,
             onOpen: { onOpenBot(bot) },

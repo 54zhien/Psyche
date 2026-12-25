@@ -22,6 +22,7 @@ struct FaceIDProtectionSettingsView: View {
     /// already on screen; the binding's `get` keeps the switch on its stored
     /// value until authentication succeeds.
     @State private var appLockAuthInFlight = false
+    @State private var sessionAuthInFlight = false
 
     var body: some View {
         PsycheSettingsScrollPage {
@@ -66,18 +67,21 @@ struct FaceIDProtectionSettingsView: View {
 
             // MARK: - Per-Session Lock
             PsycheSettingsNovaSection(footer: "Long-press a session to lock it.") {
-                Toggle("Lock Sessions", isOn: $enabled)
-                    .tint(.green)
-                    .onChange(of: enabled) { newValue in
-                        guard newValue else { return }
-                        Task { @MainActor in
-                            let reason = AppLocalized("Enable \(BiometricAuth.biometryDisplayName) protection for chat sessions")
-                            let ok = await BiometricAuth.authenticate(reason: reason)
-                            if !ok {
-                                enabled = false
-                            }
-                        }
+                Toggle("Lock Sessions", isOn: Binding(get: { enabled }, set: { desired in
+                    guard !sessionAuthInFlight, desired != enabled else { return }
+                    sessionAuthInFlight = true
+                    Task { @MainActor in
+                        defer { sessionAuthInFlight = false }
+                        let reason = desired
+                            ? AppLocalized("Enable \(BiometricAuth.biometryDisplayName) protection for chat sessions")
+                            : AppLocalized("Unlock this chat session")
+                        guard await BiometricAuth.authenticate(reason: reason) else { return }
+                        store.clearAllUnlocks()
+                        enabled = desired
                     }
+                }))
+                    .tint(.green)
+                    .disabled(sessionAuthInFlight)
                     .settingsNovaControlRow()
             }
 

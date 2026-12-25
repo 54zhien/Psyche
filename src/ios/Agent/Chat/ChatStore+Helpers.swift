@@ -35,7 +35,8 @@ extension ChatStore {
         return order
     }
 
-    func touchSession(_ sessionId: String) {
+    @discardableResult
+    func touchSession(_ sessionId: String) -> Bool {
         // PER-SESSION: bumps updated_at only. This is the single hottest
         // invalidation on the agent path (every message write touches its
         // session), and the reordering it causes is precisely what the patch's
@@ -46,9 +47,11 @@ extension ChatStore {
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_double(stmt, 1, Date().timeIntervalSince1970)
             bindText(stmt, index: 2, value: sessionId)
-            sqlite3_step(stmt)
+            defer { sqlite3_finalize(stmt) }
+            return sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) == 1
         }
         sqlite3_finalize(stmt)
+        return false
     }
 
     func bindText(_ stmt: OpaquePointer?, index: Int32, value: String) {

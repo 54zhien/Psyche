@@ -251,7 +251,8 @@ extension ProviderConfigStore {
         config.instances.filter { $0.providerType == providerType && $0.isEnabled }
     }
 
-    /// Export an instance as shareable JSON (includes API key if present).
+    /// Public sharing is an allowlist. Credentials, request extensions and arbitrary
+    /// endpoint paths belong only in an encrypted migration, never a share sheet.
     func exportInstanceJSON(_ instanceId: String) -> String? {
         guard let instance = instance(for: instanceId) else { return nil }
         let entries = entries(for: instanceId)
@@ -313,76 +314,24 @@ extension ProviderConfigStore {
                     // this id case-insensitively (its own enum names are
                     // upper-case) — see ProviderRepository.thinkingLevelFromWire.
                     if let mtl = entry.overrides.maxThinkingLevel { o["maxThinkingLevel"] = mtl.rawValue }
-                    // [T-model-custom-params] The four phase-one fields. This
-                    // serializer enumerates keys BY HAND, so a new field is
-                    // dropped on export unless it is added here — which is the
-                    // exact bug the note above records for modalityOverride /
-                    // contextWindow / supportsReasoning. Same additive contract:
-                    // older builds ignore unknown keys, and the importer reads
-                    // each independently.
                     if let temp = entry.overrides.temperature { o["temperature"] = temp }
                     if let tp = entry.overrides.topP { o["topP"] = tp }
-                    if let ch = entry.overrides.customHeaders, !ch.isEmpty { o["customHeaders"] = ch }
-                    if let eb = entry.overrides.extraBodyParams, !eb.isEmpty { o["extraBodyParams"] = eb }
                     m["overrides"] = o
                 }
                 return m
             },
         ]
-        if let key = ProviderKeychainHelper.loadAPIKey(instanceId: instanceId) {
-            dict["apiKey"] = Data(key.utf8).base64EncodedString()
-        }
-        if let manualToken = ProviderKeychainHelper.loadOAuthString(instanceId: instanceId, account: "manual-oauth-token") {
-            dict["manualOAuthToken"] = Data(manualToken.utf8).base64EncodedString()
-        }
-        // [T-ios-provider-export-oauth-token] Export the structured OAuth-login
-        // credential (access + refresh + expiry) saved by the OAuth flow via
-        // ProviderKeychainHelper.saveOAuthToken<T:Codable>. This is a DIFFERENT
-        // keychain account ("oauth-token") than apiKey / manual-oauth-token, and
-        // was previously omitted — so an OAuth-logged-in Claude/OpenAI/Gemini/xAI
-        // provider exported with an empty credential and imported as
-        // hasCredential=false. We JSON-encode the typed token blob and base64 it
-        // (matching the apiKey / manualOAuthToken encoding) under "oauthToken".
-        let oauthTokenBlob: Data? = {
-            switch instance.providerType {
-            case .anthropic:
-                return ProviderKeychainHelper.loadOAuthToken(instanceId: instanceId, as: ClaudeTokenStorage.self).flatMap { try? JSONEncoder().encode($0) }
-            case .openAI:
-                return ProviderKeychainHelper.loadOAuthToken(instanceId: instanceId, as: CodexTokenStorage.self).flatMap { try? JSONEncoder().encode($0) }
-            case .gemini:
-                return ProviderKeychainHelper.loadOAuthToken(instanceId: instanceId, as: GeminiTokenStorage.self).flatMap { try? JSONEncoder().encode($0) }
-            case .xAI:
-                return ProviderKeychainHelper.loadOAuthToken(instanceId: instanceId, as: XAITokenStorage.self).flatMap { try? JSONEncoder().encode($0) }
-            case .kimiCode:
-                return ProviderKeychainHelper.loadOAuthToken(instanceId: instanceId, as: KimiTokenStorage.self).flatMap { try? JSONEncoder().encode($0) }
-            default:
-                return nil
-            }
-        }()
-        if let blob = oauthTokenBlob {
-            dict["oauthToken"] = blob.base64EncodedString()
-        }
-        // Gemini also stores the resolved account email + GCP project as separate
-        // OAuth strings; carry them so the imported instance can call the API.
-        if instance.providerType == .gemini {
-            if let email = ProviderKeychainHelper.loadOAuthString(instanceId: instanceId, account: "oauth-email") {
-                dict["oauthEmail"] = Data(email.utf8).base64EncodedString()
-            }
-            if let project = ProviderKeychainHelper.loadOAuthString(instanceId: instanceId, account: "oauth-gcp-project") {
-                dict["oauthGcpProject"] = Data(project.utf8).base64EncodedString()
-            }
-        }
-        if let url = instance.customBaseURL {
+        // A custom path or query can itself be a bearer credential. Only a
+        // bare origin is safe to share without reviewing its contents.
+        if let url = instance.customBaseURL, let components = URLComponents(string: url),
+           ["https", "http"].contains(components.scheme?.lowercased() ?? ""),
+           components.host != nil, components.user == nil, components.password == nil,
+           components.query == nil, components.fragment == nil,
+           components.path.isEmpty || components.path == "/" {
             dict["customBaseURL"] = url
         }
         if !instance.appendV1Suffix {
             dict["appendV1Suffix"] = false
-        }
-        // [T-provider-custom-user-agent] Additive + optional: only emitted when set.
-        // Old builds ignore the key; a new build reading an old export leaves it nil
-        // (default UA). No credential exposure — UA is not secret.
-        if let ua = instance.effectiveCustomUserAgent {
-            dict["customUserAgent"] = ua
         }
         guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]),
               let json = String(data: data, encoding: .utf8) else { return nil }

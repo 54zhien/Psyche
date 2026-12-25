@@ -125,7 +125,8 @@ struct BackupFileTreeExporter {
     func export(root: URL,
                 logicalPrefix: String,
                 category: BackupCategory,
-                sessionId: String? = nil) throws -> Result {
+                sessionId: String? = nil,
+                includeChangesAfterSnapshot: Bool = false) throws -> Result {
         var result = Result()
         let fm = FileManager.default
 
@@ -195,7 +196,7 @@ struct BackupFileTreeExporter {
 
             // Snapshot cut-off. Only a file whose mtime is CLEARLY after the
             // cut-off is dropped; see `snapshotAt` for why this is asymmetric.
-            if snapshotAt != .distantFuture,
+            if !includeChangesAfterSnapshot, snapshotAt != .distantFuture,
                let mtime = try? url.resourceValues(forKeys: [.contentModificationDateKey])
                    .contentModificationDate,
                mtime > snapshotAt {

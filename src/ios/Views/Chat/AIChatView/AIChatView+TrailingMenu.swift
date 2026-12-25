@@ -176,7 +176,7 @@ extension AIChatView {
                 isForcePulling = false
                 switch outcome {
                 case .applied(let pulled, let deleted):
-                    forcePullToast = AppLocalized("Pulled \(pulled) records · removed \(deleted) local")
+                    forcePullToast = AppLocalized("Merged \(pulled) cloud records · removed \(deleted) local")
                 case .cloudEmpty:
                     forcePullToast = AppLocalized("iCloud has no records for this chat — local messages preserved")
                 case .failed(let msg):

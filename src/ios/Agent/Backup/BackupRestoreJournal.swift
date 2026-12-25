@@ -143,11 +143,7 @@ enum BackupRestoreJournal {
                         String(name.dropLast(Self.fileSnapshotSidecarSuffix.count)))
                     guard fm.fileExists(atPath: payload.path) else { continue }
                     let live = URL(fileURLWithPath: livePath)
-                    if fm.fileExists(atPath: live.path) {
-                        if (try? fm.replaceItemAt(live, withItemAt: payload)) != nil { restored += 1 }
-                    } else if (try? fm.moveItem(at: payload, to: live)) != nil {
-                        restored += 1
-                    }
+                    if (try? restoreSnapshotFile(payload, to: live)) != nil { restored += 1 }
                     continue
                 }
 
@@ -158,7 +154,7 @@ enum BackupRestoreJournal {
                       let livePath = String(data: liveData, encoding: .utf8), !livePath.isEmpty
                 else { continue }
                 let live = URL(fileURLWithPath: livePath)
-                if (try? atomicReplace(directory: saved, onto: live)) != nil { restored += 1 }
+                if (try? restoreMissingFiles(directory: saved, onto: live)) != nil { restored += 1 }
             }
             try? fm.removeItem(at: root)
         }
@@ -169,6 +165,50 @@ enum BackupRestoreJournal {
 
     /// Suffix for the sidecar that records a FILE snapshot's live target.
     static let fileSnapshotSidecarSuffix = ".live-path-of"
+
+    /// Preserve a file changed after the snapshot. Keep the older copy beside
+    /// it for manual recovery when its contents differ.
+    static func restoreSnapshotFile(_ saved: URL, to live: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: live.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard fm.fileExists(atPath: live.path) else {
+            try fm.copyItem(at: saved, to: live)
+            return
+        }
+        if fm.contentsEqual(atPath: saved.path, andPath: live.path) { return }
+        let recovery = live.appendingPathExtension("recovery-\(UUID().uuidString)")
+        try fm.copyItem(at: saved, to: recovery)
+    }
+
+    /// Restore only missing files. A user or a background task may have
+    /// changed the live tree since the snapshot was taken.
+    static func restoreMissingFiles(directory saved: URL, onto live: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: live, withIntermediateDirectories: true)
+        guard let entries = fm.enumerator(at: saved,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return }
+        let prefix = saved.standardizedFileURL.path + "/"
+        for case let entry as URL in entries {
+            let values = try entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            if values.isSymbolicLink == true {
+                if values.isDirectory == true { entries.skipDescendants() }
+                continue
+            }
+            guard entry.standardizedFileURL.path.hasPrefix(prefix) else { continue }
+            let relative = String(entry.standardizedFileURL.path.dropFirst(prefix.count))
+            guard relative != ".live-path" else { continue }
+            let destination = live.appendingPathComponent(relative)
+            let rootPath = live.resolvingSymlinksInPath().standardizedFileURL.path
+            let destinationPath = destination.resolvingSymlinksInPath().standardizedFileURL.path
+            guard destinationPath.hasPrefix(rootPath + "/") else { continue }
+            if values.isDirectory == true {
+                try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+            } else if !fm.fileExists(atPath: destination.path) {
+                try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: entry, to: destination)
+            }
+        }
+    }
 
     /// Replace `live` with `saved` without a window where neither exists.
     ///

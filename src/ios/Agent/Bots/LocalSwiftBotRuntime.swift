@@ -54,7 +54,9 @@ final class LocalSwiftBotRuntime: BotRuntime {
         // when the session was opened by another surface first.
         guard let session = await ChatStore.shared.getSession(request.sessionId),
               session.botId == request.botId,
-              session.source == "room" || (session.source == "bot" && !session.isArchivedBotSegment) else {
+              session.source == "room"
+                || (session.source == "bot" && !session.isArchivedBotSegment)
+                || (session.source == "scheduled" && request.initiator == .routine) else {
             continuation.yield(.failed("Conversation unavailable"))
             continuation.finish()
             return

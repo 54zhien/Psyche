@@ -1398,7 +1398,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// user leaves: non-blank text (which also covers `[Pasted#N]`
     /// placeholders, whose buffer lives on this VM) or an attachment.
     var hasUnsentDraft: Bool {
-        !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+        draftBeforeEdit != nil || !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
     }
     /// Number of videos currently being imported from the photo picker.
     @Published var loadingVideoCount = 0
@@ -1850,6 +1850,12 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// by editMessage() and cleared with editingMessageIndex. In memory only.
     /// send() uses them to re-find the bubble (the index can go stale between
     /// Edit and Send) — see resolveEditedBubbleIndex.
+    struct SuspendedDraft {
+        let text: String
+        let attachments: [InputAttachment]
+        let pastes: [PastedText]
+    }
+    var draftBeforeEdit: SuspendedDraft?
     var editingMessageId: UUID?
     var editingOriginalText: String?
     /// [T-bubble-span] Bubbles an edit / delete-from-here removed while their

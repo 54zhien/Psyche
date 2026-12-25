@@ -45,6 +45,7 @@ struct SaveEnvVarIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await SessionLockStore.shared.requireShortcutAccess(nil)
         let text = self.text
         let suffix = self.suffix
         let saved = try await MainActor.run {

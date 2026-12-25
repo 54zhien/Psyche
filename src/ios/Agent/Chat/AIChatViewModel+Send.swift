@@ -43,6 +43,8 @@ extension AIChatViewModel {
         // flag can never leak from a retried turn into the next fresh one and
         // suppress a focus the user does want.
         if !isProcessing { turnStartedByRetry = false }
+        let editing = usingComposer && editingMessageIndex != nil
+        guard !editing || (!isProcessing && !isRollingOverBotPart) else { return }
 
         // [T-ios-photo-pick-placeholder] Drop any non-ready attachments (failed
         // photo loads, or a stray still-loading placeholder) so only fully-loaded
@@ -144,7 +146,10 @@ extension AIChatViewModel {
                 attachments = []
             }
         }
-        if skipCompactCheck {
+        if editing {
+            // An edit replaces a suffix of this session. Never move it to a
+            // new Bot segment, which would confuse its attachment ownership.
+        } else if skipCompactCheck {
             skipCompactCheck = false
         } else {
             // [T-ctx-trim-ladder] Trim first, so a request that fits after a
@@ -234,38 +239,23 @@ extension AIChatViewModel {
         userDidCancel = false
         delegationResultsMuted = false
 
-        if usingComposer { inputText = "" }
-
-        // If editing a previous message, truncate conversation from that point first
-        // [T-bubble-span] An edit is "delete from here" + an ordinary send:
-        // cut the edited bubble (from its merged group's first bubble) and its
-        // entry with the locator retry and delete use, then fall through and
-        // send the new text as a new message. The edited row is never
-        // rewritten in place, so the DB and sync see a plain delete + insert.
-        if usingComposer, editingMessageIndex != nil {
-            let editIdx = resolveEditedBubbleIndex()
-            clearEditingState()
-            if let editIdx {
-                cutAtUserBubble(editIdx, keepBubble: false, site: "edit")
-                // Phase B: agentHistory is no longer mutated by compact, so agentHistory.count
-                // is 1:1 with the DB row count; passing it as keepCount is semantically correct.
-                let persistedKeepCount = agentHistory.count
-                let hasMarker = cachedLatestMarker != nil
-                logger.info("[DeleteAfter] edit path: sid=\(sessionId?.prefix(8) ?? "nil") keepCount=\(persistedKeepCount) hasMarker=\(hasMarker)")
-                if let sessionId {
-                    Task { await ChatStore.shared.deleteMessagesAfter(sessionId: sessionId, keepCount: persistedKeepCount) }
-                }
-                rebuildToolSnapshotsFromMessages()
-                logger.info("✏️ send() edit applied: truncated to \(self.messages.count) messages, \(self.agentHistory.count) history entries")
-            } else {
-                // Nothing to cut: the chat still shows whatever the model keeps,
-                // so the new text simply goes out as a new message.
-                logger.warning("[BubbleSpan] edit: edited bubble no longer found — sending as a new message")
+        let editID = editing ? editingMessageId : nil
+        let priorDraft = editing ? draftBeforeEdit : nil
+        let replacement: [String]
+        if editing {
+            guard let editID, let idx = messages.firstIndex(where: { $0.id == editID }),
+                  let ids = editTail(for: idx) else {
+                errorMessage = AppLocalized("Conversation changed. Reopen the message to edit it.")
+                return
             }
+            replacement = ids
+        } else {
+            replacement = []
         }
+        let pendingPastes = usingComposer ? pastedTexts : []
+        if usingComposer { inputText = "" }
+        if editing { clearEditingState() }
 
-        // Close any stale tool blocks still showing as streaming/running from a
-        // previous interrupted response so the UI stops showing loading indicators.
         for msg in messages where msg.role == .assistant {
             for block in msg.blocks {
                 if let status = block.toolStatus {
@@ -315,6 +305,11 @@ extension AIChatViewModel {
 
         // Snapshot and clear attachments synchronously so the UI clears immediately
         if usingComposer { clearAttachments() }
+        if let priorDraft {
+            inputText = priorDraft.text
+            attachments = priorDraft.attachments
+            pastedTexts.append(contentsOf: priorDraft.pastes)
+        }
         scrollToBottomSignal.send()
 
         isProcessing = true
@@ -327,6 +322,32 @@ extension AIChatViewModel {
 
         currentTask = Task { [weak self] in
             guard let self else { return }
+
+            @MainActor func rejectSend(_ reason: String) {
+                self.messages.removeAll { $0.id == userMsg.id }
+                if usingComposer {
+                    let unconsumed = Set(self.pastedTexts.map(\.id))
+                    self.pastedTexts.append(contentsOf: pendingPastes.filter { !unconsumed.contains($0.id) })
+                    if let editID, let index = self.messages.firstIndex(where: { $0.id == editID }) {
+                        let editPastes = Set(pendingPastes.map(\.id))
+                        self.draftBeforeEdit = SuspendedDraft(text: self.inputText, attachments: self.attachments,
+                            pastes: self.pastedTexts.filter { !editPastes.contains($0.id) })
+                        self.editingMessageId = editID
+                        self.editingMessageIndex = index
+                        self.editingOriginalText = Self.editableText(of: self.messages[index].content)
+                        self.inputText = text
+                        self.attachments = pendingAttachments
+                        self.pastedTexts = pendingPastes
+                    } else {
+                        self.inputText = [text, self.inputText].filter { !$0.isEmpty }.joined(separator: "\n")
+                        self.attachments.insert(contentsOf: pendingAttachments, at: 0)
+                    }
+                }
+                self.errorMessage = reason
+                self.finishIsolatedBotTurn(interrupted: true, promptID: userMsg.id)
+                self.isProcessing = false
+                self.endBackgroundProcessing()
+            }
 
             // A stopped reply must never restart on its own. Keep the user's
             // interrupted messages in chronological order on their next send.
@@ -475,7 +496,7 @@ extension AIChatViewModel {
             }
 
             // Clean up cached attachment files now that data has been copied
-            Self.cleanupAttachmentFiles(pendingAttachments)
+            // The draft owns cached inputs until the message commits.
 
             // Update ChatMessage with structured attachment metadata for UI display
             //
@@ -570,23 +591,29 @@ extension AIChatViewModel {
                 logger.info("[BubbleSpan] send: bubble removed before its history entry landed — dropping the stale turn")
                 return
             }
-            let userMessage = AgentMessage(role: .user, parts: userParts)
+            var userMessage = AgentMessage(role: .user, parts: userParts)
+            guard let persistedId = await self.persistAgentMessage(userMessage, pastedParts: pastedStoredParts,
+                                                                    replacingTail: replacement) else {
+                rejectSend(AppLocalized("Could not save message. Nothing was sent."))
+                return
+            }
+            Self.cleanupAttachmentFiles(pendingAttachments)
+            if let editID, let editIdx = self.messages.firstIndex(where: { $0.id == editID }),
+               let pending = self.messages.firstIndex(where: { $0.id == userMsg.id }), editIdx < pending {
+                let newMessages = Array(self.messages[pending...])
+                self.messages.removeSubrange(pending...)
+                self.cutAtUserBubble(editIdx, keepBubble: false, site: "edit")
+                self.messages.append(contentsOf: newMessages)
+                self.rebuildToolSnapshotsFromMessages()
+            }
+            guard self.messages.contains(where: { $0.id == userMsg.id }) else { return }
+            userMessage.dbMessageId = persistedId
             self.agentHistory.append(userMessage)
             userMsg.historyAnchorId = userMessage.anchorId
             userMsg.awaitingHistoryEntry = false
+            userMsg.historySourceIds.insert(persistedId)
+            guard !Task.isCancelled else { return }
 
-            // Persist user message and write the DB id back into agentHistory so
-            // compact can later resolve boundaries by id.
-            // [T-bubble-span] Write back by anchor, not by index: a Stop + edit
-            // or delete during this await can cut the entry, and the index
-            // would then stamp the id onto whatever took its place.
-            if let persistedId = await self.persistAgentMessage(userMessage, pastedParts: pastedStoredParts),
-               let i = self.agentHistory.firstIndex(where: { $0.anchorId == userMessage.anchorId }) {
-                self.agentHistory[i].dbMessageId = persistedId
-                userMsg.historySourceIds.insert(persistedId)
-            }
-
-            // Wait for kernel to finish booting
             while self.kernelStatus == .booting {
                 try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
             }

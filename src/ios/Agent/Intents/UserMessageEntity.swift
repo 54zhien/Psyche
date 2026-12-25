@@ -24,7 +24,9 @@ struct UserMessageEntity: AppEntity {
 
     /// Build entities from a session's user messages (reads from DB).
     static func loadFromDB(sessionId: String, sessionTitle: String) async -> [UserMessageEntity] {
+        guard await SessionLockStore.shared.permitsShortcut(sessionId) else { return [] }
         let messages = await ChatStore.shared.loadMessages(sessionId: sessionId)
+        guard await SessionLockStore.shared.permitsShortcut(sessionId) else { return [] }
         let userMessages = messages.filter { $0.role == .user && !$0.isToolResultOnly }
         return userMessages.enumerated().map { idx, msg in
             let texts = msg.parts.compactMap { part -> String? in
@@ -85,7 +87,11 @@ struct UserMessageEntityQuery: EntityQuery {
 
         // Fallback (no session selected): recent sessions' messages.
         // [T-child-session-leak] Hidden agent child sessions stay hidden here.
-        let sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
+        let candidates = await ChatStore.shared.listSessions()
+        let sessions = await MainActor.run {
+            candidates.filter { !$0.isChild && $0.source != "room" &&
+                SessionLockStore.shared.permitsShortcut($0.id) }
+        }
         var entities: [UserMessageEntity] = []
         for session in sessions.prefix(10) {
             let msgs = await UserMessageEntity.loadFromDB(

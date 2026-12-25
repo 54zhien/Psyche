@@ -1042,15 +1042,23 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                     resultsLimit: CKQueryOperation.maximumResults
                 )
                 while true {
+                    // A successful query can contain individual failures.
+                    // Never treat a partially decoded page as a complete pull.
                     for (_, recResult) in result.matchResults {
-                        if case .success(let rec) = recResult {
-                            byType[type, default: 0] += 1
-                            serverRecordCache[rec.recordID] = rec
-                            etagCacheDirty = true
-                            if let portable = toPortable(rec, registry: registry) {
-                                portables.append(portable)
-                            }
+                        let rec = try recResult.get()
+                        guard let portable = toPortable(rec, registry: registry) else {
+                            throw NSError(domain: "Psyche.ForcePull", code: 1,
+                                userInfo: [NSLocalizedDescriptionKey: "A cloud record could not be decoded."])
                         }
+                        guard case .string(let owner)? = portable.fields["sessionId"],
+                              owner == sessionId else {
+                            throw NSError(domain: "Psyche.ForcePull", code: 2,
+                                userInfo: [NSLocalizedDescriptionKey: "A cloud record belongs to another conversation."])
+                        }
+                        byType[type, default: 0] += 1
+                        serverRecordCache[rec.recordID] = rec
+                        etagCacheDirty = true
+                        portables.append(portable)
                     }
                     // Follow the query cursor: a long session easily exceeds
                     // one page (maximumResults), and stopping at page 1 would

@@ -117,6 +117,34 @@ final class SessionLockStore: ObservableObject {
 
     // MARK: - Lock state queries
 
+    var protectedSessionIds: Set<String> { globalEnabled ? lockedSessionIds : [] }
+
+    /// A shortcut has no unlock overlay. Require an unlocked foreground app
+    /// when App Lock is active, and never return a protected session as a suggestion.
+    func permitsShortcut(_ sessionId: String?) -> Bool {
+        guard !appIsLocked, !showPrivacyScreen,
+              !appLockEnabled || (appUnlockedAt != nil && appBackgroundedAt == nil) else { return false }
+        guard let sessionId else { return true }
+        return !isVisuallyLocked(sessionId)
+    }
+
+    func requireShortcutAccess(_ sessionId: String?) throws {
+        guard permitsShortcut(sessionId) else {
+            throw NSError(domain: "Psyche.SessionLock", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: AppLocalized("This session is locked")])
+        }
+    }
+
+    func toggleProtection(_ sid: String) async {
+        guard globalEnabled, !sid.isEmpty else { return }
+        if isLocked(sid) {
+            guard await BiometricAuth.authenticate(reason: AppLocalized("Unlock this chat session")) else { return }
+            unlockPermanently(sid)
+        } else {
+            lock(sid)
+        }
+    }
+
     func isLocked(_ sessionId: String) -> Bool {
         lockedSessionIds.contains(sessionId)
     }
@@ -147,7 +175,7 @@ final class SessionLockStore: ObservableObject {
     /// Used by the chat-list row, the chat-screen gate overlay, and the
     /// navbar title blur — kept here so all three sites stay in sync.
     func isVisuallyLocked(_ sessionId: String) -> Bool {
-        guard globalEnabled, BiometricAuth.isAvailable else { return false }
+        guard globalEnabled else { return false }
         guard isLocked(sessionId) else { return false }
         return !isCurrentlyUnlocked(sessionId)
     }
@@ -252,7 +280,6 @@ final class SessionLockStore: ObservableObject {
     /// every check.
     func isProtectionActive(for sessionId: String) -> Bool {
         guard globalEnabled else { return false }
-        guard BiometricAuth.isAvailable else { return false }
         return isLocked(sessionId)
     }
 

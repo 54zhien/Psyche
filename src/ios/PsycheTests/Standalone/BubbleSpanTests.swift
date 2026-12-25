@@ -586,12 +586,17 @@ check("retry ignores a pending bubble before cutting", {
     return p.lowerBound < c.lowerBound
 }())
 check("delete uses the shared cut, removing the bubble", deleteFn.contains("cutAtUserBubble(idx, keepBubble: false, site: \"deleteFromMessage\")"))
-check("only an explicit composer send commits an edit and then continues sending", {
-    let branch = between(sendFn, "if usingComposer, editingMessageIndex != nil {", "// Close any stale tool blocks")
-    return branch.contains("cutAtUserBubble(editIdx, keepBubble: false, site: \"edit\")") && !branch.contains("return")
+check("only an explicit composer send commits an edit, after verifying and storing the replacement", {
+    guard sendFn.contains("let editing = usingComposer && editingMessageIndex != nil"),
+          sendFn.contains("let ids = editTail(for: idx)"),
+          let save = sendFn.range(of: "replacingTail: replacement"),
+          let cut = sendFn.range(of: "cutAtUserBubble(editIdx, keepBubble: false, site: \"edit\")"),
+          let append = sendFn.range(of: "self.agentHistory.append(userMessage)") else { return false }
+    return save.lowerBound < cut.lowerBound && cut.lowerBound < append.lowerBound
 }())
-check("the edit is re-found by id first",
-      between(vm, "func resolveEditedBubbleIndex()", "\n    }\n").contains("messages.firstIndex(where: { $0.id == id })"))
+check("the edit is re-found by id and a stale anchor cannot fall back to an ordinal",
+      sendFn.contains("messages.firstIndex(where: { $0.id == editID })")
+      && !sendFn.contains("resolveEditedBubbleIndex()") && !sendFn.contains("deleteMessagesAfter("))
 check("send() checks the abandon mark BEFORE appending its entry", {
     guard let chk = sendFn.range(of: "if self.abandonedPendingSendIds.remove(userMsg.id) != nil {"),
           let app = sendFn.range(of: "self.agentHistory.append(userMessage)") else { return false }
@@ -600,8 +605,9 @@ check("send() checks the abandon mark BEFORE appending its entry", {
 check("…and drops the turn without touching isProcessing",
       between(sendFn, "if self.abandonedPendingSendIds.remove(userMsg.id) != nil {", "}").contains("return")
       && !between(sendFn, "if self.abandonedPendingSendIds.remove(userMsg.id) != nil {", "}").contains("isProcessing"))
-check("send() writes the DB id back by anchor, not index",
-      sendFn.contains("let i = self.agentHistory.firstIndex(where: { $0.anchorId == userMessage.anchorId })"))
+check("send() attaches a committed id to the original anchored message before publishing it",
+      sendFn.contains("userMessage.dbMessageId = persistedId\n            self.agentHistory.append(userMessage)")
+      && sendFn.contains("guard self.messages.contains(where: { $0.id == userMsg.id }) else { return }"))
 check("the three ordinal copies are gone",
       !vm.contains("targetUserCount") && !vm.contains("keepUserCount") && !vm.contains("remainingUserCount"))
 check("the 8a1bf2e8b multi-rule code is gone",

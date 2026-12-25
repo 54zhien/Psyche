@@ -12,6 +12,7 @@ struct OpenSessionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        try SessionLockStore.shared.requireShortcutAccess(session.id)
         NotificationCenter.default.post(
             name: .openSessionFromIntent,
             object: nil,

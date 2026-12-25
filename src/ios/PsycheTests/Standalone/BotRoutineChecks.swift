@@ -183,6 +183,19 @@ enum BotRoutineChecks {
         func count() -> Int { calls }
     }
 
+    actor SuspendedFire {
+        private var continuation: CheckedContinuation<Void, Never>?
+        func fire(_ request: BotRoutineFireRequest) async throws -> BotRoutineFireResult {
+            await withCheckedContinuation { continuation = $0 }
+            throw BotRoutineFireError.provider("late failure")
+        }
+        func started() -> Bool { continuation != nil }
+        func release() {
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
     actor WaitEvalBox {
         private var result: BotRoutineWaitEvaluation
         init(result: BotRoutineWaitEvaluation) { self.result = result }
@@ -199,6 +212,7 @@ enum BotRoutineChecks {
         do { try await testCatchUpAndMissed() } catch { recordThrow("catch-up and missed", error) }
         do { try await testOverlapSkip() } catch { recordThrow("overlap skip", error) }
         do { try await testFailureRecovery() } catch { recordThrow("failure recovery", error) }
+        do { try await testCancellationAndMissingChecks() } catch { recordThrow("cancellation and checks", error) }
         do { try await testPauseResumeRemoveUndo() } catch { recordThrow("pause resume remove undo", error) }
         do { try await testRoomTargets() } catch { recordThrow("room targets", error) }
         do { try await testChecksEvaluationAndGating() } catch { recordThrow("checks", error) }
@@ -538,6 +552,85 @@ enum BotRoutineChecks {
     }
 
     // MARK: Failure recovery
+
+    static func testCancellationAndMissingChecks() async throws {
+        let base = date("2026-01-01T12:00:00Z")
+        for remove in [true, false] {
+            let fixture = makeFixture()
+            defer { cleanup(fixture.dir) }
+            let suspended = SuspendedFire()
+            let engine = BotRoutineEngine(store: fixture.store, fire: { request in
+                try await suspended.fire(request)
+            })
+            let routine = try await engine.createRoutine(
+                sampleRoutine(name: "Cancel", schedule: intervalSchedule(anchor: base)),
+                now: base.addingTimeInterval(-60)
+            )
+            let tick = Task { try await engine.tick(now: base) }
+            while !(await suspended.started()) { await Task.yield() }
+            if remove {
+                _ = try await engine.removeRoutine(id: routine.id, at: base)
+            } else {
+                var disabled = routine
+                disabled.enabled = false
+                _ = try await engine.updateRoutine(disabled, now: base)
+            }
+            await suspended.release()
+            _ = try await tick.value
+            let current = await engine.routine(id: routine.id)
+            if remove {
+                expect(current == nil, "late failure cannot recreate a removed routine")
+            } else {
+                expect(current?.enabled == false, "late failure cannot enable a disabled routine")
+            }
+            let runs = await engine.runs(routineId: routine.id, limit: -1)
+            expect(!runs.contains(where: { $0.status == .pending }), "late failure cannot enqueue a retry")
+        }
+        do {
+            let fixture = makeFixture()
+            defer { cleanup(fixture.dir) }
+            let recorder = FireRecorder(handler: { _ in throw BotRoutineFireError.provider("retry") })
+            let engine = BotRoutineEngine(store: fixture.store, fire: { request in try await recorder.fire(request) })
+            let routine = try await engine.createRoutine(
+                sampleRoutine(name: "Disable retry", schedule: intervalSchedule(anchor: base)),
+                now: base.addingTimeInterval(-60)
+            )
+            _ = try await engine.tick(now: base)
+            var disabled = routine
+            disabled.enabled = false
+            _ = try await engine.updateRoutine(disabled, now: base)
+            _ = try await engine.tick(now: base.addingTimeInterval(15))
+            let count = await recorder.count()
+            expectEqual(count, 1, "disabling cancels a queued retry")
+        }
+        do {
+            let fixture = makeFixture()
+            defer { cleanup(fixture.dir) }
+            let recorder = FireRecorder()
+            let engine = BotRoutineEngine(store: fixture.store, fire: { request in try await recorder.fire(request) })
+            _ = try await engine.createRoutine(
+                sampleRoutine(name: "Missing checks", schedule: intervalSchedule(anchor: base),
+                              checks: [BotRoutineCheckConfig(kind: .calendar)]),
+                now: base.addingTimeInterval(-60)
+            )
+            let result = try await engine.tick(now: base)
+            let count = await recorder.count()
+            expectEqual(count, 0, "missing check runner never calls the model")
+            expectEqual(result.firedRuns.first?.status, .needsAttention, "missing check runner needs attention")
+        }
+        do {
+            let fixture = makeFixture()
+            defer { cleanup(fixture.dir) }
+            let recorder = FireRecorder()
+            let engine = BotRoutineEngine(store: fixture.store, fire: { request in try await recorder.fire(request) })
+            _ = try await engine.createRoutine(
+                sampleRoutine(name: "Once", schedule: .once(at: base)), now: base.addingTimeInterval(-60)
+            )
+            _ = try await engine.tick(now: base)
+            let count = await recorder.count()
+            expectEqual(count, 1, "automatically disabled one-shot still executes")
+        }
+    }
 
     static func testFailureRecovery() async throws {
         let base = date("2026-01-01T12:00:00Z")

@@ -74,6 +74,7 @@ struct QuickTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<SendPromptResult> & ProvidesDialog {
+        try SessionLockStore.shared.requireShortcutAccess(nil)
         BackgroundKeepAliveManager.shared.setup()
 
         // [T-shortcuts-eager-keepalive] Arm keep-alive BEFORE the ensureSession

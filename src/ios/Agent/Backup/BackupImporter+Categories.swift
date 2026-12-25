@@ -107,10 +107,10 @@ extension BackupImporter {
             // user's directory deleted and not yet replaced if the process died
             // between the two steps — for shared files that is the entire
             // directory.
-            try BackupRestoreJournal.atomicReplace(directory: pair.saved, onto: pair.live)
+            try BackupRestoreJournal.restoreMissingFiles(directory: pair.saved, onto: pair.live)
         }
         for pair in snapshot.files {
-            _ = try? FileManager.default.replaceItemAt(pair.live, withItemAt: pair.saved)
+            try BackupRestoreJournal.restoreSnapshotFile(pair.saved, to: pair.live)
         }
         // A file-level provider rollback only rewrites the JSON on disk; the
         // in-memory store still holds the merged config, so it must be reloaded
@@ -251,6 +251,7 @@ extension BackupImporter {
                     .appendingPathComponent(parts[1], isDirectory: true)
                     .appendingPathComponent(parts[2])
             })
+        report.skipped += files.preserved
         report.filesWritten += files.written
         report.bytesWritten += files.bytes
         report.missingBlobs += files.missingBlobs
@@ -419,6 +420,7 @@ extension BackupImporter {
                 return BotDirectoryLayout.botRoot(for: parts[1])
                     .appendingPathComponent(parts[2])
             })
+        report.skipped += files.preserved
         report.filesWritten = files.written
         report.bytesWritten = files.bytes
         report.missingBlobs = files.missingBlobs
@@ -449,6 +451,7 @@ extension BackupImporter {
                 guard path.hasPrefix("shared/") else { return nil }
                 return base.appendingPathComponent(String(path.dropFirst("shared/".count)))
             })
+        report.skipped += files.preserved
         report.filesWritten = files.written
         report.bytesWritten = files.bytes
         report.missingBlobs = files.missingBlobs
@@ -496,6 +499,7 @@ extension BackupImporter {
                     .appendingPathComponent(parts[1], isDirectory: true)
                     .appendingPathComponent(parts[2])
             })
+        report.skipped += files.preserved
         report.filesWritten = files.written
         report.bytesWritten = files.bytes
         report.missingBlobs = files.missingBlobs
@@ -562,7 +566,12 @@ extension BackupImporter {
                 report.skipped += 1
                 continue
             }
-            try? fm.removeItem(at: to)
+            // Without a trustworthy original timestamp, keep the current
+            // memory when the package contains a different file.
+            if fm.fileExists(atPath: to.path) {
+                report.skipped += 1
+                continue
+            }
             do {
                 try fm.copyItem(at: from, to: to)
                 report.imported += 1
@@ -1069,12 +1078,13 @@ extension BackupImporter {
                          category: BackupCategory,
                          containmentRootOverride: URL? = nil,
                          destinationFor: (String) -> URL?)
-        throws -> (written: Int, bytes: Int64, missingBlobs: Int) {
+        throws -> (written: Int, bytes: Int64, missingBlobs: Int, preserved: Int) {
         let fm = FileManager.default
         var written = 0
         var bytes: Int64 = 0
         var rejectedPaths = 0
         var missingBlobs = 0
+        var preserved = 0
 
         for entry in fileIndex where entry.category == category.rawValue {
             // §3.4 tombstones carry no content by design — counted, not written.
@@ -1126,26 +1136,19 @@ extension BackupImporter {
             try? fm.createDirectory(at: dest.deletingLastPathComponent(),
                                     withIntermediateDirectories: true)
             do {
-                // [review I2] Stage next to the destination and swap, rather
-                // than removeItem-then-copyItem. That pair left the user's file
-                // NON-EXISTENT for the whole duration of the copy, so a jetsam
-                // kill or crash in that window deleted it permanently with
-                // nothing written back. The window was entered once per file,
-                // and `.chats` / `.skills` / `.voiceCorrections` take no
-                // rollback snapshot (snapshotForRollback excludes them so a
-                // merge doesn't have to copy gigabytes aside), so for those
-                // categories launch reconcile had nothing to restore and the
-                // deletion was simply final. Merge idempotency does not help a
-                // file that was deleted and never rewritten.
+                // Merge preserves every existing file, even when an old
+                // package has no trustworthy modification timestamp. Moving
+                // the staged copy without replacing also protects against a
+                // file created between the existence check and the move.
+                if fm.fileExists(atPath: dest.path) {
+                    preserved += 1
+                    continue
+                }
                 let staged = dest.deletingLastPathComponent()
                     .appendingPathComponent(".restore-\(UUID().uuidString).tmp")
-                try? fm.removeItem(at: staged)
+                defer { try? fm.removeItem(at: staged) }
                 try fm.copyItem(at: blob, to: staged)
-                if fm.fileExists(atPath: dest.path) {
-                    _ = try fm.replaceItemAt(dest, withItemAt: staged)
-                } else {
-                    try fm.moveItem(at: staged, to: dest)
-                }
+                try fm.moveItem(at: staged, to: dest)
                 written += 1
                 bytes += entry.size
             } catch {
@@ -1158,7 +1161,7 @@ extension BackupImporter {
         if missingBlobs > 0 {
             logger.error("[Restore] \(category.rawValue): \(missingBlobs) file(s) referenced by the index are MISSING from the package")
         }
-        return (written, bytes, missingBlobs)
+        return (written, bytes, missingBlobs, preserved)
     }
 
     /// Read every shard of a JSONL stream, unwrapping the `t`/`v`/`d` envelope.
