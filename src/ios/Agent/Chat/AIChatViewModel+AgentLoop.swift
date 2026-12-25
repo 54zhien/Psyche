@@ -91,12 +91,12 @@ extension AIChatViewModel {
         var errorDescription: String? { AppLocalized("Could not save this turn. Generation stopped.") }
     }
 
-    func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil) async throws {
+    func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil, fromComposer: Bool? = nil) async throws {
         if activeBotId == BotProfile.defaultMainId && BotStore.shared.needsMainBotAccessChoice {
             throw BotAccessChoiceRequired()
         }
         do {
-            try await runAgentLoopCore(resumingAt: existingMsgIdx, committedBlocks: committedBlocks)
+            try await runAgentLoopCore(resumingAt: existingMsgIdx, committedBlocks: committedBlocks, fromComposer: fromComposer)
         } catch {
             // [T-ctx-measure-outbound] A context-length rejection is the one
             // ground truth that our size estimate was too low (a borrowed ratio
@@ -110,7 +110,7 @@ extension AIChatViewModel {
         }
     }
 
-    private func runAgentLoopCore(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil) async throws {
+    private func runAgentLoopCore(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil, fromComposer: Bool? = nil) async throws {
         // REPRO-DIAG(2026-05-16): bump global round counter and emit a clear
         // BEGIN/END marker so the user can grep `ROUND \d+` to slice the log
         // by attempt. A "round" = one runAgentLoop invocation, which is
@@ -278,8 +278,11 @@ extension AIChatViewModel {
 
         // Add optional text instructions at the shared, per-turn boundary. Do not
         // change any saved persona, request options, provider or model selection.
-        let attendedUI = sessionSource == "room"
-            || (sessionId != nil && sessionId == Self.activeSessionId && !suppressGeneralCompletionNotification)
+        let attendedUI = PsycheUIOptions.attended(
+            composer: fromComposer, room: sessionSource == "room",
+            active: sessionId != nil && sessionId == Self.activeSessionId,
+            silent: suppressGeneralCompletionNotification || programmaticSilentTurn
+        )
         userSystemPrompt += PsycheUIOptions.instruction(
             enabled: UserDefaults.standard.bool(forKey: PsycheUIOptions.key),
             helper: isHelper, source: sessionSource, automated: !attendedUI

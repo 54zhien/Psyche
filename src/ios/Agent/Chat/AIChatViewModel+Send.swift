@@ -646,7 +646,7 @@ extension AIChatViewModel {
             defer { SessionConcurrencyManager.shared.release(slotLease) }
 
             do {
-                try await self.runAgentLoop()
+                try await self.runAgentLoop(fromComposer: usingComposer)
             } catch is CancellationError {
                 logger.info("Agent loop cancelled")
                 self.finishStoppedTurn()

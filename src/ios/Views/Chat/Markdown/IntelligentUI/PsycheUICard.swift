@@ -4,6 +4,13 @@ import Foundation
 enum PsycheUIOptions {
     static let key = "psyche.intelligentUI.enabled.v1"
 
+    /// The first send can reach the agent loop before SwiftUI publishes the
+    /// new active session. Prefer the origin of this turn when it is known.
+    static func attended(composer: Bool?, room: Bool, active: Bool, silent: Bool) -> Bool {
+        if room { return true }
+        return composer ?? (active && !silent)
+    }
+
     static func instruction(enabled: Bool, helper: Bool, source: String?, automated: Bool) -> String {
         guard enabled, !helper, !automated, source != "scheduled" else { return "" }
         return #"""

@@ -229,7 +229,9 @@ extension AIChatViewModel {
             // [T-scheduled-preempt] One take per turn: each scheduled job's fire
             // is its own turn (older piled-up fires of that job coalesced into
             // it); everything else still drains together as before.
+            let fromComposer: Bool
             if self.conversationInputs.hasNewInput {
+                fromComposer = true
                 guard await self.admitConversationInputs(self.conversationInputs.entries) != nil else { continue }
                 guard !Task.isCancelled && !self.userDidCancel else { break }
                 self.programmaticSilentTurn = false
@@ -239,6 +241,7 @@ extension AIChatViewModel {
                 guard let take = self.planQueueTake(at: .turnEnd) else { break }
                 let queued = self.removeQueueTake(take)
                 guard !queued.isEmpty else { continue }
+                fromComposer = queued.contains(where: \.fromComposer)
                 let drainReminder = self.scheduledReminder(for: take, delivered: queued, at: .turnEnd)
                 // [T-loop-reminder-scheduled-exempt] A scheduled fire's poll is an
                 // expected repeat: don't let it count toward a loop warning.
@@ -344,7 +347,7 @@ extension AIChatViewModel {
             }
 
             do {
-                try await self.runAgentLoop()
+                try await self.runAgentLoop(fromComposer: fromComposer)
             } catch is CancellationError {
                 logger.info("Agent loop (queued-drain) cancelled")
                 self.finishStoppedTurn()

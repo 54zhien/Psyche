@@ -124,6 +124,11 @@ struct IntelligentUIChecks {
         precondition(PsycheUIParser.checklist("- [ ] A\n\n- [ ] B", title: "Plan") == nil)
         precondition(PsycheUIParser.checklist(ordinary + "\n" + plainList, title: "Plan") == nil)
 
+        precondition(PsycheUIOptions.attended(composer: true, room: false, active: false, silent: false))
+        precondition(PsycheUIOptions.attended(composer: false, room: true, active: false, silent: true))
+        precondition(!PsycheUIOptions.attended(composer: false, room: false, active: true, silent: false))
+        precondition(!PsycheUIOptions.attended(composer: nil, room: false, active: true, silent: true))
+        precondition(PsycheUIOptions.attended(composer: nil, room: false, active: true, silent: false))
         let instruction = PsycheUIOptions.instruction(enabled: true, helper: false, source: nil, automated: false)
         precondition(instruction.contains("psyche-ui") && instruction.contains("calculator"))
         precondition(PsycheUIOptions.instruction(enabled: false, helper: false, source: nil, automated: false).isEmpty)

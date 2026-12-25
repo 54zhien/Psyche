@@ -606,7 +606,7 @@ do {
           compaction.contains("let seeded = ContextSizeMeter.replayCalibration(samples)"))
     check("the model id is persisted with the pair", store.contains("var calibrationModelId: String? = nil"))
     check("every loop error passes the overflow hook",
-          vm.contains("try await runAgentLoopCore(resumingAt: existingMsgIdx, committedBlocks: committedBlocks)")
+          vm.contains("try await runAgentLoopCore(resumingAt: existingMsgIdx, committedBlocks: committedBlocks, fromComposer: fromComposer)")
           && vm.contains("noteContextOverflow(errorText: text, modelId: nil)"))
     check("the extrapolation valve is once per loop",
           vm.contains("if settle.step == .sendUncalibratedOnce {")
