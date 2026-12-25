@@ -35,7 +35,7 @@ Direct packages declared in `src/ios/Psyche.xcodeproj`:
 | Kingfisher | 8.3.2 (exact) | https://github.com/onevcat/Kingfisher | **MIT** |
 | Yams | 6.0.2 (exact) | https://github.com/jpsim/Yams | **MIT** |
 | swift-collections (DequeModule) | 1.1.4 – <2.0.0 | https://github.com/apple/swift-collections | **Apache-2.0 with Runtime Library Exception** |
-| Pow | 1.0.5 (exact) | https://github.com/EmergeTools/Pow | **MIT** |
+| Pow | 1.0.6 (exact) | https://github.com/EmergeTools/Pow | **MIT** |
 | SwiftCSV | 0.10.0 (exact) | https://github.com/swiftcsv/SwiftCSV | **MIT** |
 | Sentry | 8.55.1 (exact) | https://github.com/getsentry/sentry-cocoa | **MIT** |
 
