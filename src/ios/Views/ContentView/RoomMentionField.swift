@@ -34,6 +34,19 @@ struct RoomMentionField: UIViewRepresentable {
             return max(line, ceil(extra.height > 0 ? max(used.maxY, extra.maxY) : used.maxY))
         }
 
+        // A mention can be taller than the system font and still occupy
+        // exactly one line. Ask TextKit about actual wraps, not pixel height.
+        var hasMultipleLines: Bool {
+            if text.last?.isNewline == true { return true }
+            guard bounds.width > 0, !text.isEmpty else { return false }
+            layoutManager.ensureLayout(for: textContainer)
+            let glyphCount = layoutManager.numberOfGlyphs
+            guard glyphCount > 0 else { return false }
+            var first = NSRange()
+            _ = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &first)
+            return NSMaxRange(first) < glyphCount
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
             guard bounds.width > 0 else { return }
@@ -127,8 +140,8 @@ struct RoomMentionField: UIViewRepresentable {
                                           dark: parent.scheme == .dark)
             }
             parent.draft = draft
-            if let field = textView as? Field, !parent.expanded, field.markedTextRange == nil, field.bounds.width > 0,
-               field.naturalHeight(forWidth: field.bounds.width) > ceil((field.font?.lineHeight ?? 20)) + 1 {
+            if let field = textView as? Field, !parent.expanded,
+               field.markedTextRange == nil, field.hasMultipleLines {
                 parent.onExpand?()
             }
             textView.invalidateIntrinsicContentSize()

@@ -243,7 +243,12 @@ struct ComposerInputRowLayout: Layout {
         let fieldWidth = max(0, fieldRight - fieldX)
 
         let fieldSize = subviews[1].sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil))
-        let height = max(minHeight, textTopInset + fieldSize.height + textBottomInset)
+        // TextKit includes the attachment's descent when measuring a mention.
+        // A single line that fits beside the controls can use their full height
+        // without clipping the caret or moving the bottom of the capsule.
+        let fitsInline = fieldSize.height <= PsycheComposerGeometry.sendSize.height
+        let height = fitsInline ? minHeight : max(minHeight, textTopInset + fieldSize.height + textBottomInset)
+        let fieldTop = fitsInline ? floor((height - fieldSize.height) / 2) : textTopInset
 
         // Controls ride the bottom rail at the capsule's lower corner-arc
         // centres (height - cornerRadius): at the 64pt rest this reproduces the
@@ -261,7 +266,7 @@ struct ComposerInputRowLayout: Layout {
             ),
             field: CGRect(
                 x: fieldX,
-                y: textTopInset,
+                y: fieldTop,
                 width: fieldWidth,
                 height: fieldSize.height
             ),

@@ -79,9 +79,11 @@ final class HomeInteractionTests: XCTestCase {
         app.buttons["fixture.composer.mention"].tap()
         XCTAssertTrue(waitForState(state, label: "0|1|64", in: app))
         captureCard("Single mention at normal height", in: app)
+        let field = app.textViews.firstMatch
+        field.typeText("7")
+        XCTAssertTrue(waitForState(state, label: "0|2|64", in: app))
         app.buttons["fixture.composer.clear"].tap()
         XCTAssertTrue(waitForState(state, label: "0|0|64", in: app))
-        let field = app.textViews.firstMatch
         field.tap()
         field.typeText("\n")
         func reportsExpanded(length: Int) -> Bool {
