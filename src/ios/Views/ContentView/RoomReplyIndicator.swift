@@ -150,7 +150,7 @@ struct RoomReplyIndicator: View {
             PsycheIconView(.chevronDown, size: 18)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: 36, height: 36)
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+                .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

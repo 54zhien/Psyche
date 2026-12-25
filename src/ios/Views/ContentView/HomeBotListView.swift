@@ -15,6 +15,10 @@ enum HomeDockMetrics {
     static let starAvatarSize: CGFloat = 94
     static let starTileWidth: CGFloat = 98
     static let starTileSpacing: CGFloat = 10
+
+    static func avatarRingWidth(for size: CGFloat) -> CGFloat {
+        max(2, min(4, size * 0.09))
+    }
 }
 
 extension ContentView {
@@ -150,7 +154,7 @@ extension ContentView {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+        .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         .accessibilityIdentifier("home.settings")
         .accessibilityLabel(Text("Settings"))
     }
@@ -172,7 +176,7 @@ extension ContentView {
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
                 .clipShape(Circle())
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
@@ -588,7 +592,7 @@ private struct HomeBottomSearchDock: View {
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
                 .clipShape(Circle())
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("Inbox"))
@@ -608,17 +612,15 @@ private struct HomeBottomSearchDock: View {
             // Leave the outer 3 pt of glass exposed. Animate only the inner
             // fill so UIKit keeps the same glass snapshot as the menu closes.
             ZStack {
-                Circle()
-                    .inset(by: 3)
-                    .fill(PsycheColors.glassButtonGold)
-                    .opacity(controls.filter == nil ? 0 : 0.94)
+                PsycheGlassButtonFill(shape: Circle())
+                    .opacity(controls.filter == nil ? 0 : 1)
                 PsycheIconView(systemName: "line.3.horizontal.decrease", size: PsycheIconMetrics.action)
                     .foregroundStyle(controls.filter != nil ? PsycheColors.glassButtonLabel : PsycheColors.iconPrimary)
             }
             .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
             .animation(PsycheMotion.resolved(.easeInOut(duration: 0.18), reduceMotion: reduceMotion),
                        value: controls.filter != nil)
-            .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(Text("Filter"))

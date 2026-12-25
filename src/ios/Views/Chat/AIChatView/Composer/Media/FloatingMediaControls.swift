@@ -18,8 +18,7 @@ import SwiftUI
 enum FloatingGlassControlStyle: Equatable {
     /// Glass control resting on the photo-library sheet surface.
     case standard
-    /// Tinted primary action (Add, Open Settings); falls back to the solid
-    /// primary capsule on earlier systems, matching the home dock CTA.
+    /// A solid primary action (Add, Open Settings) inside a clear glass rim.
     case prominent
     /// White-glyph control floating over the live camera preview.
     case onMedia
@@ -48,16 +47,13 @@ struct FloatingGlassControlModifier<S: InsettableShape>: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
+        if style == .prominent {
             content
-                .glassEffect(resolvedGlass, in: shape)
-                .contentShape(shape)
-        } else if style == .prominent {
+                .background { PsycheGlassButtonFill(shape: shape) }
+                .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: interactive))
+        } else if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
-                .background {
-                    shape.fill(PsycheColors.glassButtonGold)
-                        .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
-                }
+                .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
                 .contentShape(shape)
         } else if reduceTransparency {
             content
@@ -110,17 +106,6 @@ struct FloatingGlassControlModifier<S: InsettableShape>: ViewModifier {
             return Color.black.opacity(colorScheme == .dark ? 0.40 : 0.24)
         }
         return Color.black.opacity(colorScheme == .dark ? 0.32 : 0.14)
-    }
-
-    @available(iOS 26.0, *)
-    private var resolvedGlass: Glass {
-        switch style {
-        case .prominent:
-            let base: Glass = .regular.tint(PsycheColors.glassButtonGold)
-            return interactive ? base.interactive() : base
-        case .standard, .onMedia:
-            return interactive ? .regular.tint(PsycheColors.glassButtonTint).interactive() : .regular
-        }
     }
 }
 

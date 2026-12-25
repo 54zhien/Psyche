@@ -120,10 +120,10 @@ struct ChatSendButton: View {
             if isWaitingToSendVoice {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(PsycheColors.interactivePrimaryLabel)
+                    .tint(PsycheColors.glassButtonLabel)
                     .frame(width: PsycheComposerGeometry.sendSize.width,
                            height: PsycheComposerGeometry.sendSize.height)
-                    .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+                    .background(PsycheColors.glassButtonGold, in: Capsule())
                     .contentShape(ComposerControlHitShape())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("Transcribing, then sending…", comment: "Voice input: status while a tapped Send waits for speech recognition to finish"))
@@ -420,18 +420,17 @@ enum StopConfirmPolicy {
 /// chat composer and group chat rooms so send / queue / stop / round-stop all
 /// keep the same capsule shape instead of morphing circle ↔ ellipse.
 ///
-/// Uses the interactive primary theme tokens: light mode = black ellipse with
-/// a white glyph, dark mode = white ellipse with a dark glyph.
+/// Only the solid capsule inside the glass composer carries the accent.
 struct ComposerSendIcon: View {
     let icon: PsycheIcon
     var enabled: Bool = true
 
     var body: some View {
         PsycheIconView(icon, size: PsycheIconMetrics.prominent)
-            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+            .foregroundStyle(PsycheColors.glassButtonLabel)
             .frame(width: PsycheComposerGeometry.sendSize.width,
                    height: PsycheComposerGeometry.sendSize.height)
-            .background(PsycheColors.interactivePrimaryBg, in: Capsule())
+            .background(PsycheColors.glassButtonGold, in: Capsule())
             .opacity(enabled ? 1 : PsycheMotion.disabledOpacity)
             .contentShape(ComposerControlHitShape())
     }

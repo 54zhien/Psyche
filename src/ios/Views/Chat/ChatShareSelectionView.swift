@@ -757,7 +757,7 @@ private struct ChatShareFloatingButtonSurface: ViewModifier {
         if #available(iOS 26.0, *) {
             content
                 .buttonStyle(.plain)
-                .glassEffect(.regular.tint(PsycheColors.glassButtonTint).interactive(), in: .capsule)
+                .glassEffect(.regular.interactive(), in: .capsule)
         } else {
             content
                 .buttonStyle(.plain)
@@ -808,7 +808,7 @@ private struct ChatShareFormatSwitch: View {
         } label: {
             PsycheLabel(title, systemName: icon, iconSize: 13)
                 .font(.footnote.weight(isOn ? .semibold : .medium))
-                .foregroundStyle(isOn ? Color.accentColor : Color.primary)
+                .foregroundStyle(isOn ? PsycheColors.glassButtonLabel : Color.primary)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 14)
@@ -816,7 +816,7 @@ private struct ChatShareFormatSwitch: View {
                 .background {
                     if isOn {
                         Capsule()
-                            .fill(Color(uiColor: .systemBackground).opacity(0.9))
+                            .fill(PsycheColors.glassButtonGold)
                             .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                             .matchedGeometryEffect(id: "pill", in: pill)
                     }

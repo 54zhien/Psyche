@@ -148,6 +148,7 @@ private struct HomeMotionAvatar: View {
     let size: CGFloat
     let roomID: String?
     @ObservedObject var work: BotWorkMotion
+    var cutoutWidth: CGFloat = 0
     @ObservedObject private var rooms = BotRoomOrchestrator.shared
 
     private var activity: BloubActivity {
@@ -158,8 +159,10 @@ private struct HomeMotionAvatar: View {
     }
 
     var body: some View {
-        BloubAvatar(name: bot.name, size: size, botID: bot.id, activity: activity,
-                    live: roomID == nil || activity != .idle,
+        let phase = activity
+        BloubAvatar(name: bot.name, size: size, botID: bot.id,
+                    ringColor: cutoutWidth > 0 ? .black : nil, ringWidth: cutoutWidth,
+                    activity: phase, live: roomID == nil || phase != .idle,
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
     }
 }
@@ -254,18 +257,19 @@ struct HomeRoomAvatarView: View {
                 }
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, bot in
-                // Erase only the overlap with the portraits already drawn.
-                // The clear gap takes on the live background at this position.
+                let status = statusForBot(bot)
+                let work = BotWorkMotion.home(for: bot)
+                let position = offset(i, count: count)
+                // Stroke the same pose in points. Only its alpha cuts into the
+                // preceding portraits, so the live backdrop shows through.
                 if i > 0 {
-                    BloubAvatar(name: bot.name, size: side, botID: bot.id, live: false,
-                                shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
-                        .scaleEffect(1.09)
-                        .offset(offset(i, count: count))
+                    HomeMotionAvatar(bot: bot, status: status, size: side, roomID: room.id, work: work,
+                                     cutoutWidth: HomeDockMetrics.avatarRingWidth(for: side))
+                        .offset(position)
                         .blendMode(.destinationOut)
                 }
-                HomeMotionAvatar(bot: bot, status: statusForBot(bot), size: side, roomID: room.id,
-                                 work: BotWorkMotion.home(for: bot))
-                    .offset(offset(i, count: count))
+                HomeMotionAvatar(bot: bot, status: status, size: side, roomID: room.id, work: work)
+                    .offset(position)
             }
             if count > 3 {
                 overflow(count: count, side: side, knockout: true).blendMode(.destinationOut)
@@ -310,7 +314,7 @@ private struct HomeRoomOverflowLabel: View {
             let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
             let size = text.size(withAttributes: [.font: font])
             // NSAttributedString expresses stroke width as a percentage of the font size.
-            let stroke: CGFloat = 18
+            let stroke: CGFloat = 26
             let scale = min(1, bounds.width / (size.width + fontSize * stroke / 100))
             let origin = CGPoint(x: -size.width / 2, y: -size.height / 2)
             context.withCGContext { cg in

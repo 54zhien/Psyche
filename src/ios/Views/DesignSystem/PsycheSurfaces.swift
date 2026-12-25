@@ -147,29 +147,33 @@ struct PsycheLiquidGlassContainer<Content: View>: View {
     }
 }
 
+/// The glass stays clear around the solid face, including on older systems.
+struct PsycheGlassButtonFill<S: InsettableShape>: View {
+    let shape: S
+
+    var body: some View {
+        shape.inset(by: 3)
+            .fill(PsycheColors.glassButtonGold)
+            .allowsHitTesting(false)
+    }
+}
+
 struct PsycheFloatingGlassSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
     var interactive: Bool = true
-    var prominent = false
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        let gold = interactive && tint != nil
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
-                .background { if gold { shape.fill(PsycheColors.goldReflection) } }
                 .glassEffect(resolvedGlass, in: shape)
                 .contentShape(shape)
-        } else if reduceTransparency || prominent {
+        } else if reduceTransparency {
             content
-                .background {
-                    shape.fill(PsycheColors.bgElevatedPrimary)
-                    if let tint { shape.fill(tint) }
-                    if gold { shape.fill(PsycheColors.goldReflection) }
-                }
+                .background(tint ?? PsycheColors.bgElevatedPrimary, in: shape)
                 .overlay {
                     shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
                         .allowsHitTesting(false)
@@ -177,12 +181,12 @@ struct PsycheFloatingGlassSurface<S: InsettableShape>: ViewModifier {
                 .contentShape(shape)
         } else {
             content
-                .background {
-                    shape.fill(.ultraThinMaterial)
+                .background(.ultraThinMaterial, in: shape)
+                .overlay {
                     if let tint {
-                        shape.fill(tint.opacity(gold ? 1 : (colorScheme == .dark ? 0.24 : 0.18)))
+                        shape.fill(tint.opacity(colorScheme == .dark ? 0.24 : 0.18))
+                            .allowsHitTesting(false)
                     }
-                    if gold { shape.fill(PsycheColors.goldReflection) }
                 }
                 .overlay {
                     shape.strokeBorder(

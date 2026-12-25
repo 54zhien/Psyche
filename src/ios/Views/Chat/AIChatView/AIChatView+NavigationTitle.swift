@@ -15,7 +15,7 @@ extension AIChatView {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
             .accessibilityLabel(Text("Back"))
             .accessibilityIdentifier("chat.back")
 
@@ -30,7 +30,7 @@ extension AIChatView {
             } else {
                 trailingMenuButton(speed: speed)
                     .frame(width: 44, height: 44)
-                    .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
                     .accessibilityIdentifier("chat.menu")
             }
         }
@@ -223,7 +223,7 @@ private struct NovaModelPillSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
-                .glassEffect(.regular.tint(PsycheColors.glassButtonTint).interactive(), in: .capsule)
+                .glassEffect(.regular.interactive(), in: .capsule)
                 .overlay {
                     Capsule()
                         .fill(Color.red.opacity(0.35 * fallbackPulseOpacity))

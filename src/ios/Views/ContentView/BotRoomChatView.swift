@@ -406,7 +406,7 @@ struct BotRoomChatView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
-            .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
             .accessibilityLabel(Text("Back"))
 
             VStack(spacing: 1) {
@@ -430,7 +430,7 @@ struct BotRoomChatView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
-            .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
             .disabled(room == nil)
             .accessibilityLabel(Text("Room Settings"))
             .accessibilityIdentifier("room.settings")
@@ -588,7 +588,7 @@ struct BotRoomChatView: View {
                         .opacity(isHeld ? 0.6 : 1.0)
                         .padding(.horizontal, PsycheSpacing.smPlus)
                         .padding(.vertical, PsycheSpacing.xsPlus)
-                        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: PsycheColors.glassButtonTint))
+                        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                 }
@@ -798,10 +798,10 @@ struct BotRoomChatView: View {
         Group {
             if isWaitingToSendVoice {
                 ZStack {
-                    Capsule().fill(PsycheColors.interactivePrimaryBg)
+                    Capsule().fill(PsycheColors.glassButtonGold)
                     ProgressView()
                         .controlSize(.small)
-                        .tint(PsycheColors.interactivePrimaryLabel)
+                        .tint(PsycheColors.glassButtonLabel)
                 }
                 .frame(
                     width: PsycheComposerGeometry.sendSize.width,
