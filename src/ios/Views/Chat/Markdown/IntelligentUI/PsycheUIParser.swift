@@ -10,7 +10,27 @@ enum PsycheUIParser {
     }
 
     static func candidate(_ text: String) -> Bool {
-        text.utf8.count <= 128 * 1024 && (text.contains("psyche-ui") || text.contains("- [ ] "))
+        text.utf8.count <= 128 * 1024 && (text.contains("- [ ] ") ||
+            (text.contains("psyche-ui") && (text.contains("```") || text.contains("~~~"))))
+    }
+
+    /// Only interactive rows need to bypass the normal stable Markdown height cache.
+    static func needsInteractiveLayout(_ text: String, enabled: Bool) -> Bool {
+        guard enabled, candidate(text) else { return false }
+        if checklist(text, title: "Checklist") != nil { return true }
+        return parts(text).contains { part in
+            if case .card = part { return true }
+            return false
+        }
+    }
+
+    /// Loading a long reply can move its introductory prose to another
+    /// collection-view cell. Only preceding cards contribute to the ordinal.
+    static func cardCount<S: Sequence>(_ parts: S) -> Int where S.Element == Part {
+        parts.reduce(0) { total, part in
+            if case .card = part { return total + 1 }
+            return total
+        }
     }
 
     static func parts(_ text: String, streaming: Bool = false) -> [Part] {

@@ -202,8 +202,9 @@ struct ChatShareCellContent: View {
                             }
                         }
                     } else {
+                        // Static exports cannot expand a card. Preserve the complete original reply.
                         AssistantBlockView(block: block, message: message, isActiveMessage: false,
-                                           highlightedBlockId: .constant(nil), detailBlock: .constant(nil))
+                                           allowsIntelligentUI: false, highlightedBlockId: .constant(nil), detailBlock: .constant(nil))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

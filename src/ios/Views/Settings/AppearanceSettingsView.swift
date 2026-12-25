@@ -135,6 +135,9 @@ struct AppearanceSettingsView: View {
                     .tint(.green)
                     .settingsNovaControlRow()
                     .accessibilityIdentifier("psyche-ui-enabled")
+                    .onChange(of: intelligentUI) { _ in
+                        NotificationCenter.default.post(name: .psycheUISettingChanged, object: nil)
+                    }
                 PsycheSettingsNovaDivider()
                 PsycheSettingsNovaNavRow("Interactive examples", systemImage: "rectangle.grid.1x2") {
                     PsycheUIExamples()

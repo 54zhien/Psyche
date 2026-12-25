@@ -62,12 +62,39 @@ extension CollectionViewMessageListV3.Coordinator {
                 .sink { [weak self] event in
                     guard let self, let mid = event.object as? UUID, let bid = event.userInfo?["block"] as? UUID,
                           let ip = self.dataSource?.indexPath(for: .assistantBlock(mid, bid)),
-                          let layout = self.viewController?.messageListLayout,
-                          let cell = self.viewController?.collectionView.cellForItem(at: ip) as? SelfSizingCell else { return }
-                    cell.clearCachedHeight()
+                          let controller = self.viewController, let layout = controller.messageListLayout else { return }
                     layout.invalidateHeight(at: ip.item)
                     layout.clearPrecalcHeight(at: ip.item)
-                    cell.contentView.invalidateIntrinsicContentSize()
+                    if let cell = controller.collectionView.cellForItem(at: ip) as? SelfSizingCell {
+                        cell.clearCachedHeight()
+                        cell.contentView.invalidateIntrinsicContentSize()
+                    }
+                    layout.invalidateLayout()
+                }
+                .store(in: &subscriptions)
+
+            // A settings change can happen while the chat is off screen. Only
+            // reconfigure the rows that can switch between cards and Markdown.
+            NotificationCenter.default.publisher(for: .psycheUISettingChanged)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak vm] _ in
+                    guard let self, let vm, let ds = self.dataSource, let controller = self.viewController,
+                          let layout = controller.messageListLayout else { return }
+                    var snapshot = ds.snapshot()
+                    let items = snapshot.itemIdentifiers.filter { item in
+                        guard case .assistantBlock(let mid, let bid) = item,
+                              let index = self.messageIndex[mid], vm.messages.indices.contains(index),
+                              let block = vm.messages[index].blocks.first(where: { $0.id == bid }),
+                              block.kind == .text, PsycheUIParser.candidate(block.content),
+                              let ip = ds.indexPath(for: item) else { return false }
+                        layout.invalidateHeight(at: ip.item)
+                        layout.clearPrecalcHeight(at: ip.item)
+                        (controller.collectionView.cellForItem(at: ip) as? SelfSizingCell)?.clearCachedHeight()
+                        return true
+                    }
+                    guard !items.isEmpty else { return }
+                    snapshot.reconfigureItems(items)
+                    ds.apply(snapshot, animatingDifferences: false)
                     layout.invalidateLayout()
                 }
                 .store(in: &subscriptions)

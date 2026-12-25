@@ -42,8 +42,8 @@ final class BotRoomReplyLinks {
     }
 
     @discardableResult
-    func record(roomId: String, replyId: String, triggerId: String) -> Bool {
-        guard !roomId.isEmpty, !replyId.isEmpty, !triggerId.isEmpty, replyId != triggerId,
+    func record(roomId: String, replyId: String, triggerId: String, passIndex: Int) -> Bool {
+        guard passIndex == 1, !roomId.isEmpty, !replyId.isEmpty, !triggerId.isEmpty, replyId != triggerId,
               var links = load() else { return false }
         let room = digest([roomId])
         let reply = digest([roomId, replyId])

@@ -317,10 +317,10 @@ struct BotRoomChatView: View {
             }
         }
         .sheet(item: $replyComparison) { selection in
-            RoomReplyComparisonView(candidates: comparisonCandidates, initialIDs: selection.ids) { message in
-                replyComparison = nil
-                appendComparisonFollowUp(for: message)
-            }
+            RoomReplyComparisonView(
+                candidates: comparisonCandidates, initialIDs: selection.ids,
+                canFollowUp: canDraftFollowUp, onFollowUp: appendComparisonFollowUp
+            )
         }
         .onChange(of: intelligentUI) { _ in refreshComparisonGroups(loadedRoomMessages) }
         .onChange(of: orchestrator.roomReplyLinkRevision) { _ in refreshComparisonGroups(loadedRoomMessages) }
@@ -1219,10 +1219,15 @@ struct BotRoomChatView: View {
     }
 
     @MainActor
-    private func appendComparisonFollowUp(for message: BotRoomMessage) {
+    private func canDraftFollowUp(_ message: BotRoomMessage) -> Bool {
         guard message.roomId == roomId, !voiceInputActive, !isWaitingToSendVoice,
-              let bot = botStore.bot(id: message.senderId), !bot.isPrivate,
-              memberBots.contains(where: { $0.id == bot.id }) else { return }
+              let bot = botStore.bot(id: message.senderId), !bot.isPrivate else { return false }
+        return memberBots.contains(where: { $0.id == bot.id })
+    }
+
+    @MainActor
+    private func appendComparisonFollowUp(for message: BotRoomMessage) {
+        guard canDraftFollowUp(message), let bot = botStore.bot(id: message.senderId) else { return }
         draft.appendComparisonPrompt(
             RoomMentionAttachment(RoomMention(bot), portrait: portraits[bot.id], dark: scheme == .dark),
             text: AppLocalized("Please expand on your previous answer.")

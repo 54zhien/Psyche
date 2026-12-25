@@ -21,6 +21,7 @@ struct RoomComparisonSelection: Identifiable {
 /// never sends a message. The caller inserts a follow-up into the existing draft.
 struct RoomReplyComparisonView: View {
     let candidates: [BotRoomMessage]
+    let canFollowUp: (BotRoomMessage) -> Bool
     let onFollowUp: (BotRoomMessage) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<String>
@@ -28,7 +29,10 @@ struct RoomReplyComparisonView: View {
     @State private var filter = ""
     @State private var sortByName = false
 
-    init(candidates: [BotRoomMessage], initialIDs: [String], onFollowUp: @escaping (BotRoomMessage) -> Void) {
+    init(candidates: [BotRoomMessage], initialIDs: [String],
+         canFollowUp: @escaping (BotRoomMessage) -> Bool = { _ in true },
+         onFollowUp: @escaping (BotRoomMessage) -> Void) {
+        self.canFollowUp = canFollowUp
         self.candidates = candidates
         self.onFollowUp = onFollowUp
         _selected = State(initialValue: Set(initialIDs))
@@ -117,6 +121,7 @@ struct RoomReplyComparisonView: View {
                                         Label("Draft a follow-up", systemImage: "arrowshape.turn.up.right")
                                     }
                                     .buttonStyle(.bordered)
+                                    .disabled(!canFollowUp(message))
                                     .accessibilityIdentifier("psyche-ui-room-ask-\(message.id)")
                                 }
                                 .padding(16)

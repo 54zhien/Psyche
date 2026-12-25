@@ -6,14 +6,16 @@ import Combine
 struct PsycheUIResponse<Markdown: View>: View {
     let text: String
     let scope: String
+    let precedingCards: Int
     var streaming = false
     var onResize: (() -> Void)?
     @ViewBuilder var markdown: (String) -> Markdown
 
-    init(text: String, scope: String, streaming: Bool = false, onResize: (() -> Void)? = nil,
+    init(text: String, scope: String, precedingCards: Int = 0, streaming: Bool = false, onResize: (() -> Void)? = nil,
          @ViewBuilder markdown: @escaping (String) -> Markdown) {
         self.text = text
         self.scope = scope
+        self.precedingCards = precedingCards
         self.streaming = streaming
         self.onResize = onResize
         self.markdown = markdown
@@ -24,60 +26,63 @@ struct PsycheUIResponse<Markdown: View>: View {
     @State private var showList = false
 
     var body: some View {
-        Group {
-            if enabled {
-                let parts = PsycheUIParser.parts(text, streaming: streaming)
-                if parts.count == 1, case .markdown = parts[0] {
-                    markdownWithOptionalList
+        if enabled, PsycheUIParser.candidate(text) {
+            interactiveResponse
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: Int.self) { geometry in
+                    Int(geometry.size.height.rounded(.up))
+                } action: { _ in
+                    onResize?()
+                }
+        } else {
+            markdown(text)
+        }
+    }
+
+    @ViewBuilder private var interactiveResponse: some View {
+        let parts = PsycheUIParser.parts(text, streaming: streaming)
+        if parts.count == 1, case .markdown = parts[0] {
+            markdownWithOptionalList
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                if original {
+                    markdown(text)
                 } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if original {
-                            markdown(text)
-                        } else {
-                            ForEach(parts.indices, id: \.self) { index in
-                                switch parts[index] {
-                                case .markdown(let value):
-                                    markdown(value)
-                                case .pending:
-                                    HStack(spacing: 8) {
-                                        ProgressView().controlSize(.small)
-                                        Text("Preparing interactive reply…")
-                                    }.font(.footnote).foregroundStyle(.secondary)
-                                case .card(let card, let json):
-                                    localCard(card, index: index, payload: json)
-                                }
-                            }
-                        }
-                        if !streaming {
-                            Button {
-                                original.toggle()
-                            } label: {
-                                if original { Label("Show interactive reply", systemImage: "rectangle.grid.1x2") }
-                                else { Label("Show original reply", systemImage: "text.alignleft") }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("psyche-ui-original")
+                    ForEach(parts.indices, id: \.self) { index in
+                        switch parts[index] {
+                        case .markdown(let value):
+                            markdown(value)
+                        case .pending:
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("Preparing interactive reply…")
+                            }.font(.footnote).foregroundStyle(.secondary)
+                        case .card(let card, let json):
+                            let ordinal = precedingCards + PsycheUIParser.cardCount(parts.prefix(index))
+                            localCard(card, index: ordinal, payload: json)
                         }
                     }
                 }
-            } else {
-                markdown(text)
+                if !streaming {
+                    Button {
+                        original.toggle()
+                    } label: {
+                        if original { Label("Show interactive reply", systemImage: "rectangle.grid.1x2") }
+                        else { Label("Show original reply", systemImage: "text.alignleft") }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("psyche-ui-original")
+                }
             }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: Int.self) { geometry in
-            Int(geometry.size.height.rounded(.up))
-        } action: { _ in
-            onResize?()
         }
     }
 
     @ViewBuilder private var markdownWithOptionalList: some View {
         if !streaming, let list = PsycheUIParser.checklist(text, title: String(localized: "Checklist")) {
             VStack(alignment: .leading, spacing: 8) {
-                if showList { localCard(list, index: 0, payload: text) }
+                if showList { localCard(list, index: 0, payload: list.items.map(\.label).joined(separator: "\n")) }
                 else { markdown(text) }
                 Button {
                     showList.toggle()

@@ -4,6 +4,7 @@ import Combine
 // MARK: - Assistant Block View (individual block — isolated invalidation)
 
 extension Notification.Name {
+    static let psycheUISettingChanged = Notification.Name("PsycheUISettingChanged")
     static let psycheUIBlockResized = Notification.Name("PsycheUIBlockResized")
 }
 
@@ -11,6 +12,7 @@ struct AssistantBlockView: View {
     @ObservedObject var block: AssistantBlock
     @ObservedObject var message: ChatMessage
     let isActiveMessage: Bool
+    var allowsIntelligentUI = true
     var commandStartTime: Date?
     var onStop: (() -> Void)?
     var onTapBlank: ((CGPoint) -> Void)?
@@ -137,11 +139,22 @@ struct AssistantBlockView: View {
         }
     }
 
+    private var precedingCards: Int {
+        guard let source = block.interactiveSource, message.blocks.count > 1 else { return 0 }
+        return message.blocks.prefix(while: { $0.id != block.id }).reduce(0) { count, prior in
+            guard prior.kind == .text, prior.interactiveSource == source,
+                  PsycheUIParser.candidate(prior.content) else { return count }
+            return count + PsycheUIParser.cardCount(PsycheUIParser.parts(prior.content))
+        }
+    }
+
     @ViewBuilder
     private var textBlockView: some View {
-        if PsycheUIParser.candidate(block.content) {
+        if allowsIntelligentUI, PsycheUIParser.candidate(block.content),
+           UserDefaults.standard.bool(forKey: PsycheUIOptions.key) {
             let scope = block.interactiveSource.map { "chat:\($0)" } ?? ""
-            PsycheUIResponse(text: block.content, scope: scope, streaming: isActiveMessage, onResize: {
+            PsycheUIResponse(text: block.content, scope: scope, precedingCards: precedingCards,
+                             streaming: isActiveMessage, onResize: {
                 NotificationCenter.default.post(name: .psycheUIBlockResized, object: message.id,
                                                 userInfo: ["block": block.id])
             }) { value in

@@ -48,10 +48,19 @@ struct IntelligentUIChecks {
         let mixed = "Before\n\n" + block(chart) + "\n\nBetween\n\n" + block(checklist) + "\n\nAfter"
         let parts = PsycheUIParser.parts(mixed)
         precondition(cardCount(parts) == 2 && parts.count == 5)
+        precondition(PsycheUIParser.cardCount(parts.prefix(1)) == 0)
+        precondition(PsycheUIParser.cardCount(parts.prefix(3)) == 1)
+        let firstSegment = PsycheUIParser.parts("Before\n\n" + block(chart))
+        precondition(PsycheUIParser.cardCount(firstSegment) == PsycheUIParser.cardCount(parts.prefix(3)))
         if case .markdown(let before) = parts[0] { precondition(before.contains("Before")) }
         else { preconditionFailure("Missing leading Markdown") }
         if case .markdown(let after) = parts[4] { precondition(after.contains("After")) }
         else { preconditionFailure("Missing trailing Markdown") }
+        precondition(!PsycheUIParser.needsInteractiveLayout(block(chart), enabled: false))
+        precondition(!PsycheUIParser.needsInteractiveLayout("- [ ] A\n- [ ] B", enabled: false))
+        precondition(!PsycheUIParser.needsInteractiveLayout(block("bad json"), enabled: true))
+        precondition(PsycheUIParser.needsInteractiveLayout(block(chart), enabled: true))
+        precondition(PsycheUIParser.needsInteractiveLayout("- [ ] A\n- [ ] B", enabled: true))
         let unfinished = "Before\n" + fence + "psyche-ui\n" + String(chart.prefix(15))
         let streaming = PsycheUIParser.parts(unfinished, streaming: true)
         precondition(streaming.count == 2 && streaming.last == .pending)

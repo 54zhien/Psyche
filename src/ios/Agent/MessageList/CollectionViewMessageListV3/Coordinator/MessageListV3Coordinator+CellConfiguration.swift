@@ -288,7 +288,9 @@ extension CollectionViewMessageListV3.Coordinator {
                           let index = messageIndex[mid], messages.indices.contains(index),
                           let block = messages[index].blocks.first(where: { $0.id == bid }),
                           block.kind == .text else { return false }
-                    return PsycheUIParser.candidate(block.content)
+                    return PsycheUIParser.needsInteractiveLayout(
+                        block.content, enabled: UserDefaults.standard.bool(forKey: PsycheUIOptions.key)
+                    )
                 }()
                 let isStreamingCell = isLiveCompactRow || interactive
                     || (itemMsgId.map { liveAssistantIds(in: messages, isProcessing: vm.isProcessing).contains($0) } ?? false)
