@@ -111,7 +111,7 @@ enum PsycheMetrics {
     }
 
     enum Settings {
-        static let sectionGap: CGFloat = 22
+        static let sectionGap = PsycheSpacing.xxxl
         static let sectionRadius = PsycheRadius.section
         static let rowMinHeight = PsycheControlHeight.settingsRow
         static let rowPaddingV = PsycheSpacing.lg

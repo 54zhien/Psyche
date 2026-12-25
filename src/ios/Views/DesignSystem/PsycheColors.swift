@@ -68,6 +68,12 @@ enum PsycheUIColors {
 
     // MARK: - Interactive
 
+    // Match the launch artwork's gold falloff against the lighter home canvas.
+    static let ambientGold = dynamic(light: 0xDDB169, dark: 0xDEAD65)
+    // Glass and canvas have independent palettes. Only buttons catch the gold reflection.
+    static let glassButtonTint = dynamic(light: 0xB5822D, lightAlpha: 0.33, dark: 0xD7A84F, darkAlpha: 0.40)
+    static let glassButtonGold = dynamic(light: 0xD3A64E, dark: 0xE3BE70)
+    static let glassButtonLabel = rgb(0x25190C, alpha: 1)
     static let interactivePrimaryBg = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let interactivePrimaryLabel = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
     static let interactiveSecondaryBg = dynamic(light: 0xF3F3F3, dark: 0x303030)
@@ -140,6 +146,17 @@ enum PsycheColors {
 
     // MARK: - Interactive
 
+    static let glassButtonTint = Color(uiColor: PsycheUIColors.glassButtonTint)
+    static let glassButtonGold = Color(uiColor: PsycheUIColors.glassButtonGold)
+    static let glassButtonLabel = Color(uiColor: PsycheUIColors.glassButtonLabel)
+    static let goldReflection = LinearGradient(stops: [
+        .init(color: Color(red: 1, green: 0.95, blue: 0.77).opacity(0.34), location: 0),
+        .init(color: Color(red: 1, green: 0.88, blue: 0.59).opacity(0.13), location: 0.22),
+        .init(color: Color(red: 0.49, green: 0.30, blue: 0.09).opacity(0.10), location: 0.40),
+        .init(color: .clear, location: 0.58),
+        .init(color: Color(red: 1, green: 0.94, blue: 0.73).opacity(0.22), location: 0.82),
+        .init(color: Color(red: 0.60, green: 0.40, blue: 0.12).opacity(0.12), location: 1)
+    ], startPoint: .topLeading, endPoint: .bottomTrailing)
     static let interactivePrimaryBg = Color(uiColor: PsycheUIColors.interactivePrimaryBg)
     static let interactivePrimaryLabel = Color(uiColor: PsycheUIColors.interactivePrimaryLabel)
     static let interactiveSecondaryBg = Color(uiColor: PsycheUIColors.interactiveSecondaryBg)

@@ -27,7 +27,7 @@ enum FloatingGlassControlStyle: Equatable {
     var foregroundColor: Color {
         switch self {
         case .standard: return PsycheColors.textPrimary
-        case .prominent: return PsycheColors.interactivePrimaryLabel
+        case .prominent: return PsycheColors.glassButtonLabel
         case .onMedia: return .white
         }
     }
@@ -55,7 +55,7 @@ struct FloatingGlassControlModifier<S: InsettableShape>: ViewModifier {
         } else if style == .prominent {
             content
                 .background {
-                    shape.fill(PsycheColors.interactivePrimaryBg)
+                    shape.fill(PsycheColors.glassButtonGold)
                         .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
                 }
                 .contentShape(shape)
@@ -116,10 +116,10 @@ struct FloatingGlassControlModifier<S: InsettableShape>: ViewModifier {
     private var resolvedGlass: Glass {
         switch style {
         case .prominent:
-            let base: Glass = .regular.tint(PsycheColors.interactivePrimaryBg)
+            let base: Glass = .regular.tint(PsycheColors.glassButtonGold)
             return interactive ? base.interactive() : base
         case .standard, .onMedia:
-            return interactive ? .regular.interactive() : .regular
+            return interactive ? .regular.tint(PsycheColors.glassButtonTint).interactive() : .regular
         }
     }
 }

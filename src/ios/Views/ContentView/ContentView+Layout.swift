@@ -60,6 +60,9 @@ extension ContentView {
                 }
         }
         .appFontScale()
+        .overlay {
+            PsycheLaunchHandoff(loaded: didInitialLoad, isHome: navigationPath.isEmpty)
+        }
     }
 
     private func pushedSessionChat(_ id: String) -> some View {

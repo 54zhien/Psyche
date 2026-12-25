@@ -109,7 +109,7 @@ struct BrowserSheetView: View {
                                 PsycheIconView(.collapse, size: 16)
                                     .foregroundStyle(PsycheColors.textPrimary)
                                     .frame(width: BrowserGlassMetrics.topCapsuleHeight, height: BrowserGlassMetrics.topCapsuleHeight)
-                                    .modifier(PsycheFloatingGlassSurface(shape: Circle()))
+                                    .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
                             }
                             .buttonStyle(PsychePressableButtonStyle())
                             .accessibilityLabel(Text("Exit Fullscreen"))
@@ -251,7 +251,7 @@ struct BrowserSheetView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(PsycheColors.textPrimary)
                         .frame(width: size, height: size)
-                        .modifier(PsycheFloatingGlassSurface(shape: Circle()))
+                        .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .disabled(isAgentBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
@@ -264,7 +264,7 @@ struct BrowserSheetView: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(PsycheColors.textPrimary)
                         .frame(width: size, height: size)
-                        .modifier(PsycheFloatingGlassSurface(shape: Circle()))
+                        .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .disabled(isAgentBusy)
@@ -277,7 +277,7 @@ struct BrowserSheetView: View {
                     .foregroundStyle(PsycheColors.textPrimary)
                     .padding(.horizontal, 12)
                     .frame(height: size)
-                    .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
+                    .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: PsycheColors.glassButtonTint))
                     .buttonStyle(PsychePressableButtonStyle())
             }
         }
@@ -354,7 +354,7 @@ struct BrowserSheetView: View {
         .foregroundStyle(PsycheColors.textPrimary)
         .padding(.horizontal, 8)
         .frame(height: BrowserGlassMetrics.bottomCapsuleHeight)
-        .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: PsycheColors.glassButtonTint))
     }
 
     private var bottomReloadFullscreenCapsule: some View {
@@ -401,7 +401,7 @@ struct BrowserSheetView: View {
         .foregroundStyle(PsycheColors.textPrimary)
         .padding(.horizontal, 8)
         .frame(height: BrowserGlassMetrics.bottomCapsuleHeight)
-        .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: PsycheColors.glassButtonTint))
     }
 
     // MARK: - Floating Tab Bar
@@ -459,7 +459,7 @@ struct BrowserSheetView: View {
             .frame(height: BrowserGlassMetrics.tabCapsuleHeight)
             .modifier(PsycheFloatingGlassSurface(
                 shape: Capsule(),
-                tint: isSelected ? PsycheColors.textAccent.opacity(0.28) : nil
+                tint: isSelected ? PsycheColors.glassButtonGold.opacity(0.60) : PsycheColors.glassButtonTint
             ))
         }
         .buttonStyle(PsychePressableButtonStyle())

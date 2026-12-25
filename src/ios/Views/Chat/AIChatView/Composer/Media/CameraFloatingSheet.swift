@@ -1149,7 +1149,7 @@ struct CameraFloatingSheet: View {
                 } label: {
                     Text("Open Settings")
                         .font(PsycheTypography.labelLarge)
-                        .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                        .foregroundStyle(PsycheColors.glassButtonLabel)
                         .padding(.horizontal, PsycheSpacing.xl)
                         .frame(minHeight: FloatingSheetMetrics.controlHitSize)
                         .floatingGlassControl(in: Capsule(), style: .prominent)

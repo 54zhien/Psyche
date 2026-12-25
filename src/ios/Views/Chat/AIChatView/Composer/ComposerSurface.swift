@@ -329,7 +329,7 @@ struct FloatingCircleButtonSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
-                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffect(.regular.tint(PsycheColors.glassButtonTint).interactive(), in: .circle)
                 .contentShape(Circle())
         } else {
             content

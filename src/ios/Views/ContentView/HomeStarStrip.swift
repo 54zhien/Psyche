@@ -74,7 +74,7 @@ struct HomeStarStrip: View {
         let main = bot.isMain || bot.id == BotProfile.defaultMainId
         return HomeStarTile(title: bot.name, action: { onOpenBot(bot) }) {
             HomeBotPortrait(bot: bot, status: statusForBot(bot), size: HomeDockMetrics.starAvatarSize)
-                .overlay(alignment: .bottomTrailing) { HomeStarBadge() }
+                .modifier(HomeStarBadgeModifier())
                 .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
         }
         .accessibilityIdentifier("home.star." + bot.id)
@@ -100,7 +100,7 @@ struct HomeStarStrip: View {
                 size: HomeDockMetrics.starAvatarSize
             )
             .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
-            .overlay(alignment: .bottomTrailing) { HomeStarBadge() }
+            .modifier(HomeStarBadgeModifier())
         }
         .contextMenu {
             HomeRoomContextMenu(
@@ -147,7 +147,6 @@ private struct HomeMotionAvatar: View {
     let status: HomeFilterKind
     let size: CGFloat
     let roomID: String?
-    let ringWidth: CGFloat
     @ObservedObject var work: BotWorkMotion
     @ObservedObject private var rooms = BotRoomOrchestrator.shared
 
@@ -159,7 +158,7 @@ private struct HomeMotionAvatar: View {
     }
 
     var body: some View {
-        BloubAvatar(name: bot.name, size: size, botID: bot.id, ringWidth: ringWidth, activity: activity,
+        BloubAvatar(name: bot.name, size: size, botID: bot.id, activity: activity,
                     live: roomID == nil || activity != .idle,
                     shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
     }
@@ -171,15 +170,33 @@ struct HomeBotPortrait: View {
     let size: CGFloat
     @ObservedObject private var badges = SessionBadgeStore.shared
 
+    private var unread: Bool {
+        bot.activeSessionId.map { badges.hasUnread(for: $0) } ?? false
+    }
+
     var body: some View {
-        HomeMotionAvatar(bot: bot, status: status, size: size, roomID: nil,
-                         ringWidth: 0, work: BotWorkMotion.home(for: bot))
+        HomeMotionAvatar(bot: bot, status: status, size: size, roomID: nil, work: BotWorkMotion.home(for: bot))
             .overlay(alignment: .topLeading) {
-                if let id = bot.activeSessionId, badges.hasUnread(for: id) {
+                if unread {
+                    Circle().fill(.white)
+                        .frame(width: size * 0.17 + 5, height: size * 0.17 + 5)
+                        .offset(x: size * 0.04, y: size * 0.04)
+                        .blendMode(.destinationOut)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if status == .scheduled {
+                    Circle().fill(.white)
+                        .frame(width: 12, height: 12)
+                        .blendMode(.destinationOut)
+                }
+            }
+            .compositingGroup()
+            .overlay(alignment: .topLeading) {
+                if unread {
                     Circle().fill(Color.blue)
                         .frame(width: size * 0.17, height: size * 0.17)
                         .padding(2.5)
-                        .background(PsycheColors.bgCanvas, in: Circle())
                         .offset(x: size * 0.04, y: size * 0.04)
                         .accessibilityLabel(Text("Unread"))
                 }
@@ -190,7 +207,21 @@ struct HomeBotPortrait: View {
     }
 }
 
-/// The opaque disk also covers the tips between the five points of the star.
+/// The cutout exposes the real backdrop around the badge.
+private struct HomeStarBadgeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottomTrailing) {
+                Circle().fill(.white)
+                    .frame(width: 29, height: 29)
+                    .offset(x: -2, y: -2)
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
+            .overlay(alignment: .bottomTrailing) { HomeStarBadge() }
+    }
+}
+
 private struct HomeStarBadge: View {
     var body: some View {
         PsycheIconView(.starFilled, size: 12)
@@ -198,7 +229,6 @@ private struct HomeStarBadge: View {
             .frame(width: 21, height: 21)
             .background(Color.orange, in: Circle())
             .padding(4)
-            .background(PsycheColors.bgCanvas, in: Circle())
             .offset(x: -2, y: -2)
             .accessibilityHidden(true)
     }
@@ -224,21 +254,34 @@ struct HomeRoomAvatarView: View {
                 }
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, bot in
-                let status = statusForBot(bot)
-                HomeMotionAvatar(bot: bot, status: status, size: side, roomID: room.id,
-                                 ringWidth: count > 1 ? HomeDockMetrics.avatarRingWidth(for: side) : 0,
+                // Erase only the overlap with the portraits already drawn.
+                // The clear gap takes on the live background at this position.
+                if i > 0 {
+                    BloubAvatar(name: bot.name, size: side, botID: bot.id, live: false,
+                                shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                        .scaleEffect(1.09)
+                        .offset(offset(i, count: count))
+                        .blendMode(.destinationOut)
+                }
+                HomeMotionAvatar(bot: bot, status: statusForBot(bot), size: side, roomID: room.id,
                                  work: BotWorkMotion.home(for: bot))
                     .offset(offset(i, count: count))
             }
             if count > 3 {
-                HomeRoomOverflowLabel(count: count - 3, fontSize: size * 0.27)
-                    .frame(width: side, height: side)
-                    .offset(offset(3, count: count))
-                    .offset(y: size >= HomeDockMetrics.starAvatarSize ? -size * 0.10 : 0)
+                overflow(count: count, side: side, knockout: true).blendMode(.destinationOut)
+                overflow(count: count, side: side, knockout: false)
             }
         }
         .frame(width: size, height: size)
+        .compositingGroup()
         .accessibilityHidden(true)
+    }
+
+    private func overflow(count: Int, side: CGFloat, knockout: Bool) -> some View {
+        HomeRoomOverflowLabel(count: count - 3, fontSize: size * 0.27, knockout: knockout)
+            .frame(width: side, height: side)
+            .offset(offset(3, count: count))
+            .offset(y: size >= HomeDockMetrics.starAvatarSize ? -size * 0.10 : 0)
     }
 
     private func offset(_ i: Int, count: Int) -> CGSize {
@@ -252,23 +295,22 @@ struct HomeRoomAvatarView: View {
     }
 }
 
-/// Stroke behind the glyphs so the canvas shows through around the count
-/// without covering the neighboring portraits or thinning the digits.
+/// The knockout is wider than the glyphs, leaving a clear gap in the portraits.
 private struct HomeRoomOverflowLabel: View {
     let count: Int
     let fontSize: CGFloat
+    let knockout: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        let outline = PsycheUIColors.bgCanvas.resolvedColor(with: traits)
         let fill = PsycheUIColors.textSecondary.resolvedColor(with: traits)
         Canvas { context, bounds in
             let text = "+\(count)" as NSString
             let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
             let size = text.size(withAttributes: [.font: font])
             // NSAttributedString expresses stroke width as a percentage of the font size.
-            let stroke: CGFloat = 26
+            let stroke: CGFloat = 18
             let scale = min(1, bounds.width / (size.width + fontSize * stroke / 100))
             let origin = CGPoint(x: -size.width / 2, y: -size.height / 2)
             context.withCGContext { cg in
@@ -277,8 +319,12 @@ private struct HomeRoomOverflowLabel: View {
                 cg.setLineJoin(.round)
                 UIGraphicsPushContext(cg)
                 defer { UIGraphicsPopContext() }
-                text.draw(at: origin, withAttributes: [.font: font, .strokeColor: outline, .strokeWidth: stroke])
-                text.draw(at: origin, withAttributes: [.font: font, .foregroundColor: fill])
+                if knockout {
+                    text.draw(at: origin, withAttributes: [.font: font, .strokeColor: UIColor.white,
+                                                            .strokeWidth: -stroke, .foregroundColor: UIColor.white])
+                } else {
+                    text.draw(at: origin, withAttributes: [.font: font, .foregroundColor: fill])
+                }
             }
         }
     }

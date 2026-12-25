@@ -1040,7 +1040,7 @@ struct FileBrowserLoadError: View {
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: PsycheColors.glassButtonTint))
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -77,6 +77,7 @@ struct ConversationJumpButton: UIViewRepresentable {
         var style: UIButton.Configuration
         if #available(iOS 26.0, *) {
             style = .glass()
+            style.baseBackgroundColor = PsycheUIColors.glassButtonTint
         } else {
             style = .filled()
             style.baseBackgroundColor = .secondarySystemBackground

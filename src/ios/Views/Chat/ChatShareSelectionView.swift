@@ -757,7 +757,7 @@ private struct ChatShareFloatingButtonSurface: ViewModifier {
         if #available(iOS 26.0, *) {
             content
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular.tint(PsycheColors.glassButtonTint).interactive(), in: .capsule)
         } else {
             content
                 .buttonStyle(.plain)

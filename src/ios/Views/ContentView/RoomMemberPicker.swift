@@ -38,7 +38,7 @@ struct RoomMemberPicker: View {
                 Button { dismiss() } label: {
                     PsycheIconView(systemName: "chevron.left", size: PsycheIconMetrics.action)
                         .frame(width: 44, height: 44)
-                        .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                        .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
                 }
                 .accessibilityLabel(Text("Cancel"))
                 selectionField
@@ -51,9 +51,9 @@ struct RoomMemberPicker: View {
                             .fixedSize()
                             .padding(.horizontal, 16)
                             .frame(height: 46)
-                            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                            .foregroundStyle(PsycheColors.glassButtonLabel)
                             .modifier(PsycheFloatingGlassSurface(
-                                shape: Capsule(), tint: PsycheColors.interactivePrimaryBg, interactive: true))
+                                shape: Capsule(), tint: PsycheColors.glassButtonGold, prominent: true))
                     }
                     .accessibilityIdentifier("room.create")
                     .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))

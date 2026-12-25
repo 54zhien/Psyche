@@ -55,6 +55,7 @@ struct SettingsSheet<Actions: View>: View {
             systemSection
         }
         .environment(\.psycheSettingsShowsLeadingIcons, true)
+        .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
         .modifier(HomeSettingsChrome())
         .modifier(SettingsNavBarChromeModifier())
         .toolbar {
@@ -118,6 +119,7 @@ struct SettingsSheet<Actions: View>: View {
                 }
             }
             .environment(\.psycheSettingsShowsLeadingIcons, false)
+            .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
         }
         .onAppear {
             applyPendingDeepLink()
@@ -485,7 +487,7 @@ extension View {
         self
             .listStyle(.grouped)
             .listSectionSeparator(.hidden)
-            .environment(\.defaultMinListHeaderHeight, 0)
+            .modifier(SettingsListSectionSpacing())
             .scrollContentBackground(.hidden)
             .background(PsycheColors.bgCanvas.ignoresSafeArea())
     }
@@ -516,6 +518,26 @@ extension View {
                                       bottom: PsycheSpacing.sm, trailing: PsycheSpacing.lg))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
+    }
+}
+
+private struct SettingsListSectionSpacing: ViewModifier {
+    @Environment(\.psycheSettingsSectionGap) private var sectionGap
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let sectionGap {
+            if #available(iOS 17.0, *) {
+                // List card backgrounds already leave 4 pt above and below.
+                content
+                    .environment(\.defaultMinListHeaderHeight, 0)
+                    .listSectionSpacing(sectionGap - 2 * PsycheSpacing.xs)
+            } else {
+                content.environment(\.defaultMinListHeaderHeight, PsycheSpacing.md)
+            }
+        } else {
+            content.environment(\.defaultMinListHeaderHeight, 0)
+        }
     }
 }
 

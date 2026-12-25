@@ -50,7 +50,17 @@ private struct PsycheSettingsShowsLeadingIconsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+/// Shared editors can also open outside Settings. Keep their original spacing.
+private struct PsycheSettingsSectionGapKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 extension EnvironmentValues {
+    var psycheSettingsSectionGap: CGFloat? {
+        get { self[PsycheSettingsSectionGapKey.self] }
+        set { self[PsycheSettingsSectionGapKey.self] = newValue }
+    }
+
     var psycheSettingsShowsLeadingIcons: Bool {
         get { self[PsycheSettingsShowsLeadingIconsKey.self] }
         set { self[PsycheSettingsShowsLeadingIconsKey.self] = newValue }
@@ -64,10 +74,11 @@ struct PsycheSettingsScrollPage<Content: View>: View {
     var showsGoldBackdrop = false
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.psycheSettingsSectionGap) private var sectionGap
 
     var body: some View {
         let scroll = ScrollView {
-            LazyVStack(alignment: .leading, spacing: 22) {
+            LazyVStack(alignment: .leading, spacing: sectionGap ?? 22) {
                 content()
             }
             .environment(\.psycheSettingsCardOpacity, showsGoldBackdrop && !reduceTransparency ? 0.72 : 1)
@@ -198,6 +209,7 @@ struct PsycheSettingsNovaDivider: View {
 /// Outlined-capsule Settings navigation row (56pt single-line, 70pt with subtitle).
 /// Uses clean monochrome line icons (no colored square/circle background boxes) and a subtle disclosure chevron.
 struct PsycheSettingsNovaNavRow<Destination: View, Trailing: View>: View {
+    @Environment(\.psycheSettingsSectionGap) private var sectionGap
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey?
     let systemImage: String?
@@ -228,7 +240,9 @@ struct PsycheSettingsNovaNavRow<Destination: View, Trailing: View>: View {
     }
 
     var body: some View {
-        NavigationLink(destination: destination().environment(\.psycheSettingsShowsLeadingIcons, false)) {
+        NavigationLink(destination: destination()
+            .environment(\.psycheSettingsShowsLeadingIcons, false)
+            .environment(\.psycheSettingsSectionGap, sectionGap)) {
             PsycheSettingsNovaRowContent(
                 title: title,
                 subtitle: subtitle,

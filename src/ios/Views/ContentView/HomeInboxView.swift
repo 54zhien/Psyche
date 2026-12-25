@@ -80,7 +80,7 @@ struct HomeInboxView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(PsycheColors.iconPrimary)
-                    .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
                     .padding(.leading, 16)
                     .accessibilityLabel(Text("Back"))
                 }

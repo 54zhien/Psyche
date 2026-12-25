@@ -406,7 +406,7 @@ struct BotRoomChatView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
-            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
             .accessibilityLabel(Text("Back"))
 
             VStack(spacing: 1) {
@@ -430,7 +430,7 @@ struct BotRoomChatView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
-            .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+            .modifier(PsycheFloatingGlassSurface(shape: Circle(), tint: PsycheColors.glassButtonTint))
             .disabled(room == nil)
             .accessibilityLabel(Text("Room Settings"))
             .accessibilityIdentifier("room.settings")
@@ -588,7 +588,7 @@ struct BotRoomChatView: View {
                         .opacity(isHeld ? 0.6 : 1.0)
                         .padding(.horizontal, PsycheSpacing.smPlus)
                         .padding(.vertical, PsycheSpacing.xsPlus)
-                        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+                        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: PsycheColors.glassButtonTint))
                     }
                     .buttonStyle(PsychePressableButtonStyle())
                 }

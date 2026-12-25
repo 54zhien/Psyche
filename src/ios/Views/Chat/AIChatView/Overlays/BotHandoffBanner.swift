@@ -64,7 +64,7 @@ struct BotHandoffBanner: View {
                     }
                     .padding(.horizontal, PsycheSpacing.mdPlus)
                     .padding(.vertical, PsycheSpacing.sm)
-                    .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+                    .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: PsycheColors.glassButtonTint))
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .padding(.horizontal, PsycheSpacing.md)
