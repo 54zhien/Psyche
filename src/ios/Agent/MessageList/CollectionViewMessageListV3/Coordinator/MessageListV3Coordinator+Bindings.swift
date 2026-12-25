@@ -57,6 +57,21 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         func bindViewModel(_ vm: AIChatViewModel) {
+            NotificationCenter.default.publisher(for: .psycheUIBlockResized)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] event in
+                    guard let self, let mid = event.object as? UUID, let bid = event.userInfo?["block"] as? UUID,
+                          let ip = self.dataSource?.indexPath(for: .assistantBlock(mid, bid)),
+                          let layout = self.viewController?.messageListLayout,
+                          let cell = self.viewController?.collectionView.cellForItem(at: ip) as? SelfSizingCell else { return }
+                    cell.clearCachedHeight()
+                    layout.invalidateHeight(at: ip.item)
+                    layout.clearPrecalcHeight(at: ip.item)
+                    cell.contentView.invalidateIntrinsicContentSize()
+                    layout.invalidateLayout()
+                }
+                .store(in: &subscriptions)
+
             vm.historyNavigationSignal
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.navigateToHistoryMessage() }

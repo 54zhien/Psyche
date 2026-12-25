@@ -1,0 +1,130 @@
+import SwiftUI
+
+/// Shared by the live chat and the group transcript. The original Markdown
+/// renderer stays the only path for untagged prose, invalid or unsupported data.
+struct PsycheUIResponse<Markdown: View>: View {
+    let text: String
+    let scope: String
+    var streaming = false
+    var onResize: (() -> Void)?
+    @ViewBuilder var markdown: (String) -> Markdown
+
+    init(text: String, scope: String, streaming: Bool = false, onResize: (() -> Void)? = nil,
+         @ViewBuilder markdown: @escaping (String) -> Markdown) {
+        self.text = text
+        self.scope = scope
+        self.streaming = streaming
+        self.onResize = onResize
+        self.markdown = markdown
+    }
+
+    @AppStorage(PsycheUIOptions.key) private var enabled = false
+    @State private var original = false
+    @State private var showList = false
+
+    var body: some View {
+        Group {
+            if enabled {
+                let parts = PsycheUIParser.parts(text, streaming: streaming)
+                if parts.count == 1, case .markdown = parts[0] {
+                    markdownWithOptionalList
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if original {
+                            markdown(text)
+                        } else {
+                            ForEach(parts.indices, id: \.self) { index in
+                                switch parts[index] {
+                                case .markdown(let value):
+                                    markdown(value)
+                                case .pending:
+                                    HStack(spacing: 8) {
+                                        ProgressView().controlSize(.small)
+                                        Text("Preparing interactive reply…")
+                                    }.font(.footnote).foregroundStyle(.secondary)
+                                case .card(let card, let json):
+                                    localCard(card, index: index, payload: json)
+                                }
+                            }
+                        }
+                        if !streaming {
+                            Button {
+                                original.toggle()
+                            } label: {
+                                if original { Label("Show interactive reply", systemImage: "rectangle.grid.1x2") }
+                                else { Label("Show original reply", systemImage: "text.alignleft") }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("psyche-ui-original")
+                        }
+                    }
+                }
+            } else {
+                markdown(text)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: Int.self) { geometry in
+            Int(geometry.size.height.rounded(.up))
+        } action: { _, _ in
+            onResize?()
+        }
+    }
+
+    @ViewBuilder private var markdownWithOptionalList: some View {
+        if !streaming, let list = PsycheUIParser.checklist(text, title: String(localized: "Checklist")) {
+            VStack(alignment: .leading, spacing: 8) {
+                if showList { localCard(list, index: 0, payload: text) }
+                else { markdown(text) }
+                Button {
+                    showList.toggle()
+                } label: {
+                    if showList { Label("Show original reply", systemImage: "text.alignleft") }
+                    else { Label("Make interactive checklist", systemImage: "checklist") }
+                }
+                .buttonStyle(.plain)
+                .font(.footnote)
+                .foregroundStyle(.tint)
+                .accessibilityIdentifier("psyche-ui-markdown-checklist")
+            }
+        } else {
+            markdown(text)
+        }
+    }
+
+    private func localCard(_ card: PsycheUICard, index: Int, payload: String) -> some View {
+        let key = PsycheUIStateStore.identity(scope: scope, index: index, payload: payload)
+        return PsycheUILocalCard(card: card, key: key, persistent: !scope.isEmpty)
+            .id(key)
+    }
+}
+
+private struct PsycheUILocalCard: View {
+    let card: PsycheUICard
+    let key: String
+    let persistent: Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var state: PsycheUIState
+
+    init(card: PsycheUICard, key: String, persistent: Bool) {
+        self.card = card
+        self.key = key
+        self.persistent = persistent
+        _state = State(initialValue: persistent ? PsycheUIStateStore.shared.value(for: key, card: card) : .init())
+    }
+
+    var body: some View {
+        PsycheUICardView(card: card, state: Binding(
+            get: { state },
+            set: { next in
+                state = next
+                if persistent { PsycheUIStateStore.shared.update(next, for: key) }
+            }
+        ))
+        .onChange(of: phase) { _, next in
+            if persistent && next != .active { PsycheUIStateStore.shared.flush() }
+        }
+    }
+}

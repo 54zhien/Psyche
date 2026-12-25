@@ -148,6 +148,19 @@ jobs:
         if: inputs.package_only != true
         run: python3 -B -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
+      - name: Verify Intelligent UI reply data, state isolation and room attribution
+        if: inputs.package_only != true
+        run: |
+          set -euo pipefail
+          CARDS=src/ios/Views/Chat/Markdown/IntelligentUI
+          xcrun swiftc "$CARDS/PsycheUICard.swift" "$CARDS/PsycheUIParser.swift" "$CARDS/PsycheUIState.swift" \
+            src/ios/PsycheTests/Standalone/IntelligentUIChecks.swift -o "$RUNNER_TEMP/intelligent-ui-checks"
+          "$RUNNER_TEMP/intelligent-ui-checks"
+          xcrun swiftc src/ios/Agent/Bots/BotRoomReplyLinks.swift \
+            src/ios/Views/ContentView/RoomReplyComparison.swift \
+            src/ios/PsycheTests/Standalone/RoomReplyComparisonChecks.swift -o "$RUNNER_TEMP/reply-comparison-checks"
+          "$RUNNER_TEMP/reply-comparison-checks"
+
       - name: Verify Nova tab bar geometry
         if: inputs.package_only != true
         run: |

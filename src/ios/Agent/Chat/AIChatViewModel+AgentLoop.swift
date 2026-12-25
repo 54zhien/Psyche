@@ -276,6 +276,15 @@ extension AIChatViewModel {
             userSystemPrompt += memoryStatusFragment
         }
 
+        // Add optional text instructions at the shared, per-turn boundary. Do not
+        // change any saved persona, request options, provider or model selection.
+        let attendedUI = sessionSource == "room"
+            || (sessionId != nil && sessionId == Self.activeSessionId && !suppressGeneralCompletionNotification)
+        userSystemPrompt += PsycheUIOptions.instruction(
+            enabled: UserDefaults.standard.bool(forKey: PsycheUIOptions.key),
+            helper: isHelper, source: sessionSource, automated: !attendedUI
+        )
+
         let promptBuildMs = (CFAbsoluteTimeGetCurrent() - loopSetupStart) * 1000
         logger.info("⏱️ [runAgentLoop] prompt build elapsed=\(String(format: "%.1f", promptBuildMs))ms history=\(self.agentHistory.count)")
         await Task.yield()
@@ -1605,7 +1614,7 @@ extension AIChatViewModel {
                 if let persistedId = await persistAgentMessage(assistantMessage, tokenUsage: turnUsage, thoughtSignatures: sigMap, streamInterruptCount: interruptCount, modelEntryId: activeEntryId),
                    assistantAgentIdx < agentHistory.count {
                     agentHistory[assistantAgentIdx].dbMessageId = persistedId
-                    if msgIdx < messages.count { messages[msgIdx].historySourceIds.insert(persistedId) }
+                    if msgIdx < messages.count { messages[msgIdx].recordAssistantSource(persistedId) }
                     // [T-error-persist-ios] Persist this turn's error state AFTER the
                     // row exists + dbMessageId is assigned, keyed by that id, so the
                     // indicator survives reload. Write UNCONDITIONALLY (incl. nil) so a
@@ -1951,7 +1960,7 @@ extension AIChatViewModel {
                 guard await ChatStore.shared.appendMessages(batch) else { throw MessageCommitError() }
                 if let raw = deferredAssistantRaw, assistantAgentIdx < agentHistory.count {
                     agentHistory[assistantAgentIdx].dbMessageId = raw.id
-                    if msgIdx < messages.count { messages[msgIdx].historySourceIds.insert(raw.id) }
+                    if msgIdx < messages.count { messages[msgIdx].recordAssistantSource(raw.id) }
                 }
                 // [T-user-ask] The answers are in the transcript now: drop the
                 // recovery records (delivery is exactly-once per toolCallId).

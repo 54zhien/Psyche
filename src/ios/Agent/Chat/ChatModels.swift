@@ -101,6 +101,15 @@ final class ChatMessage: Identifiable, ObservableObject {
     var lastSourceSortOrder: Int?
     /// Persisted rows contributing to this displayed message.
     var historySourceIds: Set<String> = []
+
+    /// Live replies and reloaded blocks use the same persistent row ID. This
+    /// association is presentation-only and introduces no stored message field.
+    func recordAssistantSource(_ source: String) {
+        historySourceIds.insert(source)
+        for block in blocks where block.kind == .text && block.interactiveSource == nil {
+            block.interactiveSource = source
+        }
+    }
     /// Links back to the QueuedPrompt so we can withdraw it.
     var queuedPromptId: UUID?
     /// [T-edit-anchor-link] `AgentMessage.anchorId` of the agentHistory entry
@@ -586,6 +595,7 @@ enum ToolBlockStatus: Equatable {
 /// A single block within an assistant turn.
 final class AssistantBlock: Identifiable, ObservableObject {
     let id = UUID()
+    var interactiveSource: String?
     /// A single assistant turn can span several separately timed replies.
     /// Keep the source row's clock even when history joins their blocks.
     let transcriptDate: Date

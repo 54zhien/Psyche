@@ -78,7 +78,9 @@ extension RawMessage {
                         // untouched, which is what keeps split points from
                         // shifting under a growing message.
                         for segment in Self.splitLongAssistantText(visible) {
-                            blocks.append(AssistantBlock(kind: .text, content: segment, transcriptDate: createdAt))
+                            let block = AssistantBlock(kind: .text, content: segment, transcriptDate: createdAt)
+                            block.interactiveSource = id
+                            blocks.append(block)
                         }
                     }
                 }

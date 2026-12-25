@@ -1,0 +1,98 @@
+import Foundation
+
+/// Parse only top-level tagged fences in assistant text. Ordinary code,
+/// unsupported versions and interrupted responses stay available as Markdown.
+enum PsycheUIParser {
+    enum Part: Equatable {
+        case markdown(String)
+        case card(PsycheUICard, json: String)
+        case pending
+    }
+
+    static func candidate(_ text: String) -> Bool {
+        text.utf8.count <= 128 * 1024 && (text.contains("psyche-ui") || text.contains("- [ ] "))
+    }
+
+    static func parts(_ text: String, streaming: Bool = false) -> [Part] {
+        guard candidate(text) else { return [.markdown(text)] }
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count <= 4096 else { return [.markdown(text)] }
+        var result: [Part] = []
+        var start = 0
+        var cursor = 0
+        var count = 0
+        func emit(until end: Int) {
+            guard end > start else { return }
+            let markdown = lines[start..<end].joined(separator: "\n")
+            if !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                result.append(.markdown(markdown))
+            }
+        }
+
+        while cursor < lines.count && count < 3 {
+            let raw = lines[cursor]
+            cursor += 1
+            guard raw.prefix(4) != "    ", raw.first != "\t" else { continue }
+            let line = raw.drop(while: { $0 == " " })
+            guard let marker = line.first, marker == "`" || marker == "~" else { continue }
+            let width = line.prefix(while: { $0 == marker }).count
+            guard width >= 3 else { continue }
+            let info = line.dropFirst(width).trimmingCharacters(in: .whitespaces)
+            let tagged = info == "psyche-ui"
+            let open = cursor - 1
+            var closed = false
+            while cursor < lines.count {
+                let next = lines[cursor]
+                cursor += 1
+                guard next.prefix(4) != "    ", next.first != "\t" else { continue }
+                let fence = next.drop(while: { $0 == " " })
+                let marks = fence.prefix(while: { $0 == marker }).count
+                if marks >= width && fence.dropFirst(marks).allSatisfy({ $0 == " " || $0 == "\t" }) {
+                    closed = true
+                    break
+                }
+            }
+            guard tagged else { continue }
+            if !closed {
+                if streaming {
+                    emit(until: open)
+                    result.append(.pending)
+                    return result
+                }
+                break
+            }
+            let json = lines[(open + 1)..<(cursor - 1)].joined(separator: "\n")
+            guard let card = PsycheUICard.parse(json) else { continue }
+            emit(until: open)
+            result.append(.card(card, json: json))
+            count += 1
+            start = cursor
+        }
+        guard count > 0 else { return [.markdown(text)] }
+        emit(until: lines.count)
+        return result
+    }
+
+    /// A weaker model may return only a Markdown checklist. Offer a local
+    /// interactive copy, keeping that answer and its formatting intact.
+    static func checklist(_ text: String, title: String) -> PsycheUICard? {
+        guard text.utf8.count <= 8192, text.contains("- [ ] "),
+              !text.contains("```"), !text.contains("~~~") else { return nil }
+        var items: [PsycheUIItem] = []
+        var leftList = false
+        for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            if line.hasPrefix("- [ ] ") {
+                let label = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+                guard !leftList, items.count < 12, !label.isEmpty, label.count <= 96 else { return nil }
+                items.append(PsycheUIItem(label: label))
+            } else {
+                if line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") { return nil }
+                if !items.isEmpty { leftList = true }
+            }
+        }
+        guard items.count >= 2 else { return nil }
+        return PsycheUICard(kind: .checklist, title: title, unit: "", items: items,
+                            parameters: [], operation: .sum, quiz: nil)
+    }
+}

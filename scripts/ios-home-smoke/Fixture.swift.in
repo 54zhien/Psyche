@@ -6,10 +6,20 @@ import SwiftUI
 struct FixtureApp: App {
     init() {
         UserDefaults.standard.register(defaults: [ContainerDnsSettings.modeKey: "custom"])
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-checkIntelligentUI") || args.contains("-checkIntelligentUIOff") {
+            // Each UI test starts from an empty interaction cache in this
+            // isolated fixture app, including repeated test runs.
+            UserDefaults.standard.removeObject(forKey: "psyche.intelligentUI.interactions.v1")
+            UserDefaults.standard.set(args.contains("-checkIntelligentUI"), forKey: PsycheUIOptions.key)
+        }
     }
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
+            if ProcessInfo.processInfo.arguments.contains("-checkIntelligentUI")
+                || ProcessInfo.processInfo.arguments.contains("-checkIntelligentUIOff") {
+                IntelligentUIFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-checkChatControls") {
                 ChatControlsFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-checkConversationScroll") {
                 ConversationScrollFixture()

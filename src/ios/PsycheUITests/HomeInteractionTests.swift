@@ -395,3 +395,171 @@ final class HomeInteractionTests: XCTestCase {
     }
     #endif
 }
+
+#if HOME_FIXTURE
+extension HomeInteractionTests {
+    @MainActor
+    private func launchIntelligentUI(off: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [off ? "-checkIntelligentUIOff" : "-checkIntelligentUI",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func selectIntelligentUI(_ kind: String, in app: XCUIApplication) {
+        let button = app.buttons["fixture.ui.select." + kind]
+        XCTAssertTrue(button.waitForExistence(timeout: 12))
+        button.tap()
+    }
+
+    /// Scroll only when the requested control is below the visible card area.
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), file: file, line: line)
+        let scroll = app.scrollViews["fixture.ui.scroll"]
+        for _ in 0..<5 {
+            if element.isHittable { return }
+            if element.frame.midY < scroll.frame.minY { scroll.swipeDown() }
+            else { scroll.swipeUp() }
+        }
+        XCTAssertTrue(element.isHittable, file: file, line: line)
+    }
+
+    @MainActor
+    func testIntelligentComparisonSortFilterAndOriginal() {
+        let app = launchIntelligentUI()
+        let first = app.buttons["psyche-ui-comparison-item-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 12))
+        first.tap()
+        XCTAssertTrue(app.staticTexts["A simple plan"].waitForExistence(timeout: 5))
+        let copy = app.buttons["psyche-ui-comparison-copy-0"]
+        reveal(copy, in: app)
+        copy.tap()
+        XCTAssertEqual(copy.label, "Copied")
+
+        let filter = app.switches["psyche-ui-comparison-filter"]
+        reveal(filter, in: app)
+        filter.tap()
+        XCTAssertFalse(app.buttons["psyche-ui-comparison-item-2"].exists)
+        let sort = app.buttons["psyche-ui-comparison-sort"]
+        sort.tap()
+        let highest = app.buttons["Highest first"]
+        XCTAssertTrue(highest.waitForExistence(timeout: 5))
+        highest.tap()
+        let second = app.buttons["psyche-ui-comparison-item-1"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        XCTAssertLessThan(second.frame.minY, first.frame.minY)
+
+        let original = app.buttons["psyche-ui-original"]
+        reveal(original, in: app)
+        original.tap()
+        let raw = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "psyche-ui")).firstMatch
+        XCTAssertTrue(raw.waitForExistence(timeout: 5))
+        original.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testIntelligentChartChangesStyleAndSelectsNegativeValue() {
+        let app = launchIntelligentUI()
+        selectIntelligentUI("chart", in: app)
+        let style = app.segmentedControls["psyche-ui-chart-style"]
+        XCTAssertTrue(style.waitForExistence(timeout: 10))
+        style.buttons["Line"].tap()
+        let january = app.buttons["psyche-ui-chart-item-0"]
+        reveal(january, in: app)
+        january.tap()
+        let selected = app.staticTexts["psyche-ui-chart-selected"]
+        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        XCTAssertTrue(selected.label.contains("-4"))
+        let reset = app.buttons["psyche-ui-chart-reset"]
+        reveal(reset, in: app)
+        reset.tap()
+        XCTAssertFalse(selected.exists)
+    }
+
+    @MainActor
+    func testIntelligentChecklistTracksAndResetsProgress() {
+        let app = launchIntelligentUI()
+        selectIntelligentUI("checklist", in: app)
+        let item = app.buttons["psyche-ui-checklist-item-0"]
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
+        XCTAssertEqual(item.value as? String, "Completed")
+        let reset = app.buttons["psyche-ui-checklist-reset"]
+        reveal(reset, in: app)
+        reset.tap()
+        XCTAssertEqual(item.value as? String, "Not completed")
+    }
+
+    @MainActor
+    func testIntelligentCalculatorUpdatesResult() {
+        let app = launchIntelligentUI()
+        selectIntelligentUI("calculator", in: app)
+        let result = app.staticTexts["psyche-ui-calculator-result"]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        XCTAssertTrue(result.label.contains("6"))
+        let plus = app.buttons["psyche-ui-calculator-plus-0"]
+        reveal(plus, in: app)
+        plus.tap()
+        XCTAssertTrue(result.label.contains("9"))
+        let minus = app.buttons["psyche-ui-calculator-minus-0"]
+        minus.tap()
+        XCTAssertTrue(result.label.contains("6"))
+    }
+
+    @MainActor
+    func testIntelligentKnowledgeExpandsAndChecksQuiz() {
+        let app = launchIntelligentUI()
+        selectIntelligentUI("knowledge", in: app)
+        let step = app.buttons["psyche-ui-knowledge-step-0"]
+        XCTAssertTrue(step.waitForExistence(timeout: 10))
+        step.tap()
+        XCTAssertTrue(app.staticTexts["Read the question"].waitForExistence(timeout: 5))
+        let wrong = app.buttons["psyche-ui-knowledge-answer-1"]
+        reveal(wrong, in: app)
+        wrong.tap()
+        XCTAssertTrue(app.staticTexts["Try again"].waitForExistence(timeout: 5))
+        let correct = app.buttons["psyche-ui-knowledge-answer-0"]
+        correct.tap()
+        XCTAssertTrue(app.staticTexts["Correct"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Read the question first."].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testIntelligentInvalidAndDisabledKeepOriginalText() {
+        let app = launchIntelligentUI()
+        selectIntelligentUI("invalid", in: app)
+        let fallback = app.staticTexts["fixture.ui.fallback"]
+        XCTAssertTrue(fallback.waitForExistence(timeout: 10))
+        XCTAssertTrue(fallback.label.contains("Invalid chart"))
+        XCTAssertFalse(app.buttons["psyche-ui-chart-reset"].exists)
+        app.terminate()
+
+        let disabled = launchIntelligentUI(off: true)
+        let disabledFallback = disabled.staticTexts["fixture.ui.fallback"]
+        XCTAssertTrue(disabledFallback.waitForExistence(timeout: 10))
+        XCTAssertTrue(disabledFallback.label.contains("Plan comparison"))
+        XCTAssertFalse(disabled.buttons["psyche-ui-comparison-reset"].exists)
+    }
+
+    @MainActor
+    func testPlainMarkdownChecklistCanBeMadeInteractive() {
+        let app = launchIntelligentUI()
+        selectIntelligentUI("plain", in: app)
+        let convert = app.buttons["psyche-ui-markdown-checklist"]
+        reveal(convert, in: app)
+        convert.tap()
+        let item = app.buttons["psyche-ui-checklist-item-0"]
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
+        XCTAssertEqual(item.value as? String, "Completed")
+        reveal(convert, in: app)
+        convert.tap()
+        XCTAssertFalse(item.exists)
+    }
+}
+#endif

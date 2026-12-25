@@ -1,0 +1,54 @@
+import SwiftUI
+
+/// Uses the production response parser and cards with synthetic, local text.
+struct IntelligentUIFixture: View {
+    private let names = ["comparison", "chart", "checklist", "calculator", "knowledge", "invalid", "plain"]
+    @State private var selected = 0
+
+    private let json = [
+        #"{"v":1,"kind":"comparison","title":"Plan comparison","unit":"USD","items":[{"label":"Basic","detail":"A simple plan","value":10},{"label":"Pro","detail":"More capacity","value":20},{"label":"Custom","detail":"Contact the provider"}]}"#,
+        #"{"v":1,"kind":"chart","title":"Monthly change","unit":"kg","items":[{"label":"January","value":-4},{"label":"February","value":3},{"label":"March","value":8}]}"#,
+        #"{"v":1,"kind":"checklist","title":"Packing list","items":[{"label":"Passport","detail":"Check expiry"},{"label":"Tickets"},{"label":"Water"}]}"#,
+        #"{"v":1,"kind":"calculator","title":"Cost estimate","unit":"USD","operation":"product","parameters":[{"label":"Days","min":1,"max":10,"step":1,"initial":2},{"label":"Daily cost","min":0,"max":100,"step":1,"initial":3}]}"#,
+        #"{"v":1,"kind":"knowledge","title":"Quick lesson","items":[{"label":"First step","detail":"Read the question"},{"label":"Second step","detail":"Compare answers"}],"quiz":{"question":"Which is first?","choices":["Read","Compare"],"answer":0,"explanation":"Read the question first."}}"#,
+        #"{"v":1,"kind":"chart","title":"Invalid chart","items":[{"label":"Missing value"}]}"#
+    ]
+
+    private var source: String {
+        if names[selected] == "plain" {
+            return "Packing items\n\n- [ ] Passport\n- [ ] Tickets"
+        }
+        return "A readable answer.\n\n```psyche-ui\n\(json[selected])\n```"
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(names.indices, id: \.self) { index in
+                    Button {
+                        selected = index
+                    } label: {
+                        Text(verbatim: names[index])
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("fixture.ui.select." + names[index])
+                    .accessibilityAddTraits(selected == index ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 12)
+            ScrollView {
+                PsycheUIResponse(text: source, scope: "fixture." + names[selected]) { fallback in
+                    Text(verbatim: fallback)
+                        .font(.body)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("fixture.ui.fallback")
+                }
+                .padding(12)
+            }
+            .id(names[selected])
+            .accessibilityIdentifier("fixture.ui.scroll")
+        }
+    }
+}

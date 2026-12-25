@@ -281,7 +281,16 @@ extension CollectionViewMessageListV3.Coordinator {
                 let isLiveCompactRow: Bool = itemMsgId.flatMap { id in
                     messageIndex[id].map { messages[$0] }
                 }.map { $0.role == .systemInfo && $0.isCompactLoading } ?? false
-                let isStreamingCell = isLiveCompactRow
+                // A native card has no fixed Markdown height. Its expansion,
+                // chart and quiz state can change without changing message text.
+                let interactive: Bool = {
+                    guard case .assistantBlock(let mid, let bid) = item,
+                          let index = messageIndex[mid], messages.indices.contains(index),
+                          let block = messages[index].blocks.first(where: { $0.id == bid }),
+                          block.kind == .text else { return false }
+                    return PsycheUIParser.candidate(block.content)
+                }()
+                let isStreamingCell = isLiveCompactRow || interactive
                     || (itemMsgId.map { liveAssistantIds(in: messages, isProcessing: vm.isProcessing).contains($0) } ?? false)
                 if isStreamingCell {
                     cell.contentKey = nil

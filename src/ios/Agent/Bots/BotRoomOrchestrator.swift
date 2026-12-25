@@ -17,6 +17,7 @@ final class BotRoomOrchestrator: ObservableObject {
     @Published private(set) var activeRoundRoomIds: Set<String> = []
     @Published private(set) var activeSpeakerByRoom: [String: String] = [:]
     @Published private(set) var speakerPhaseByRoom: [String: BloubActivity] = [:]
+    @Published private(set) var roomReplyLinkRevision = 0
 
     let memberLock = BotRoomMemberLock()
     let contextTracker = BotRoomContextTracker()
@@ -376,6 +377,7 @@ final class BotRoomOrchestrator: ObservableObject {
             toolPostsByTurn[turn] = message
             if let trigger = triggersByTurn[turn] {
                 completedReplies[roomId, default: []].append((trigger.id, message))
+                recordReplyLink(roomId: roomId, reply: message, trigger: trigger)
             }
         }
         if !targets.isEmpty, version == stopVersions[roomId] {
@@ -833,6 +835,7 @@ final class BotRoomOrchestrator: ObservableObject {
             return failure(AppLocalized("Couldn't save the reply."))
         }
         completedReplies[room.id, default: []].append((fallbackTrigger.id, botMessage))
+        recordReplyLink(roomId: room.id, reply: botMessage, trigger: fallbackTrigger)
 
         if !deferThreadClose {
             await applyPendingThreadClose(roomId: room.id, trigger: fallbackTrigger)
@@ -849,6 +852,15 @@ final class BotRoomOrchestrator: ObservableObject {
         _ = await BotRoomStore.shared.closeRoomThread(
             roomId: roomId, byBotId: close.byBotId, byBotName: close.byBotName
         )
+    }
+
+    private func recordReplyLink(roomId: String, reply: BotRoomMessage, trigger: BotRoomMessage) {
+        guard UserDefaults.standard.bool(forKey: PsycheUIOptions.key),
+              reply.roomId == roomId, trigger.roomId == roomId,
+              reply.senderKind == .bot, reply.passIndex == 1, trigger.senderKind == .person,
+              BotRoomReplyLinks.shared.record(roomId: roomId, replyId: reply.id, triggerId: trigger.id)
+        else { return }
+        roomReplyLinkRevision &+= 1
     }
 
     // MARK: - Serialized Room Work

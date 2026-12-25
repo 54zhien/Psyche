@@ -3,6 +3,10 @@ import Combine
 
 // MARK: - Assistant Block View (individual block — isolated invalidation)
 
+extension Notification.Name {
+    static let psycheUIBlockResized = Notification.Name("PsycheUIBlockResized")
+}
+
 struct AssistantBlockView: View {
     @ObservedObject var block: AssistantBlock
     @ObservedObject var message: ChatMessage
@@ -135,11 +139,26 @@ struct AssistantBlockView: View {
 
     @ViewBuilder
     private var textBlockView: some View {
+        if PsycheUIParser.candidate(block.content) {
+            let scope = block.interactiveSource.map { "chat:\($0)" } ?? ""
+            PsycheUIResponse(text: block.content, scope: scope, streaming: isActiveMessage, onResize: {
+                NotificationCenter.default.post(name: .psycheUIBlockResized, object: message.id,
+                                                userInfo: ["block": block.id])
+            }) { value in
+                renderedMarkdown(value, reuseOriginal: value == block.content)
+            }
+            .id(block.id)
+        } else {
+            renderedMarkdown(block.content, reuseOriginal: true)
+        }
+    }
+
+    private func renderedMarkdown(_ text: String, reuseOriginal: Bool) -> some View {
         SelectableMarkdownView(
-            markdown: block.content,
+            markdown: text,
             fitBubbleWidth: true,
-            cachedContent: block.cachedMarkdown,
-            cachedAttributedString: block.cachedAttributedString,
+            cachedContent: reuseOriginal ? block.cachedMarkdown : nil,
+            cachedAttributedString: reuseOriginal ? block.cachedAttributedString : nil,
             messageId: message.id,
             blockId: block.id,
             onTapBlank: onTapBlank,

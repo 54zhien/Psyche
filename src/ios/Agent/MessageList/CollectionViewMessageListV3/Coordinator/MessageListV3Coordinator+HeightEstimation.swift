@@ -191,7 +191,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 build = { "w|\(queued ? "q|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
             case .assistantBlock(let mid, let bid):
                 guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return nil }
-                guard b.kind == .text else { return nil }
+                guard b.kind == .text, !PsycheUIParser.candidate(b.content) else { return nil }
                 let content = b.content
                 signature = content.utf8.count
                 build = { "b|t|\(content.utf8.count)|\(content.hashValue)" }

@@ -106,6 +106,7 @@ private struct FontScaleRow: View {
 }
 
 struct AppearanceSettingsView: View {
+    @AppStorage(PsycheUIOptions.key) private var intelligentUI = false
     @AppStorage(ChatImageLoader.autoLoadKey) private var autoLoadRemoteImages = false
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @AppStorage("appLanguage") private var appLanguage: String = ""
@@ -129,6 +130,16 @@ struct AppearanceSettingsView: View {
             themeSection
             fontSection
             chatSections
+            PsycheSettingsNovaSection("Intelligent UI", footer: "Adds optional formatting instructions to chats and group replies. Card changes stay on this device. Models that do not support cards can still reply in text.") {
+                Toggle("Interactive replies", isOn: $intelligentUI)
+                    .tint(.green)
+                    .settingsNovaControlRow()
+                    .accessibilityIdentifier("psyche-ui-enabled")
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Interactive examples", systemImage: "rectangle.grid.1x2") {
+                    PsycheUIExamples()
+                }
+            }
         }
         .navigationTitle("General")
         .navigationBarTitleDisplayMode(.inline)

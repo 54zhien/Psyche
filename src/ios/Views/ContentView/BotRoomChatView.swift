@@ -63,6 +63,9 @@ struct BotRoomChatView: View {
         nonmutating set { draft.text = newValue }
     }
     @State private var showSettingsSheet = false
+    @AppStorage(PsycheUIOptions.key) private var intelligentUI = false
+    @State private var replyComparison: RoomComparisonSelection?
+    @State private var comparisonGroups: [String: [String]] = [:]
     @State private var showRoomCamera = false
     @State private var showRoomPhotoPicker = false
     @State private var showRoomDocumentPicker = false
@@ -196,6 +199,7 @@ struct BotRoomChatView: View {
         let portraits: [String: UIImage]
         let activeRow: String?
         let motion: BloubActivity
+        let comparisons: [String: [String]]
     }
 
     private var speakerMotion: BloubActivity {
@@ -220,7 +224,7 @@ struct BotRoomChatView: View {
                     }?.id
                 }
                 let style = TimelineStyle(members: memberBots.map(RoomMention.init), portraits: portraits,
-                                          activeRow: activeRow, motion: speakerMotion)
+                                          activeRow: activeRow, motion: speakerMotion, comparisons: comparisonGroups)
                 RoomTranscript(rows: roomRows, style: style, top: 70, bottom: timelineBottom,
                                jump: jumpRequest, indicator: transcriptIndicator, away: $awayFromBottom,
                                historyTarget: historyMessageId, onReachEdge: { older in
@@ -312,6 +316,14 @@ struct BotRoomChatView: View {
                 }
             }
         }
+        .sheet(item: $replyComparison) { selection in
+            RoomReplyComparisonView(candidates: comparisonCandidates, initialIDs: selection.ids) { message in
+                replyComparison = nil
+                appendComparisonFollowUp(for: message)
+            }
+        }
+        .onChange(of: intelligentUI) { _ in refreshComparisonGroups(loadedRoomMessages) }
+        .onChange(of: orchestrator.roomReplyLinkRevision) { _ in refreshComparisonGroups(loadedRoomMessages) }
         .sheet(item: $draftPreviewTarget) { target in
             AttachmentPreviewSheet(
                 attachments: draftAttachments.readyAttachments,
@@ -424,6 +436,16 @@ struct BotRoomChatView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("room.title")
+
+            if intelligentUI && comparisonCandidates.count >= 2 {
+                Button { replyComparison = RoomComparisonSelection(ids: []) } label: {
+                    Image(systemName: "square.split.2x1")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                .accessibilityLabel(Text("Compare answers"))
+            }
 
             Button(action: openRoomSettings) {
                 PsycheIconView(.sliders, size: PsycheIconMetrics.action)
@@ -1008,14 +1030,30 @@ struct BotRoomChatView: View {
     private func roomRow(_ row: RoomRow, style: TimelineStyle) -> some View {
         switch row.event {
         case .message(let message):
-            BotRoomMessageRow(
-                message: message,
-                bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil,
-                activity: style.activeRow == message.id ? style.motion : .idle,
-                neighbors: row.neighbors,
-                members: style.members, portraits: style.portraits,
-                insertMention: insertMention
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                BotRoomMessageRow(
+                    message: message,
+                    bot: message.senderKind == .bot ? botStore.bot(id: message.senderId) : nil,
+                    activity: style.activeRow == message.id ? style.motion : .idle,
+                    neighbors: row.neighbors,
+                    members: style.members, portraits: style.portraits,
+                    insertMention: insertMention
+                )
+                if intelligentUI, let ids = style.comparisons[message.id] {
+                    let allowed = Set(comparisonCandidates.map(\.id))
+                    let visible = ids.filter { allowed.contains($0) }
+                    if visible.count >= 2 {
+                        Button {
+                            replyComparison = RoomComparisonSelection(ids: visible)
+                        } label: {
+                            Label(String(format: AppLocalized("Compare %lld answers"), visible.count), systemImage: "square.split.2x1")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .padding(.leading, BotBubbleMetrics.avatarSize + PsycheSpacing.sm)
+                    }
+                }
+            }
             .padding(.top, row.neighbors.topSpacing(regular: PsycheSpacing.md))
             .background {
                 if message.id == historyMessageId {
@@ -1123,6 +1161,7 @@ struct BotRoomChatView: View {
 
     @MainActor
     private func renderRoomMessages(_ messages: [BotRoomMessage], exchanges: [BotPeerExchange]) {
+        refreshComparisonGroups(messages)
         let oldest = hasOlderRoomMessages ? messages.first?.createdAt ?? .distantPast : .distantPast
         var events = messages.map(Event.message)
         let newest = hasNewerRoomMessages ? messages.last?.createdAt ?? .distantFuture : .distantFuture
@@ -1152,6 +1191,43 @@ struct BotRoomChatView: View {
             let neighbors = groups.neighbors[index] ?? BubbleNeighbors()
             return RoomRow(event: events[index], neighbors: neighbors)
         }
+    }
+
+    private var comparisonCandidates: [BotRoomMessage] {
+        loadedRoomMessages.filter { message in
+            guard message.roomId == roomId, message.senderKind == .bot,
+                  !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let bot = botStore.bot(id: message.senderId) else { return false }
+            return !bot.isPrivate
+        }
+    }
+
+    @MainActor
+    private func refreshComparisonGroups(_ messages: [BotRoomMessage]) {
+        guard intelligentUI else {
+            if !comparisonGroups.isEmpty { comparisonGroups = [:] }
+            return
+        }
+        let local = messages.filter { $0.roomId == roomId }
+        let links = BotRoomReplyLinks.shared.links(roomId: roomId, messageIds: local.map(\.id))
+        let items = local.map {
+            RoomReplyComparison.Item(id: $0.id, senderId: $0.senderId,
+                                     isPerson: $0.senderKind == .person, isBot: $0.senderKind == .bot)
+        }
+        let groups = RoomReplyComparison.groups(items: items, links: links)
+        if groups != comparisonGroups { comparisonGroups = groups }
+    }
+
+    @MainActor
+    private func appendComparisonFollowUp(for message: BotRoomMessage) {
+        guard message.roomId == roomId, !voiceInputActive, !isWaitingToSendVoice,
+              let bot = botStore.bot(id: message.senderId), !bot.isPrivate,
+              memberBots.contains(where: { $0.id == bot.id }) else { return }
+        if !draft.text.isEmpty { draft.text += "\n" }
+        draft.selection = NSRange(location: draft.content.length, length: 0)
+        draft.insert(RoomMentionAttachment(RoomMention(bot), portrait: portraits[bot.id], dark: scheme == .dark))
+        draft.text += AppLocalized("Please expand on your previous answer.")
+        isComposerFocused = true
     }
 
 
@@ -1208,8 +1284,10 @@ private struct BotRoomMessageRow: View {
                 BotMessageHeading(name: bot?.name ?? message.senderName, date: time)
             }
             if !message.text.isEmpty {
-                RoomMarkdownView(text: message.text, members: members,
-                                 mentionedIDs: message.mentionedBotIds, portraits: portraits)
+                PsycheUIResponse(text: message.text, scope: "room:\(message.roomId):\(message.id)") { fallbackText in
+                    RoomMarkdownView(text: fallbackText, members: members,
+                                     mentionedIDs: message.mentionedBotIds, portraits: portraits)
+                }
                 .padding(.horizontal, BotBubbleMetrics.horizontal)
                 .padding(.vertical, BotBubbleMetrics.outerVertical)
                 .frame(minHeight: BotBubbleMetrics.avatarSize)
