@@ -564,8 +564,11 @@ final class BotRoomOrchestrator: ObservableObject {
                 $0.senderKind != .person || $0.createdAt <= fallbackTrigger.createdAt
             }
         }
+        // The recipients were resolved when the person sent the message.
+        // A room setting can change while the other members are answering.
         let directlyAddressed = passIndex == 1 && fallbackTrigger.senderKind == .person
-            && (fallbackTrigger.mentionedBotIds.contains(bot.id) || room.defaultResponder == .all)
+            && (fallbackTrigger.mentionedBotIds.contains(bot.id) || room.defaultResponder == .all
+                || (scheduledResponders?.count ?? 0) > 1)
         let triggerMsg = passIndex == 1 ? fallbackTrigger : (recentMessages.last ?? fallbackTrigger)
 
         let finalNotice = BotRoomEngine.finalTurnBlock(
@@ -731,7 +734,8 @@ final class BotRoomOrchestrator: ObservableObject {
         defer { phaseMonitor.cancel() }
 
         var finalText: String?
-        var failed = false
+        var runtimeFailure: String?
+        var runtimeCancelled = false
         for await event in stream {
             if Task.isCancelled {
                 cancelOwnedRuntime(sessionId: roomSession.id, prompt: prompt)
@@ -756,8 +760,10 @@ final class BotRoomOrchestrator: ObservableObject {
                     contextTracker.record(threadId: room.id, botId: bot.id,
                                           tokens: usage.latestContextTokens, window: window)
                 }
-            case .failed, .cancelled:
-                failed = true
+            case .failed(let reason):
+                runtimeFailure = reason
+            case .cancelled:
+                runtimeCancelled = true
             }
         }
         guard !Task.isCancelled, activeTurnTokens[room.id] == turnToken else {
@@ -768,16 +774,27 @@ final class BotRoomOrchestrator: ObservableObject {
         // message or add a failure notice after the bot has delivered an answer.
         // A scheduled routine from this Bot is unrelated to this turn.
         let delivered = toolPostsByTurn[turnToken] != nil
-        let disposition = BotRoomEngine.roomReplyDisposition(finalText, explicitlyAddressed: directlyAddressed,
-                                                              alreadyPosted: delivered)
         if delivered {
             return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
         }
-        if timeoutFlag.fired || failed || disposition == .unanswered {
-            let message = timeoutFlag.fired
-                ? AppLocalized("I couldn't finish answering before the time limit. Please try again.")
-                : AppLocalized("I couldn't answer this message. Please try again.")
-            return failure(message)
+        if timeoutFlag.fired {
+            return failure(AppLocalized("I couldn't finish answering before the time limit. Please try again."))
+        }
+        if let runtimeFailure {
+            return failure(roomRuntimeFailureMessage(runtimeFailure))
+        }
+        if runtimeCancelled {
+            return failure(AppLocalized("Interrupted. Check what was completed before retrying."))
+        }
+        guard let finalText else {
+            return failure(AppLocalized("The Bot turn ended unexpectedly. Check what was completed before retrying."))
+        }
+        let disposition = BotRoomEngine.roomReplyDisposition(finalText, explicitlyAddressed: directlyAddressed)
+        if disposition == .unanswered {
+            if finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return failure(AppLocalized("The Bot finished without a reply. Try again."))
+            }
+            return failure(AppLocalized("The Bot chose to stay silent. Try again."))
         }
         guard case .reply(let reply) = disposition else {
             return StepExecutionOutcome(posted: false, passed: true, cancelled: false)
@@ -838,6 +855,45 @@ final class BotRoomOrchestrator: ObservableObject {
             await applyPendingThreadClose(roomId: room.id, trigger: fallbackTrigger)
         }
         return StepExecutionOutcome(posted: true, passed: false, cancelled: false)
+    }
+
+    /// Provider errors may include request bodies or credentials. Persist only
+    /// the category so room banners and backups never expose those details.
+    private func roomRuntimeFailureMessage(_ reason: String) -> String {
+        let lower = reason.lowercased()
+        switch lower {
+        case "context_exhausted":
+            return AppLocalized("Context full. Start a new session to continue.")
+        case "conversation unavailable", "bot unavailable", "bot or conversation unavailable":
+            return AppLocalized("I couldn't respond because this Bot is unavailable.")
+        case "bot turn ended without a response.":
+            return AppLocalized("The Bot turn ended unexpectedly. Check what was completed before retrying.")
+        case "request was cancelled":
+            return AppLocalized("Interrupted. Check what was completed before retrying.")
+        default:
+            break
+        }
+        if lower.contains("empty response") || lower.contains("returned no response") {
+            return AppLocalized("The Bot finished without a reply. Try again.")
+        }
+        if lower.contains("rate limit") || lower.contains("rate_limited")
+            || lower.contains("ratelimited") || lower.contains("429") {
+            return AppLocalized("The provider rate limited this request. Try again later.")
+        }
+        if lower.contains("invalid api key") || lower.contains("unauthorized") || lower.contains("401") {
+            return AppLocalized("The provider rejected the credentials. Check the provider settings.")
+        }
+        if lower.contains("network") || lower.contains("timed out") || lower.contains("connection") {
+            return AppLocalized("The provider could not be reached. Check your connection.")
+        }
+        if lower.contains("busy") || lower.contains("compacting") {
+            return AppLocalized("The Bot conversation is busy. Try again shortly.")
+        }
+        if lower.contains("unavailable") || lower.contains("not found") || lower.contains("noinstance")
+            || lower.contains("nocredentials") {
+            return AppLocalized("The model or provider is unavailable. Check the model settings.")
+        }
+        return AppLocalized("The Bot runtime reported an error. Check the model settings or try again.")
     }
 
     private func applyPendingThreadClose(roomId: String, trigger: BotRoomMessage) async {

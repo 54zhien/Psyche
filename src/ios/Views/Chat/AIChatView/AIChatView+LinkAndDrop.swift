@@ -177,21 +177,12 @@ extension AIChatView {
         }
         guard url.scheme == "psyche" else { return .systemAction }
 
-        // Terminal deep link: psyche://open_terminal?init_command=...
-        if url.host == "open_terminal" {
-            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            let initCmd = comps?.queryItems?.first(where: { $0.name == "init_command" })?.value
-            let dl = DeepLinkCoordinator.shared
-            dl.terminalInitCommand = initCmd
-            dl.showTerminal = true
-            return .handled
-        }
         // View deep links: psyche://views/alarm
         if url.host == "views" && url.path == "/alarm" {
             DeepLinkCoordinator.shared.showAlarmList = true
             return .handled
         }
-        if url.host == "settings" {
+        if url.host == "settings" || url.host == "open_terminal" {
             DeepLinkRouter.handle(url: url, shareCoordinator: shareCoordinator)
             return .handled
         }

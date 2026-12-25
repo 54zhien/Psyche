@@ -1,6 +1,105 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "The Bot runtime reported an error. Check the model settings or try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 运行时发生错误，请检查模型设置或重试。"
+          }
+        }
+      }
+    },
+    "The Bot chose to stay silent. Try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 选择了保持沉默，请重试。"
+          }
+        }
+      }
+    },
+    "The Bot finished without a reply. Try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 已结束运行，但没有生成回复，请重试。"
+          }
+        }
+      }
+    },
+    "The Bot turn ended unexpectedly. Check what was completed before retrying." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 运行意外结束，请先检查已完成的操作再重试。"
+          }
+        }
+      }
+    },
+    "The Bot conversation is busy. Try again shortly." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 对话正忙，请稍后重试。"
+          }
+        }
+      }
+    },
+    "The model or provider is unavailable. Check the model settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型或服务商不可用，请检查模型设置。"
+          }
+        }
+      }
+    },
+    "The provider could not be reached. Check your connection." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务商，请检查网络连接。"
+          }
+        }
+      }
+    },
+    "The provider rate limited this request. Try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务商限制了请求频率，请稍后重试。"
+          }
+        }
+      }
+    },
+    "The provider rejected the credentials. Check the provider settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务商拒绝了凭据，请检查服务商设置。"
+          }
+        }
+      }
+    },
     "Ask everyone" : {
       "extractionState" : "manual",
       "localizations" : {

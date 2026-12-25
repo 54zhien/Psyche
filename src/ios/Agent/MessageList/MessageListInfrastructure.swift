@@ -1244,8 +1244,19 @@ final class MessageListViewController: UIViewController, UIGestureRecognizerDele
         }
         let curve = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 0
         let offset = collectionView.layer.presentation()?.bounds.origin.y ?? collectionView.contentOffset.y
+        collectionView.layer.removeAnimation(forKey: "composerShrinkGlide")
         keyboardViewportTransition = KeyboardViewportTransition(
             start: CACurrentMediaTime(), duration: seconds, curve: curve, initialOffset: offset)
+    }
+
+    // The keyboard changes both the list viewport and the composer's bottom
+    // margin. UIKit and SwiftUI can deliver those changes in either order.
+    // Route both through one animation instead of adding a second shrink glide.
+    func followKeyboardInsetChange() -> Bool {
+        guard let transition = keyboardViewportTransition,
+              CACurrentMediaTime() < transition.start + transition.duration else { return false }
+        updateViewportAnchor()
+        return true
     }
 
     // Keep the bottom anchor in step with the keyboard. The collection's
@@ -1264,16 +1275,22 @@ final class MessageListViewController: UIViewController, UIGestureRecognizerDele
             return
         }
         let layer = collectionView.layer
+        let previousOffset = collectionView.contentOffset.y
         let visualOffset = transition.initialOffset ?? layer.presentation()?.bounds.origin.y
-            ?? collectionView.contentOffset.y
+            ?? previousOffset
         var followed = false
         UIView.performWithoutAnimation {
             followed = onViewportChange?() == true
         }
         keyboardViewportTransition?.initialOffset = nil
         guard followed else { return }
+        if abs(previousOffset - collectionView.contentOffset.y) <= 0.5,
+           layer.animation(forKey: "keyboardViewportGlide") != nil { return }
         let delta = visualOffset - collectionView.contentOffset.y
-        guard delta.isFinite, abs(delta) > 0.5 else { return }
+        guard delta.isFinite, abs(delta) > 0.5 else {
+            layer.removeAnimation(forKey: "keyboardViewportGlide")
+            return
+        }
         let glide = CABasicAnimation(keyPath: "bounds.origin.y")
         glide.isAdditive = true
         glide.fromValue = NSNumber(value: Double(delta))

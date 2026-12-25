@@ -2,6 +2,12 @@ import Foundation
 
 private let deepLinkLog = AppLogger(category: "DeepLink")
 
+/// Only controls the interactive terminal. Bot shell tools have their own policy.
+enum TerminalEntry {
+    static let unlockedKey = "interactiveTerminalUnlocked"
+    static var isUnlocked: Bool { UserDefaults.standard.bool(forKey: unlockedKey) }
+}
+
 extension Notification.Name {
     /// Posted by `DeepLinkRouter` when `psyche://open?session=…&path=…` lands
     /// from the psyche.app launcher. `userInfo["shortcut"]` is a
@@ -35,6 +41,7 @@ enum DeepLinkRouter {
             }
 
         case "open_terminal":
+            guard TerminalEntry.isUnlocked else { return }
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
             coord.terminalInitCommand = components?.queryItems?.first(where: { $0.name == "init_command" })?.value
             coord.showTerminal = true

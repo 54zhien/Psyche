@@ -299,21 +299,29 @@ final class MessageListLayout: UICollectionViewLayout {
         // [T-msglist-layout-cache-race] Build into a LOCAL array; it is published
         // to `itemAttributes` in one locked assignment at the end, so a layout
         // read racing this prepare() never sees a half-built array.
+        let previous = withLayoutCacheLock { itemAttributes }
         var attributes: [UICollectionViewLayoutAttributes] = []
         attributes.reserveCapacity(itemCount)
         // [T-queued-candidate-spacing] True while the row being laid out is a
         // hugging footer the row above gave its gap up for.
         var gapWithheld = false
         for i in 0..<itemCount {
-            let ip = IndexPath(item: i, section: 0)
-            let attrs = UICollectionViewLayoutAttributes(forCellWith: ip)
             // [T-msglist-layout-cache-race] One locked read of the three height
             // stores (they are written by streaming self-size / snapshot apply).
             let h: CGFloat = withLayoutCacheLock {
                 heightCache[i] ?? precalcHeights[i] ?? estimatedHeights[i]
             } ?? estimatedItemHeight
-            attrs.frame = CGRect(x: 0, y: y, width: width, height: h)
-            attributes.append(attrs)
+            // A tail insert or a streaming height correction usually leaves
+            // nearly every row in place. Reuse the immutable attributes for
+            // those indices. Never change a frame still held by UIKit.
+            let frame = CGRect(x: 0, y: y, width: width, height: h)
+            if i < previous.count, previous[i].frame == frame {
+                attributes.append(previous[i])
+            } else {
+                let attrs = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: i, section: 0))
+                attrs.frame = frame
+                attributes.append(attrs)
+            }
             y += h
             // [T-ios-footer-hug] Suppress the inter-cell spacing when the NEXT
             // cell is this message's assistantFooter (content key prefix "f:").

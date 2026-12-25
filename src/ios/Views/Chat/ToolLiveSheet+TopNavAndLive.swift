@@ -191,7 +191,7 @@ extension ToolLiveSheet {
                     }
                     .accessibilityLabel(AppLocalized("Open live agent conversation"))
                     .accessibilityIdentifier("agentTranscriptButton")
-                } else {
+                } else if terminalUnlocked {
                     Button { showTerminal = true } label: {
                         toolIcon
                             .font(.system(size: 14))

@@ -55,6 +55,13 @@ extension AIChatViewModel {
         // don't regress model behavior that depended on it.
         // [WP-4] A Bot's tool policy gates the capability text exactly like
         // makeAgentTools() gates the schema: no tool, no advertised ability.
+        let terminalGuidance = TerminalEntry.isUnlocked
+            ? "Interactive terminal: psyche://open_terminal opens a terminal for tasks that require interactive stdin (passwords, ssh, TUI apps like htop/vi). "
+                + "Write it as a Markdown link in your response — the app opens it when tapped. "
+                + "The optional init_command parameter pre-fills (NOT executes) a command; it MUST be fully percent-encoded (spaces → %20, & → %26, | → %7C, etc.). "
+                + "Only use this for genuinely interactive sessions — for everything else, use shell_execute. "
+                + "Examples: [Open Terminal](psyche://open_terminal), [Login to SSH](psyche://open_terminal?init_command=ssh%20user%40host).\n\n"
+            : ""
         let shellIntro: String = effectiveShellToolEnabled
             ? "You should proactively use shell commands to accomplish the user's tasks — installing packages (apk add), "
                 + "writing and running scripts, managing files, networking, and any other operations a Linux terminal can perform.\n\n"
@@ -135,8 +142,8 @@ extension AIChatViewModel {
             + "  psyche://workspace/data.csv    →  /var/psyche/workspace/data.csv\n"
             + "  psyche://shared/project/f.txt  →  /var/psyche/shared/project/f.txt\n\n"
             // [T-tools-master-switch] browser_use guidance only when the tool exists.
-            + (!effectiveBrowserToolEnabled ? "IMPORTANT: psyche:// URLs are app-internal — they are NOT web URLs; psyche:// action URLs (open_terminal, views, settings) are app deep links, use Markdown links in chat. "
-               : "IMPORTANT: psyche:// URLs are app-internal — they are NOT web URLs. Do NOT pass psyche:// action URLs (open_terminal, views, settings) to browser_use — those are app deep links, use Markdown links in chat instead. "
+            + (!effectiveBrowserToolEnabled ? "IMPORTANT: psyche:// URLs are app-internal — they are NOT web URLs; psyche:// action URLs (views, settings) are app deep links, use Markdown links in chat. "
+               : "IMPORTANT: psyche:// URLs are app-internal — they are NOT web URLs. Do NOT pass psyche:// action URLs (views, settings) to browser_use — those are app deep links, use Markdown links in chat instead. "
                + "However, psyche:// resource URLs CAN be opened in browser_use with navigate. All directories under /var/psyche/ are accessible: workspace, attachments, offloads, shared, etc. ")
             + "The built-in browser fully supports psyche:// — HTML pages and all sub-resources (JS, CSS, images, fonts, etc.) referenced via psyche:// absolute URLs or relative paths resolve correctly within the current session. "
             + "When building multi-file web projects, use file_write to create files in the same directory (e.g. /var/psyche/workspace/myapp/), "
@@ -240,11 +247,7 @@ extension AIChatViewModel {
                + "Example: `psyche-browser-use navigate --url https://example.com`. "
                + "Run it inside a shell script (via shell_execute) for multi-step or batch flows — e.g. a bash script that chains multiple psyche-browser-use invocations (scrape N pages in a loop, click-through forms, navigate→extract→navigate pipelines); for a single action, call the browser_use tool directly. "
                + "Output is JSON, same shape as the tool call result.\n")
-            + "Interactive terminal: psyche://open_terminal opens a terminal for tasks that require interactive stdin (passwords, ssh, TUI apps like htop/vi). "
-            + "Write it as a Markdown link in your response — the app opens it when tapped. "
-            + "The optional init_command parameter pre-fills (NOT executes) a command; it MUST be fully percent-encoded (spaces → %20, & → %26, | → %7C, etc.). "
-            + "Only use this for genuinely interactive sessions — for everything else, use shell_execute. "
-            + "Examples: [Open Terminal](psyche://open_terminal), [Login to SSH](psyche://open_terminal?init_command=ssh%20user%40host).\n\n"
+            + terminalGuidance
             + "psyche-config: read or change Psyche settings programmatically. Run `psyche-config --help` to see subcommands and `psyche-config topic-help <topic>` for details on a specific area. For array-valued fields (e.g. `models`, `envvars`, `defaults.agentLoopEntries`) the `get` subcommand accepts `--filter <keywords>` (whitespace-AND, case-insensitive substring match against each element's JSON) and `--page <N> --page-size <N>` (default 20, max 100) — use these instead of dumping the full list when you only need a subset, and check the response's `pagination` / `agent_hint` fields for the next-page command. Every write triggers a confirmation sheet in-app and is logged to a revertable audit (1000-entry rolling log). After a successful change the response includes a `user_message` field — relay it (or paraphrase) so the user knows how to review or revert via Logs → Config Changes. If the call returns `permission_denied`, the user has disabled psyche-config in Settings → Permissions; relay that message and don't retry. You CAN add a provider (`add providers` with providerType + label, optional customBaseURL/appendV1Suffix/imageEndpointMode) and write its API key — set `providers.<id>.apiKey` (or include `apiKey` in the add payload) with either a literal key or a `$$ENV_VAR` reference resolved from the user's environment variables. Secrets are write-only: `get` never echoes an API key, and reading `providers.<id>.apiKey` / `.oauthToken` still returns permission_denied. Do not try to read API keys/OAuth tokens, or to set OAuth tokens (minted by the in-app login), permission levels, or environment-variable values — those stay locked.\n\n"
             + "Native high-speed CLI tools (pre-installed at /usr/local/bin, running directly on iOS ARM64 with zero emulation overhead — prefer these over emulated grep/curl/jq/tar/unzip for speed):\n"
             + "- `psyche-search`: multi-core rg-compatible file & text search (`psyche-search -ni 'pattern' <dir>`, `--files -g '*.md'`, `-F`, `-w`, `-l`, `-c`, `-C 2`, `-t swift`). Always available without `apk add`.\n"

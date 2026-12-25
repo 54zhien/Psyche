@@ -344,6 +344,7 @@ struct ToolLiveSheet: View {
 
     @State var browserSnapshot: UIImage?
     @State var snapshotTimer: Timer?
+    @AppStorage(TerminalEntry.unlockedKey) var terminalUnlocked = false
     @State var showTerminal = false
 
     @State var navCopyDone = false

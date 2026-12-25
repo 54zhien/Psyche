@@ -269,8 +269,8 @@ struct AIChatView: View {
     /// across a 900ms window to tell "the composer woke up" apart from "the host
     /// is silent and the bottom of the screen is blank" — the 2026-08-18 01:29
     /// failure, where the last callback preceded the blank bar by minutes.
-    @State var inputBarGeometryTick: Int = 0
-    @State var inputBarLastGeometryAt: CFAbsoluteTime?
+    var inputBarGeometryTick: Int { composerLiveHeight.geometryTick }
+    var inputBarLastGeometryAt: CFAbsoluteTime? { composerLiveHeight.lastGeometryAt }
     @State private var inputBarHealthProbe: Task<Void, Never>?
     /// [T-voice-inputbar-stale-height] False until the FIRST non-zero
     /// inputBarHeight lands. The first write (session open / initial composer
@@ -856,7 +856,9 @@ struct AIChatView: View {
     private var bodyChunkA: AnyView {
         AnyView(
             bodyBase
-        .background(ChatColors.background)
+        // Only the canvas extends through the keyboard. Keep keyboard
+        // avoidance on the transcript and composer, just like room chat.
+        .background(ChatColors.background.ignoresSafeArea())
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
             return true

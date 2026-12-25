@@ -103,7 +103,12 @@ extension ContentView {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background {
+            PsycheGoldBackdrop(page: .home)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .ignoresSafeArea(.container, edges: [.top, .bottom])
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .overlay(alignment: .top) {

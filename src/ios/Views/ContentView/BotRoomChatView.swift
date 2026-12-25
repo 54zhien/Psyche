@@ -290,8 +290,11 @@ struct BotRoomChatView: View {
             let request = portraitRequest
             var images: [String: UIImage] = [:]
             let size = ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight) + 2
+            // Share one bitmap with inline transcript mentions while keeping
+            // enough pixels for the larger composer tag.
+            let scale = request.scale * max(1, (RoomMentionAttachment.tagHeight - 4) / size)
             for member in request.members {
-                let image = await member.portrait(dark: request.dark, scale: request.scale, size: size)
+                let image = await member.portrait(dark: request.dark, scale: scale, size: size)
                 guard !Task.isCancelled else { return }
                 images[member.id] = image
             }
@@ -515,7 +518,9 @@ struct BotRoomChatView: View {
             roomApprovalBanners
             if let room, room.deliveries.contains(where: \.needsAttention) || (!isRoundActive && !room.deliveries.isEmpty) {
                 RoomDeliveryBanner(room: room)
+                    .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
                     .padding(.horizontal, PsycheSpacing.lg)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
             RoomReplyIndicator(participants: respondingMembers, speakerID: activeSpeakerBot?.id,

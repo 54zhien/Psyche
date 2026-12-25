@@ -20,6 +20,11 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
+private struct ComposerMeasurement: Equatable {
+    let frame: CGRect
+    let bottomMargin: CGFloat
+}
+
 /// Limit keyboard animation to the margin on systems that support scoped
 /// animation. Older systems retain the value-based animation API.
 private struct ComposerKeyboardBottomInset: ViewModifier {
@@ -225,10 +230,6 @@ extension AIChatView {
             .frame(maxWidth: maxContentWidth)
             .padding(.horizontal, insets.leading)
             .padding(.top, PsycheSpacing.xs)
-            .modifier(ComposerKeyboardBottomInset(
-                bottom: insets.bottom,
-                animation: reduceMotion ? nil : composerAttachmentPanel.raisedAnimation
-            ))
             // Include the floating notice in the existing composer measurement.
             // Keyboard and attachment changes then keep the last bubble visible.
             .modifier(ConversationRecoveryNotice(vm: vm, maxWidth: maxContentWidth, horizontalInset: insets.leading) {
@@ -244,11 +245,16 @@ extension AIChatView {
             // floating-bar site). Fires with the initial value too, so the
             // old onAppear seeding AND its diagnostic log are preserved as
             // a single unified line.
-            .onGeometryChange(for: CGRect.self) { proxy in
-                let frame = proxy.frame(in: .global)
-                return CGRect(x: frame.minX, y: 0, width: frame.width, height: proxy.size.height)
-            } action: { frame in
-                let newH = frame.size.height
+            // Measure inside the animated bottom margin. A keyboard change
+            // contributes its target inset once, not a new measurement and
+            // a new debounce task on every animation frame.
+            .onGeometryChange(for: ComposerMeasurement.self) { proxy in
+                let frame = CGRect(x: proxy.frame(in: .global).minX, y: 0,
+                                   width: proxy.size.width, height: proxy.size.height)
+                return ComposerMeasurement(frame: frame, bottomMargin: insets.bottom)
+            } action: { measurement in
+                let frame = measurement.frame
+                let newH = frame.height + measurement.bottomMargin
                 // [voice-inputbar-padding-zero] Guard against transient 0.
                 guard newH > 0 else { return }
 
@@ -302,14 +308,15 @@ extension AIChatView {
                 // debounce's settle-confirm read this, so it must already reflect
                 // the current callback (writing it after the seed's `return`
                 // would leave the confirm reading a stale/zero value).
+                let marginChanged = composerLiveHeight.bottomMargin != measurement.bottomMargin
+                if onscreen { composerLiveHeight.bottomMargin = measurement.bottomMargin }
                 if onscreen {
                     composerLiveHeight.report(newH)
                 }
                 // [T-voice-inputbar-collapse-selfheal] Liveness, recorded for
                 // EVERY callback — an off-screen sample is still proof the host
                 // is laying out, which is exactly what the health probe asks.
-                inputBarGeometryTick &+= 1
-                inputBarLastGeometryAt = CFAbsoluteTimeGetCurrent()
+                composerLiveHeight.noteGeometry()
 
                 if !didSeedInputBarHeight, onscreen {
                     didSeedInputBarHeight = true
@@ -336,6 +343,12 @@ extension AIChatView {
                             AppLogger(category: "InputBarLayout").info("inputBarHeight SEED-CORRECTED \(newH)→\(settled) — seed had caught an animation frame")
                         }
                     }
+                    return
+                }
+                if onscreen, marginChanged, isTextRow {
+                    inputBarHeightDebounce?.cancel()
+                    inputBarHeightDebounce = nil
+                    if abs(newH - inputBarHeight) > 0.5 { inputBarHeight = newH }
                     return
                 }
                 // Subsequent changes debounce: onGeometryChange fires during
@@ -396,6 +409,10 @@ extension AIChatView {
                     }
                 }
             }
+            .modifier(ComposerKeyboardBottomInset(
+                bottom: insets.bottom,
+                animation: reduceMotion ? nil : composerAttachmentPanel.raisedAnimation
+            ))
             .overlay(alignment: .topLeading) {
                 // Extracted into a named struct + AnyView-erased so the
                 // overlay does not deepen `inputBar`'s already-fragile

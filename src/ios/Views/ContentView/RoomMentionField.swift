@@ -21,11 +21,28 @@ struct RoomMentionField: UIViewRepresentable {
             if window != nil, wantsFocus, !isFirstResponder { becomeFirstResponder() }
         }
 
+        // Move only a standalone tag. Paragraph alignment would also center
+        // the next typed characters and change the IME's attributed text.
+        private func tagInset(for width: CGFloat) -> CGFloat {
+            // A typed mention keeps the space that committed the name.
+            guard textStorage.length > 0,
+                  let tag = textStorage.attribute(.attachment, at: 0, effectiveRange: nil) as? RoomMentionAttachment,
+                  textStorage.length == 1 || textStorage.string.dropFirst().allSatisfy({ $0 == " " || $0 == "　" })
+            else { return 0 }
+            let spare = width - tag.bounds.width
+            return max(0, min(spare, floor((spare + RoomMentionAttachment.caretGap) / 2)))
+        }
+
+        func alignTag() {
+            let inset = tagInset(for: bounds.width)
+            if textContainerInset.left != inset { textContainerInset.left = inset }
+        }
+
         func naturalHeight(forWidth width: CGFloat) -> CGFloat {
             let line = ceil((font ?? .preferredFont(forTextStyle: .body)).lineHeight)
             guard width > 0, !text.isEmpty else { return line }
-            let size = CGSize(width: width, height: .greatestFiniteMagnitude)
-            if abs(textContainer.size.width - width) > 0.5 || textContainer.size.height < size.height {
+            let size = CGSize(width: width - tagInset(for: width), height: .greatestFiniteMagnitude)
+            if abs(textContainer.size.width - size.width) > 0.5 || textContainer.size.height < size.height {
                 textContainer.size = size
             }
             layoutManager.ensureLayout(for: textContainer)
@@ -48,6 +65,7 @@ struct RoomMentionField: UIViewRepresentable {
         }
 
         override func layoutSubviews() {
+            alignTag()
             super.layoutSubviews()
             guard bounds.width > 0 else { return }
             let line = ceil((font ?? .preferredFont(forTextStyle: .body)).lineHeight)
@@ -94,6 +112,7 @@ struct RoomMentionField: UIViewRepresentable {
         if coordinator.displayed !== draft.content, field.markedTextRange == nil {
             coordinator.applying = true
             field.attributedText = draft.content
+            field.alignTag()
             field.selectedRange = draft.selection
             field.typingAttributes = RoomMentionDraft.attributes
             if field.isFirstResponder { field.scrollRangeToVisible(draft.selection) }
@@ -140,9 +159,11 @@ struct RoomMentionField: UIViewRepresentable {
                                           dark: parent.scheme == .dark)
             }
             parent.draft = draft
-            if let field = textView as? Field, !parent.expanded,
-               field.markedTextRange == nil, field.hasMultipleLines {
-                parent.onExpand?()
+            if let field = textView as? Field {
+                field.alignTag()
+                if !parent.expanded, field.markedTextRange == nil, field.hasMultipleLines {
+                    parent.onExpand?()
+                }
             }
             textView.invalidateIntrinsicContentSize()
         }

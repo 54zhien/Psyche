@@ -10,6 +10,7 @@
 //
 
 import CoreGraphics
+import CoreFoundation
 
 /// The composer's height as layout last reported it - NOT debounced.
 ///
@@ -22,6 +23,17 @@ import CoreGraphics
 /// Main thread only.
 final class ComposerLiveHeight {
     private(set) var value: CGFloat = 0
+    // These are read only by the foreground health probe. Recording a
+    // layout sample must not invalidate the entire conversation view.
+    private(set) var geometryTick = 0
+    private(set) var lastGeometryAt: CFAbsoluteTime?
+    var bottomMargin: CGFloat?
+
+    func noteGeometry() {
+        geometryTick &+= 1
+        lastGeometryAt = CFAbsoluteTimeGetCurrent()
+    }
+
     /// Called after `value` changed. Set by the message list.
     var onChange: (() -> Void)?
 

@@ -10,6 +10,7 @@ struct EquatableByValue<Key: Equatable, Content: View>: View, Equatable {
 }
 
 struct ChatTrailingMenuButton: UIViewRepresentable {
+    @AppStorage(TerminalEntry.unlockedKey) var terminalUnlocked = false
     let messagesEmpty: Bool
     let hasSession: Bool
     let sessionProtected: Bool?
@@ -59,6 +60,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
 
     /// The displayed-state snapshot — the ONLY trigger for a menu rebuild.
     struct Key: Equatable {
+        let terminalUnlocked: Bool
         let messagesEmpty: Bool
         let hasSession: Bool
         let sessionProtected: Bool?
@@ -76,7 +78,8 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     }
 
     fileprivate var key: Key {
-        Key(messagesEmpty: messagesEmpty, hasSession: hasSession, sessionProtected: sessionProtected,
+        Key(terminalUnlocked: terminalUnlocked,
+            messagesEmpty: messagesEmpty, hasSession: hasSession, sessionProtected: sessionProtected,
             isForcePulling: isForcePulling, iCloudSyncEnabled: iCloudSyncEnabled,
             memoryEnabled: memoryEnabled, speakEnabled: speakEnabled,
             showEnhancedCacheToggle: showEnhancedCacheToggle,
@@ -159,14 +162,19 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             ]))
         }
 
-        groups.append(UIMenu(options: .displayInline, children: [
-            UIAction(title: AppLocalized("Open Terminal"),
-                     image: PsycheIcon.navTerminal.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onOpenTerminal() },
+        var tools: [UIMenuElement] = [
             UIAction(title: AppLocalized("Open Browser"),
                      image: PsycheIcon.navBrowser.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onOpenBrowser() },
             UIAction(title: AppLocalized("Browse Chat Files"),
                      image: PsycheIcon.navFiles.uiImage(pointSize: menuIconPointSize)) { _ in coordinator.parent.onBrowseFiles() },
-        ]))
+        ]
+        if key.terminalUnlocked {
+            tools.insert(UIAction(title: AppLocalized("Open Terminal"),
+                                  image: PsycheIcon.navTerminal.uiImage(pointSize: menuIconPointSize)) { _ in
+                coordinator.parent.onOpenTerminal()
+            }, at: 0)
+        }
+        groups.append(UIMenu(options: .displayInline, children: tools))
 
         var sessionGroup: [UIMenuElement] = [
             UIAction(title: AppLocalized("Skills in Session"),

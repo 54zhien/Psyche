@@ -18,19 +18,35 @@ struct RoomDeliveryBanner: View {
     let room: BotRoom
     @State private var selected: RoomDelivery?
     @State private var original = ""
+    @State private var hidden = Set<RoomDelivery.ID>()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var bots = BotStore.shared
 
     var body: some View {
-        let pending = room.deliveries.filter(\.needsAttention)
+        notices.onChange(of: room.deliveries) { deliveries in
+            // A retry keeps its delivery ID. Let a new failure show again.
+            hidden.formIntersection(deliveries.filter(\.needsAttention).map(\.id))
+        }
+    }
+
+    @ViewBuilder
+    private var notices: some View {
+        // Storage orders deliveries oldest first. A previous failure must
+        // not mask the outcome of the message the user just sent.
+        let pending = room.deliveries.reversed().filter { $0.needsAttention && !hidden.contains($0.id) }
         if let first = pending.first {
-            HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.circle").foregroundStyle(PsycheColors.statusErrorText)
+            HStack(spacing: 8) {
+                PsycheIconView(.warning, size: 20)
+                    .foregroundStyle(PsycheColors.statusErrorText)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: bots.bot(id: first.botId)?.name ?? AppLocalized("Bot"))
-                        .font(.caption.bold())
-                    Text(verbatim: first.explanation).font(.footnote).lineLimit(3)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                    Text(verbatim: first.explanation).font(.footnote).lineLimit(2)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
                 if pending.count > 1 {
                     Menu {
                         ForEach(pending) { item in
@@ -39,13 +55,41 @@ struct RoomDeliveryBanner: View {
                                     item.createdAt.formatted(date: .abbreviated, time: .standard))
                             }
                         }
-                    } label: { Text("Review (\(pending.count))") }
+                    } label: {
+                        Text("Review (\(pending.count))")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
                 } else {
-                    Button("Review") { review(first) }
+                    Button { review(first) } label: {
+                        Text("Review")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
                 }
+                // Close just this notice for this visit. Only the explicit
+                // Dismiss action in Review discards a recoverable task.
+                Button {
+                    withAnimation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion)) {
+                        _ = hidden.insert(first.id)
+                    }
+                } label: {
+                    PsycheIconView(.close, size: 20)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Close"))
+                .accessibilityIdentifier("room.delivery.close")
             }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(PsycheColors.textPrimary)
+            .buttonStyle(.plain)
+            .padding(.vertical, PsycheSpacing.xs)
+            .padding(.leading, PsycheSpacing.lg)
+            .padding(.trailing, PsycheSpacing.xs)
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("room.delivery")
             .alert("Review room task", isPresented: Binding(
                 get: { selected != nil }, set: { if !$0 { selected = nil } }
             ), presenting: selected) { item in

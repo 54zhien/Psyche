@@ -30,7 +30,7 @@ final class BloubEngine: @unchecked Sendable {
         init(_ style: BloubStyle, _ face: BloubActivity) {
             self.style = style
             self.face = face
-            key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width):\(style.edgeInk?.description ?? "-")"
+            key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width):\(style.lightParticles)"
         }
 
         var cached: UIImage? { BloubEngine.cache.object(forKey: key as NSString) }
@@ -219,12 +219,6 @@ struct BloubFrame: Decodable {
             }
             if let notch { c.fillEllipse(in: notch.rect) }
             c.restoreGState()
-            if let edge = style.edgeInk, scale > 0 {
-                c.setStrokeColor(edge.cgColor)
-                c.setLineWidth(style.edgeWidth / scale)
-                c.addPath(outline)
-                c.strokePath()
-            }
             c.endTransparencyLayer()
             c.restoreGState()
         }

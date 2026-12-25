@@ -31,8 +31,16 @@ private enum BloubSequences {
         }
     }
 
+    private static func key(_ style: BloubStyle, _ activity: BloubActivity) -> String {
+        "\(style.shape.rawValue):\(style.expression.rawValue):\(activity.rawValue)"
+    }
+
+    static func cached(style: BloubStyle, activity: BloubActivity) -> BloubVectorSequence? {
+        cache.object(forKey: key(style, activity) as NSString)
+    }
+
     static func load(style: BloubStyle, activity: BloubActivity) async -> BloubVectorSequence? {
-        let key = "\(style.shape.rawValue):\(style.expression.rawValue):\(activity.rawValue)"
+        let key = Self.key(style, activity)
         if let hit = cache.object(forKey: key as NSString) { return hit }
         if let task = pending[key] { return await task.value }
         let task = Task { @MainActor in
@@ -81,6 +89,10 @@ private final class BloubVectorLayer {
     private let notch = CAShapeLayer()
     private let notification = CAShapeLayer()
     private let box = CGRect(x: -158, y: -158, width: 316, height: 316)
+
+    var hasMotion: Bool {
+        content.animation(forKey: "sway") != nil || body.animation(forKey: "path") != nil
+    }
 
     init(parent: CALayer) {
         canvas.isHidden = true
@@ -146,9 +158,6 @@ private final class BloubVectorLayer {
             layer.contentsScale = max(1, style.scale)
         }
         body.fillColor = style.ink.cgColor
-        body.strokeColor = style.edgeInk?.cgColor
-        body.lineJoin = .round
-        body.lineWidth = style.size > 0 ? style.edgeWidth * 316 / style.size : 0
         border.fillColor = UIColor.clear.cgColor
         border.strokeColor = style.border.cgColor
         border.lineWidth = style.size > 0 ? 2 * style.width * 316 / style.size : 0
@@ -319,6 +328,7 @@ final class BloubMotionView: UIView {
     private var identity = ""
     private var enabled = false
     private var generation = 0
+    private var needsRefresh = true
     private var pending = false
     private var started: Double?
     private var lastRaster: Double = -Double.infinity
@@ -340,13 +350,29 @@ final class BloubMotionView: UIView {
     func update(style: BloubStyle, activity: BloubActivity, identity: String, thinkingPose: Bool, enabled: Bool) {
         let changed = self.style != style || self.activity != activity || self.identity != identity
             || self.thinkingPose != thinkingPose
+        // A recycled row must never display the previous Bot during a cache miss.
+        if self.style != nil, self.identity != identity {
+            vector.hide()
+            raster.image = nil
+            raster.isHidden = true
+        }
         self.style = style
         self.activity = activity
         self.identity = identity
         self.thinkingPose = thinkingPose
         let enabledChanged = self.enabled != enabled
         self.enabled = enabled
-        if changed || enabledChanged { refresh() }
+        if enabledChanged { setPlayback(enabled: enabled) }
+        // UIKit may discard animations during a long suspension. Reinstall
+        // them only when missing, keeping the existing paths visible.
+        if changed || (enabledChanged && enabled && !needsRefresh && !isRaster && !vector.hasMotion) {
+            needsRefresh = true
+            refresh()
+        }
+        if enabledChanged, isRaster {
+            if enabled, window != nil { BloubRasterClock.shared.add(self) }
+            else { BloubRasterClock.shared.remove(self) }
+        }
     }
 
     override func layoutSubviews() {
@@ -357,7 +383,32 @@ final class BloubMotionView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        refresh()
+        if window == nil {
+            generation &+= 1
+            BloubRasterClock.shared.remove(self)
+        } else {
+            setPlayback(enabled: enabled)
+            if needsRefresh || (enabled && !isRaster && !vector.hasMotion) { refresh() }
+            else if isRaster, enabled { BloubRasterClock.shared.add(self) }
+        }
+    }
+
+    /// Keep the last rendered portrait attached while the scene is inactive.
+    /// Pausing the layer preserves the animation phase across foregrounding.
+    private func setPlayback(enabled: Bool) {
+        if enabled {
+            guard layer.speed == 0 else { return }
+            let pausedTime = layer.timeOffset
+            layer.speed = 1
+            layer.timeOffset = 0
+            layer.beginTime = 0
+            layer.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
+        } else {
+            guard layer.speed != 0 else { return }
+            let pausedTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+            layer.speed = 0
+            layer.timeOffset = pausedTime
+        }
     }
 
     private func refresh() {
@@ -367,33 +418,35 @@ final class BloubMotionView: UIView {
         isRaster = false
         started = nil
         lastRaster = -Double.infinity
-        guard enabled, window != nil, let style else {
-            vector.hide()
-            return
-        }
+        guard window != nil, let style else { return }
         let activity = activity
         if !BloubSequences.supports(activity) {
-            vector.hide()
-            raster.isHidden = false
             isRaster = true
-            BloubRasterClock.shared.add(self)
+            if enabled { BloubRasterClock.shared.add(self) }
+            return
+        }
+        if let sequence = BloubSequences.cached(style: style, activity: activity) {
+            show(sequence, style: style, activity: activity)
             return
         }
         Task { @MainActor [weak self] in
             let sequence = await BloubSequences.load(style: style, activity: activity)
-            guard let self, self.generation == request, self.enabled, self.window != nil else { return }
+            guard let self, self.generation == request, self.window != nil else { return }
             guard let sequence else {
-                self.vector.hide()
-                self.raster.isHidden = false
                 self.isRaster = true
-                BloubRasterClock.shared.add(self)
+                if self.enabled { BloubRasterClock.shared.add(self) }
                 return
             }
-            self.raster.isHidden = true
-            self.vector.layout(in: self.bounds)
-            self.vector.show(sequence, style: style, activity: activity, thinkingPose: self.thinkingPose,
-                             seed: BloubMotionSeed.value(self.identity))
+            self.show(sequence, style: style, activity: activity)
         }
+    }
+
+    private func show(_ sequence: BloubVectorSequence, style: BloubStyle, activity: BloubActivity) {
+        vector.layout(in: bounds)
+        vector.show(sequence, style: style, activity: activity, thinkingPose: thinkingPose,
+                    seed: BloubMotionSeed.value(identity))
+        raster.isHidden = true
+        needsRefresh = false
     }
 
     fileprivate func renderRaster(at time: Double) {
@@ -406,8 +459,9 @@ final class BloubMotionView: UIView {
         // common poses use compositor interpolation up to the screen rate.
         guard !pending, time - lastRaster >= 1.0 / 60.0 - 0.001 else { return }
         lastRaster = time
-        if started == nil { started = time }
-        let elapsed = max(0, time - (started ?? time)) + BloubMotionSeed.unit(BloubMotionSeed.value(identity)) * 12
+        let localTime = layer.convertTime(time, from: nil)
+        if started == nil { started = localTime }
+        let elapsed = max(0, localTime - (started ?? localTime)) + BloubMotionSeed.unit(BloubMotionSeed.value(identity)) * 12
         let activity = activity
         let request = generation
         pending = true
@@ -416,7 +470,14 @@ final class BloubMotionView: UIView {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pending = false
-                if self.generation == request, self.isRaster { self.raster.image = frame }
+                if self.generation == request, self.isRaster {
+                    self.raster.image = frame
+                    self.needsRefresh = false
+                    if self.raster.isHidden {
+                        self.vector.hide()
+                        self.raster.isHidden = false
+                    }
+                }
             }
         }
     }

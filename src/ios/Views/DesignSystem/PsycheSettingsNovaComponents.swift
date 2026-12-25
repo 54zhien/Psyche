@@ -33,6 +33,17 @@ enum PsycheSettingsHairline {
     static let capsuleRadius: CGFloat = 27
 }
 
+private struct PsycheSettingsCardOpacityKey: EnvironmentKey {
+    static let defaultValue = 1.0
+}
+
+extension EnvironmentValues {
+    var psycheSettingsCardOpacity: Double {
+        get { self[PsycheSettingsCardOpacityKey.self] }
+        set { self[PsycheSettingsCardOpacityKey.self] = newValue }
+    }
+}
+
 /// Whether Settings rows should render their optional leading icon. Only the Settings root opts in;
 /// secondary pages and deeper destinations inherit `false` and render clean text-first rows.
 private struct PsycheSettingsShowsLeadingIconsKey: EnvironmentKey {
@@ -46,22 +57,34 @@ extension EnvironmentValues {
     }
 }
 
-/// Full-page ScrollView host for Nova Settings screens over a clean pure canvas (`bgCanvas`),
-/// letting hairline-outlined 27pt capsule cards stand out cleanly with zero default SwiftUI `List` chrome.
+/// The Settings landing page opts into the same fixed light as the home roster.
+/// Editors and other navigation destinations retain their standard canvas.
 struct PsycheSettingsScrollPage<Content: View>: View {
     var bottomInset: CGFloat = PsycheSpacing.xxxl
+    var showsGoldBackdrop = false
     @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let scroll = ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 content()
             }
+            .environment(\.psycheSettingsCardOpacity, showsGoldBackdrop && !reduceTransparency ? 0.72 : 1)
             .padding(.horizontal, PsycheSpacing.lg)
             .padding(.top, PsycheSpacing.md)
             .padding(.bottom, bottomInset)
         }
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background {
+            if showsGoldBackdrop {
+                PsycheGoldBackdrop(page: .settings)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else {
+                PsycheColors.bgCanvas.ignoresSafeArea()
+            }
+        }
         .scrollContentBackground(.hidden)
 
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
@@ -90,6 +113,7 @@ struct PsycheSettingsCardGroup<Content: View>: View {
 
 /// A single outlined group containing one or more controls.
 struct PsycheSettingsNovaSection<Content: View>: View {
+    @Environment(\.psycheSettingsCardOpacity) private var cardOpacity
     let title: LocalizedStringKey?
     let footer: LocalizedStringKey?
     @ViewBuilder let content: () -> Content
@@ -118,7 +142,7 @@ struct PsycheSettingsNovaSection<Content: View>: View {
             }
             .padding(.horizontal, PsycheSpacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(PsycheSettingsHairline.cardFill))
+            .background(shape.fill(PsycheSettingsHairline.cardFill.opacity(cardOpacity)))
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)

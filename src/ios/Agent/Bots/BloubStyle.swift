@@ -43,11 +43,8 @@ struct BloubStyle: Equatable {
         color(luminance(of: hex) > (dark ? 0.12 : 0.4) ? "#222431" : "#F1F3FE")
     }
 
-    /// Preserve the saved paint, even for a black avatar on the dark canvas.
-    /// This line follows the original path independently of the group cutout.
-    static func edge(for hex: String, dark: Bool) -> UIColor? {
-        guard dark, luminance(of: hex) < 0.032 else { return nil }
-        return color("#858891")
+    static func isBlack(_ hex: String) -> Bool {
+        luminance(of: hex) < 0.032
     }
 
     let shape: BotAvatarShape
@@ -58,8 +55,7 @@ struct BloubStyle: Equatable {
     let scale: CGFloat
     let border: UIColor
     let width: CGFloat
-    var edgeInk: UIColor? = nil
+    var lightParticles = false
 
-    var edgeWidth: CGFloat { min(1.05, max(0.7, size * 0.016)) }
-    var particleInk: UIColor { edgeInk == nil ? ink : paper }
+    var particleInk: UIColor { lightParticles ? paper : ink }
 }

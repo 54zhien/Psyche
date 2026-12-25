@@ -302,6 +302,9 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
             // keyboard-host path, no app frame; the accessory is again the
             // only custom input view in the set. iPad only: the iPhone
             // keyboard has no shortcut bar and no report points at it.
+            // There is no shortcut bar to suppress on iPhone. Leave the
+            // software keyboard's backdrop and docking to UIKit.
+            if UIDevice.current.userInterfaceIdiom == .phone { return nil }
             if #available(iOS 27, *) { return nil }
             if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .pad { return nil }
             return _inputAccessoryView

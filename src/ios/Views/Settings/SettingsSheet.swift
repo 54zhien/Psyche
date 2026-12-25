@@ -39,6 +39,7 @@ struct SettingsSheet<Actions: View>: View {
     @Binding var showTerminal: Bool
     @ObservedObject var browserPool: BrowserTabPool
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
+    @AppStorage(TerminalEntry.unlockedKey) private var terminalUnlocked = false
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @ObservedObject private var providers = ProviderConfigStore.shared
@@ -46,7 +47,7 @@ struct SettingsSheet<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        PsycheSettingsScrollPage {
+        PsycheSettingsScrollPage(showsGoldBackdrop: true) {
             everydaySection
             modelSection
             privacySection
@@ -241,11 +242,13 @@ struct SettingsSheet<Actions: View>: View {
             PsycheSettingsNovaNavRow("Rootfs Management", systemImage: "folder.tree") {
                 RootfsManagementView()
             }
-            PsycheSettingsNovaDivider()
-            PsycheSettingsNovaActionRow("Linux Terminal", icon: .navTerminal) {
-                dismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    showTerminal = true
+            if terminalUnlocked {
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaActionRow("Linux Terminal", icon: .navTerminal) {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        showTerminal = true
+                    }
                 }
             }
         }

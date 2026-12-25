@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 
 struct AboutView: View {
+    @AppStorage(TerminalEntry.unlockedKey) private var terminalUnlocked = false
+
     private let appVersion: String = {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
@@ -72,11 +74,30 @@ struct AboutView: View {
         PsycheSettingsScrollPage {
             brandingHeader
             PsycheSettingsNovaSection {
-                detailsRow("Version", value: appVersion)
+                HStack {
+                    detailsRow("Version", value: appVersion)
+                    if terminalUnlocked {
+                        Label("Linux Terminal", systemImage: "checkmark.circle.fill")
+                            .font(PsycheTypography.bodySmall)
+                            .foregroundStyle(PsycheColors.textSecondary)
+                            .padding(.trailing, PsycheSpacing.lg)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture(count: 7) {
+                    guard !terminalUnlocked else { return }
+                    terminalUnlocked = true
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+                .contextMenu {
+                    Button("Copy") { UIPasteboard.general.string = appVersion }
+                }
                 PsycheSettingsNovaDivider()
                 detailsRow("Built", value: buildDate)
+                    .textSelection(.enabled)
                 PsycheSettingsNovaDivider()
                 detailsRow("Environment", value: environmentLine)
+                    .textSelection(.enabled)
             }
             PsycheSettingsNovaSection("Licenses") {
                 externalLink("Psyche License", url: "https://github.com/54zhien/Psyche/blob/main/LICENSE")
@@ -124,7 +145,6 @@ struct AboutView: View {
             Text(verbatim: value)
                 .font(PsycheTypography.bodySmall)
                 .foregroundStyle(PsycheColors.textSecondary)
-                .textSelection(.enabled)
         }
         .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
     }

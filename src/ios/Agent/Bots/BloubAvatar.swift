@@ -25,14 +25,16 @@ struct BloubAvatar: View {
         let ring = UIColor(ringColor ?? PsycheColors.bgCanvas).resolvedColor(with: traits)
         let bot = botID.flatMap { BotStore.shared.bot(id: $0) }
         let color = hex ?? bot?.flatColor ?? "#8B5CF6"
+        let black = BloubStyle.isBlack(color)
+        let width = black && (ringWidth ?? 0) > 0 && Self.isLightRing(ring) ? 0 : (ringWidth ?? 0)
         // Preserve the full 316-unit viewBox. Small controls reserve less layout
         // space than the transparent orbit margins.
         let canvas = playground ? size : size * 1.34
         let style = BloubStyle(shape: shape ?? bot?.flatShape ?? .ghost,
                                expression: expression ?? bot?.flatExpression ?? .curious,
                                ink: BloubStyle.color(color), paper: BloubStyle.paper(for: color, dark: scheme == .dark),
-                               size: canvas, scale: displayScale, border: ring, width: ringWidth ?? 0,
-                               edgeInk: BloubStyle.edge(for: color, dark: scheme == .dark))
+                               size: canvas, scale: displayScale, border: ring, width: width,
+                               lightParticles: scheme == .dark && black)
         Group {
             if !snapshot && !reduceMotion && (live ?? (size >= 40 || activity != .idle)) {
                 AnimatedPortrait(style: style, activity: activity, identity: botID ?? name, thinkingPose: thinkingPose,
@@ -47,6 +49,12 @@ struct BloubAvatar: View {
         .frame(width: size, height: size)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private static func isLightRing(_ ring: UIColor) -> Bool {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard ring.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return false }
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.7
     }
 }
 

@@ -68,7 +68,8 @@ struct RoomMention: Equatable, Identifiable {
     func portrait(dark: Bool, scale: CGFloat, size: CGFloat) async -> UIImage {
         let style = BloubStyle(shape: shape, expression: expression, ink: BloubStyle.color(hex),
                                paper: BloubStyle.paper(for: hex, dark: dark), size: size,
-                               scale: scale, border: .clear, width: 0, edgeInk: BloubStyle.edge(for: hex, dark: dark))
+                               scale: scale, border: .clear, width: 0,
+                               lightParticles: dark && BloubStyle.isBlack(hex))
         return await BloubEngine.Still(style, .idle).load()
     }
 }
@@ -76,6 +77,11 @@ struct RoomMention: Equatable, Identifiable {
 /// One text attachment per selected member. Editing/backspace treats the whole
 /// tag as one character; only its plain @name and member ID leave the editor.
 final class RoomMentionAttachment: NSTextAttachment {
+    static let caretGap: CGFloat = 5
+    static var tagHeight: CGFloat {
+        max(36, ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight) + 12)
+    }
+
     let member: RoomMention
     let separateFollowingText: Bool
 
@@ -84,10 +90,11 @@ final class RoomMentionAttachment: NSTextAttachment {
         self.member = member
         super.init(data: nil, ofType: nil)
         let body = UIFont.preferredFont(forTextStyle: .body)
-        let ink = member.ink(onDark: dark)
-        // Text attachments participate in line layout. Keep the tag within the
-        // body line fragment so a single mention preserves the one-line field.
-        let height = ceil(body.lineHeight)
+        let ink = dark && BloubStyle.isBlack(member.hex) ? BloubStyle.paper(for: member.hex, dark: true)
+                                                        : member.ink(onDark: dark)
+        // The inline control rail is 40pt high. TextKit decides when to wrap,
+        // independently of the smaller font's line height.
+        let height = Self.tagHeight
         let label = NSAttributedString(string: member.name, attributes: [
             .font: UIFont.systemFont(ofSize: body.pointSize, weight: .semibold),
             .foregroundColor: ink
@@ -97,7 +104,7 @@ final class RoomMentionAttachment: NSTextAttachment {
         let size = CGSize(width: inset + textWidth + 11, height: height)
         // The transparent tail belongs to the attachment, not to the text.
         // It keeps the caret clear of the capsule without a second backspace.
-        let advance = CGSize(width: size.width + 5, height: height)
+        let advance = CGSize(width: size.width + Self.caretGap, height: height)
         image = UIGraphicsImageRenderer(size: advance).image { _ in
             ink.withAlphaComponent(dark ? 0.19 : 0.11).setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: height / 2).fill()
@@ -106,7 +113,8 @@ final class RoomMentionAttachment: NSTextAttachment {
                               width: textWidth, height: label.size().height)
             label.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
         }
-        bounds = CGRect(x: 0, y: floor(body.descender), width: advance.width, height: height)
+        bounds = CGRect(x: 0, y: round((body.ascender + body.descender - height) / 2),
+                        width: advance.width, height: height)
         accessibilityLabel = "@\(member.name)"
     }
 

@@ -197,7 +197,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             let offsetBeforeBaseChange = cv.contentOffset.y
             coord.baseBottomInset = insetWithFade
             coord.updateBottomInset()
-            if coord.scrollMode == .autoScrolling && !coord.isInteracting(cv) {
+            if coord.scrollMode == .autoScrolling && !coord.isInteracting(cv) && !vc.followKeyboardInsetChange() {
                 coord.scrollToBottomNow()
                 if shrinking { coord.glideContentDown(fromOffsetY: offsetBeforeBaseChange) }
             }
