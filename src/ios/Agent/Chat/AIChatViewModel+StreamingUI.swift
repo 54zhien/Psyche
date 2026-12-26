@@ -99,7 +99,7 @@ extension AIChatViewModel {
     /// on the block. Must be called on the MainActor. No-op if content is empty.
     @MainActor
     func cacheAttributedString(for block: AssistantBlock) {
-        guard !block.content.isEmpty else { return }
+        guard !block.content.isEmpty, block.cachedAttributedString == nil else { return }
         // [T-limits-per-parent] A sub agent run nobody is looking at does not
         // pre-render: the attributed string exists only to put pixels on a
         // screen, and the view builds it lazily when the transcript is opened
@@ -121,7 +121,7 @@ extension AIChatViewModel {
         // stable `blocks.hashValue` so the per-coordinator hash-skip can land.
         // No extra work: we were already computing this MarkdownContent here.
         let content = block.cachedMarkdown ?? MarkdownContent(prepareMarkdownForRender(block.content))
-        block.cachedMarkdown = content
+        if block.cachedMarkdown == nil { block.cachedMarkdown = content }
         block.cachedAttributedString = autoreleasepool {
             renderMarkdownBlocks(content.blocks)
         }
@@ -223,11 +223,12 @@ extension AIChatViewModel {
             // If this is the FINAL flush (cacheAttributedString=true), the content will be
             // deferred until the sheet is dismissed. If the sheet never dismisses properly,
             // the cell stays empty.
-            logger.info("[StreamText] DEFERRED — uiSuspended=true text len=\(text.count) cacheAttr=\(shouldCacheAttributedString) blockId=\(block.id)")
-            let existing = deferredStreamingTextUpdates.first(where: {
+            logger.verbose("[StreamText] DEFERRED — uiSuspended=true text len=\(text.count) cacheAttr=\(shouldCacheAttributedString) blockId=\(block.id)")
+            let existingIdx = deferredStreamingTextUpdates.firstIndex(where: {
                 $0.messageId == message.id && $0.blockId == block.id
             })
-            let mergedCacheFlag = shouldCacheAttributedString || (existing?.cacheAttributedString == true)
+            let mergedCacheFlag = shouldCacheAttributedString
+                || existingIdx.map { deferredStreamingTextUpdates[$0].cacheAttributedString } == true
             let pending = DeferredStreamingTextUpdate(
                 messageId: message.id,
                 blockId: block.id,
@@ -235,9 +236,7 @@ extension AIChatViewModel {
                 parsedMarkdown: parsedMarkdown,
                 cacheAttributedString: mergedCacheFlag
             )
-            if let existingIdx = deferredStreamingTextUpdates.firstIndex(where: {
-                $0.messageId == message.id && $0.blockId == block.id
-            }) {
+            if let existingIdx {
                 deferredStreamingTextUpdates[existingIdx] = pending
             } else {
                 deferredStreamingTextUpdates.append(pending)
@@ -246,7 +245,7 @@ extension AIChatViewModel {
         }
 
         applyStreamingTextBlockContent(
-            block,
+            block, messageId: message.id,
             text: text,
             parsedMarkdown: parsedMarkdown,
             cacheAttributedString: shouldCacheAttributedString
@@ -258,7 +257,7 @@ extension AIChatViewModel {
 
     @MainActor
     private func applyStreamingTextBlockContent(
-        _ block: AssistantBlock,
+        _ block: AssistantBlock, messageId: UUID,
         text: String,
         parsedMarkdown: MarkdownContent?,
         cacheAttributedString shouldCacheAttributedString: Bool
@@ -266,10 +265,8 @@ extension AIChatViewModel {
         // Whitespace-only preambles do not have a transcript cell. The
         // first visible token still needs to trigger snapshot insertion.
         let wasEmpty = !block.isReplyContent
-        block.content = text
-        if let parsedMarkdown {
-            block.cachedMarkdown = parsedMarkdown
-        } else if block.cachedMarkdown == nil {
+        block.setReplyText(text, parsed: parsedMarkdown)
+        if block.cachedMarkdown == nil {
             block.cachedMarkdown = MarkdownContent(prepareMarkdownForRender(text))
         }
         if shouldCacheAttributedString {
@@ -280,13 +277,9 @@ extension AIChatViewModel {
         // trigger preferredLayoutAttributesFitting when the SwiftUI body changes
         // from emitting nothing (EmptyView) to emitting content — the cell can
         // stay at ~0 height indefinitely without this explicit nudge.
-        if wasEmpty && block.isReplyContent,
-           let message = messages.first(where: { $0.blocks.contains(where: { $0.id == block.id }) }) {
-            let prefix = String(text.prefix(30))
-            let blockIdx = message.blocks.firstIndex(where: { $0.id == block.id }) ?? -1
-            let prevBlockKind: String = blockIdx > 0 ? "\(message.blocks[blockIdx - 1].kind)" : "none"
-            logger.info("[TextDrift] empty→filled blockIdx=\(blockIdx) prevBlockKind=\(prevBlockKind) len=\(text.count) text=\"\(prefix)\"")
-            blockContentFilledSignal.send((messageId: message.id, blockId: block.id))
+        if wasEmpty && block.isReplyContent {
+            logger.verbose("[TextDrift] empty→filled block=\(block.id) len=\(text.count)")
+            blockContentFilledSignal.send((messageId: messageId, blockId: block.id))
         }
     }
 
@@ -299,7 +292,7 @@ extension AIChatViewModel {
             guard let message = messages.first(where: { $0.id == pending.messageId }),
                   let block = message.blocks.first(where: { $0.id == pending.blockId }) else { continue }
             applyStreamingTextBlockContent(
-                block,
+                block, messageId: message.id,
                 text: pending.text,
                 parsedMarkdown: pending.parsedMarkdown,
                 cacheAttributedString: pending.cacheAttributedString

@@ -123,15 +123,30 @@ extension CollectionViewMessageListV3.Coordinator {
         }
         #endif
 
-        static func contentKey(for item: MessageListItem, messages: [ChatMessage], messageIndex: [UUID: Int]) -> String {
-            func msg(_ id: UUID) -> ChatMessage? {
-                guard let i = messageIndex[id], i < messages.count else { return nil }
-                return messages[i]
+        // Message objects can change while a snapshot is deferred. Verify
+        // identity before using an offset from the last published snapshot.
+        func indexedBlock(_ id: UUID, in message: ChatMessage) -> AssistantBlock? {
+            let blocks = message.blocks
+            if blocks.count == 1 { return blocks[0].id == id ? blocks[0] : nil }
+            if let i = blockIndex[id], blocks.indices.contains(i), blocks[i].id == id {
+                return blocks[i]
             }
+            return blocks.first { $0.id == id }
+        }
+
+        private func indexedMessage(_ id: UUID, in messages: [ChatMessage]) -> ChatMessage? {
+            // Peer exchange rows have their own ids and no ChatMessage.
+            guard let i = messageIndex[id] else { return nil }
+            if messages.indices.contains(i), messages[i].id == id { return messages[i] }
+            return messages.first { $0.id == id }
+        }
+
+        private func contentKey(for item: MessageListItem, messages: [ChatMessage]) -> String {
             switch item {
             case .wholeMessage(let id):
-                let n = msg(id)?.content.count ?? 0
-                let a = msg(id).map { UserAttachmentTileMetrics.cacheKey(for: $0) } ?? "0"
+                let message = indexedMessage(id, in: messages)
+                let n = message?.contentRevision ?? 0
+                let a = message.map { UserAttachmentTileMetrics.cacheKey(for: $0) } ?? "0"
                 // [T-queued-bubble-height-after-drain] A queued bubble wraps
                 // ~28pt narrower (withdraw button beside it), so it can be a
                 // line taller than the same text once sent. Its measured height
@@ -139,13 +154,13 @@ extension CollectionViewMessageListV3.Coordinator {
                 // a 36-char prompt measured 87.3pt (3 lines) while queued kept
                 // that frame after delivery, its 2-line bubble centred in ~20pt
                 // of extra space until the session was reopened.
-                let q = msg(id)?.isQueued == true ? ":q" : ""
+                let q = message?.isQueued == true ? ":q" : ""
                 return "w:\(id.uuidString):\(n):\(a)\(q)"
             case .assistantFooter(let id):
                 return "f:\(id.uuidString)"
             case .assistantBlock(let mid, let bid):
-                let block = msg(mid)?.blocks.first(where: { $0.id == bid })
-                let n = block?.content.count ?? 0
+                let block = indexedMessage(mid, in: messages).flatMap { indexedBlock(bid, in: $0) }
+                let n = block?.contentRevision ?? 0
                 return "b:\(mid.uuidString):\(bid.uuidString):\(n)"
             case .toolGroup(let mid, let first):
                 // Identity only — the list uses `itemContentKey`, which adds
@@ -163,7 +178,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // [bot-handoff-card] Include the disclosure state so collapsed and
             // expanded cutouts never share a memoized height or content key.
             guard case .toolGroup(let mid, let first) = item else {
-                let key = Self.contentKey(for: item, messages: messages, messageIndex: messageIndex)
+                let key = contentKey(for: item, messages: messages)
                 return heightKey(key, for: item)
             }
             let run = toolFoldRunByFirstBlock[first]
@@ -172,60 +187,66 @@ extension CollectionViewMessageListV3.Coordinator {
             return "g:\(mid.uuidString):\(first.uuidString):\(g?.toolCount ?? 0):\(g?.failedCount ?? 0):\(g?.cancelledCount ?? 0):\(run?.memberIds.count ?? 0):\(expanded ? 1 : 0)"
         }
 
-        func stableHeightKey(for item: MessageListItem, messages: [ChatMessage]) -> String? {
-            func msg(_ id: UUID) -> ChatMessage? {
-                guard let i = messageIndex[id], i < messages.count else { return nil }
-                return messages[i]
-            }
-            let signature: Int
-            let build: () -> String
+        func stableHeightKey(for item: MessageListItem, messages: [ChatMessage], interactiveEnabled: Bool) -> String? {
+            let signature: HeightSignature
+            let build: () -> String?
             switch item {
             case .wholeMessage(let id):
-                guard let m = msg(id), m.role == .user else { return nil }
-                let content = m.content, attachments = UserAttachmentTileMetrics.cacheKey(for: m)
-                // [T-queued-bubble-height-after-drain] Queued and sent wrap at
-                // different widths - never share a cross-load height.
+                guard let m = indexedMessage(id, in: messages), m.role == .user else { return nil }
+                let attachments = UserAttachmentTileMetrics.cacheKey(for: m)
+                // Queued and sent bubbles wrap at different widths.
                 let queued = m.isQueued
-                // [bot-handoff-card] Collapsed/expanded cards differ in height.
-                signature = (content.utf8.count &* 31 &+ attachments.hashValue) &* 2 &+ (queued ? 1 : 0)
-                build = { "w|\(queued ? "q|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
+                signature = .user(revision: m.contentRevision, attachments: attachments, queued: queued)
+                build = {
+                    let content = m.content
+                    return "w|\(queued ? "q|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)"
+                }
             case .assistantBlock(let mid, let bid):
-                guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return nil }
-                guard b.kind == .text, !PsycheUIParser.needsInteractiveLayout(
-                    b.content, enabled: UserDefaults.standard.bool(forKey: PsycheUIOptions.key)
-                ) else { return nil }
-                let content = b.content
-                signature = content.utf8.count
-                build = { "b|t|\(content.utf8.count)|\(content.hashValue)" }
+                guard let m = indexedMessage(mid, in: messages),
+                      let b = indexedBlock(bid, in: m), b.kind == .text else { return nil }
+                signature = .reply(revision: b.contentRevision, interactive: interactiveEnabled)
+                build = {
+                    let content = b.content
+                    guard !PsycheUIParser.needsInteractiveLayout(content, enabled: interactiveEnabled) else { return nil }
+                    return "b|t|\(content.utf8.count)|\(content.hashValue)"
+                }
             default:
                 return nil
             }
             if let cached = stableHeightKeyCache[item], cached.signature == signature {
-                return heightKey(cached.key, for: item)
+                return cached.key.map { heightKey($0, for: item) }
             }
             let key = build()
             stableHeightKeyCache[item] = (signature, key)
-            return heightKey(key, for: item)
+            return key.map { heightKey($0, for: item) }
         }
 
-        // Identical text can appear both under a heading and mid-group.
+        func needsInteractiveLayout(for item: MessageListItem, block: AssistantBlock) -> Bool {
+            let enabled = UserDefaults.standard.bool(forKey: PsycheUIOptions.key)
+            if let cached = stableHeightKeyCache[item],
+               cached.signature == .reply(revision: block.contentRevision, interactive: enabled) {
+                return cached.key == nil
+            }
+            return PsycheUIParser.needsInteractiveLayout(block.content, enabled: enabled)
+        }
+
         private func heightKey(_ base: String, for item: MessageListItem) -> String {
             guard let height = bubbleGroups[item]?.headingHeight, height > 0 else { return base }
             return base + ":heading" + String(Int(height))
         }
 
         func estimateRowHeight(_ item: MessageListItem, messages: [ChatMessage], width: CGFloat) -> CGFloat {
-            Self.estimateItemHeight(item, messages: messages, width: width) + (bubbleGroups[item]?.headingHeight ?? 0)
+            estimateItemHeight(item, messages: messages, width: width) + (bubbleGroups[item]?.headingHeight ?? 0)
         }
 
         func effectiveRowWidth(_ collectionWidth: CGFloat) -> CGFloat {
             maxContentWidth > 0 ? min(collectionWidth, maxContentWidth) : collectionWidth
         }
 
-        static func estimateItemHeight(_ item: MessageListItem, messages: [ChatMessage], width: CGFloat) -> CGFloat {
+        private func estimateItemHeight(_ item: MessageListItem, messages: [ChatMessage], width: CGFloat) -> CGFloat {
             switch item {
             case .wholeMessage(let msgId):
-                guard let msg = messages.first(where: { $0.id == msgId }) else { return 44 }
+                guard let msg = indexedMessage(msgId, in: messages) else { return 44 }
                 switch msg.role {
                 case .compactDivider: return 44
                 case .systemInfo: return 36
@@ -268,8 +289,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 case .assistant: return 200
                 }
             case .assistantBlock(let msgId, let blockId):
-                guard let msg = messages.first(where: { $0.id == msgId }),
-                      let block = msg.blocks.first(where: { $0.id == blockId }) else { return 44 }
+                guard let msg = indexedMessage(msgId, in: messages),
+                      let block = indexedBlock(blockId, in: msg) else { return 44 }
                 switch block.kind {
                 case .text:
                     if let attrStr = block.cachedAttributedString {

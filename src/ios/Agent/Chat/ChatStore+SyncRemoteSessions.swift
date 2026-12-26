@@ -656,8 +656,10 @@ extension ChatStore {
         }
         sqlite3_finalize(stmt)
         iCloudLogger.info("[iCloud] listRemoteSessions: deviceId=\(deviceId) returned \(sessions.count) sessions")
-        for s in sessions {
-            iCloudLogger.info("[iCloud]   session: id=\(s.id) title=\(s.title ?? "nil")")
+        if AppLogger.isVerboseEnabled {
+            for s in sessions {
+                iCloudLogger.verbose("[iCloud]   session: id=\(s.id) title=\(s.title ?? "nil")")
+            }
         }
         return sessions
     }
@@ -764,6 +766,7 @@ extension ChatStore {
         """
         var stmt: OpaquePointer?
         var messages: [RawMessage] = []
+        let decoder = JSONDecoder()
 
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_text(stmt, 1, (sessionId as NSString).utf8String, -1, nil)
@@ -773,17 +776,13 @@ extension ChatStore {
                 let id = String(cString: sqlite3_column_text(stmt, 0))
                 let sessionId = String(cString: sqlite3_column_text(stmt, 1))
                 let roleStr = String(cString: sqlite3_column_text(stmt, 2))
-                let partsJson = String(cString: sqlite3_column_text(stmt, 3))
                 let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
-                let tokenUsageStr = sqlite3_column_text(stmt, 5).map { String(cString: $0) }
                 let reasoningContent = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
                 let streamInterruptCount = Int(sqlite3_column_int(stmt, 7))
 
                 let role = MessageRole(rawValue: roleStr) ?? .user
-                let parts = (try? JSONDecoder().decode([ContentPart].self, from: Data(partsJson.utf8))) ?? []
-                let tokenUsage = tokenUsageStr.flatMap { str in
-                    try? JSONDecoder().decode(StoredTokenUsage.self, from: Data(str.utf8))
-                }
+                let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 3, using: decoder) ?? []
+                let tokenUsage = Self.decodeJSONColumn(StoredTokenUsage.self, from: stmt, at: 5, using: decoder)
 
                 messages.append(RawMessage(
                     id: id, sessionId: sessionId, role: role, parts: parts,

@@ -251,13 +251,13 @@ extension AIChatViewModel {
         // Non-nil ⇒ the args are not what the model actually emitted.
         var truncationRepairTag: String? = nil
         if needsRepair {
-            let rawJoined = tu.inputChunkRing.joined()
+            let rawJoined = tu.recoveryInput?.joined()
             let repairOutcome = Self.repairToolArgs(
                 name: tu.name, args: tu.args, rawTail: rawJoined, tools: tools
             )
             if !repairOutcome.repairs.isEmpty {
                 AppLogger(category: "ToolPreflight").warning(
-                    "[ToolRepair] REPAIRED tool=\(tu.name) id=\(tu.id) strategies=[\(repairOutcome.repairs.joined(separator: ", "))] beforeKeys=[\(tu.args.keys.sorted().joined(separator: ","))] afterKeys=[\(repairOutcome.args.keys.sorted().joined(separator: ","))] rawJoined=<<<\(rawJoined.prefix(500))>>>"
+                    "[ToolRepair] REPAIRED tool=\(tu.name) id=\(tu.id) strategies=[\(repairOutcome.repairs.joined(separator: ", "))] beforeKeys=[\(tu.args.keys.sorted().joined(separator: ","))] afterKeys=[\(repairOutcome.args.keys.sorted().joined(separator: ","))] rawPrefix=<<<\((rawJoined ?? tu.inputPreview).prefix(500))>>>"
                 )
                 toolArgs = repairOutcome.args
                 // Only the truncation strategy means "the value itself was cut
@@ -392,9 +392,8 @@ extension AIChatViewModel {
 
         // Preflight: reject empty / missing-required-field tool calls.
         if let preflightError = Self.preflightValidateToolCall(name: tu.name, args: toolArgs, tools: tools) {
-            let chunkRing = tu.inputChunkRing
             AppLogger(category: "ToolPreflight").warning(
-                "[ToolPreflight] BLOCKED tool=\(tu.name) id=\(tu.id) reason=\"\(preflightError)\" argsKeys=[\(tu.args.keys.sorted().joined(separator: ","))] chunkCount=\(chunkRing.count) lastChunk=<<<\(chunkRing.last?.prefix(500) ?? "")>>>"
+                "[ToolPreflight] BLOCKED tool=\(tu.name) id=\(tu.id) reason=\"\(preflightError)\" argsKeys=[\(tu.args.keys.sorted().joined(separator: ","))] chunkCount=\(tu.inputChunkCount) lastChunk=<<<\(tu.inputPreview)>>>"
             )
             let uiMessage = AppLocalized("Blocked invalid tool call")
             let modelMessage = "Error: Tool call rejected before execution. \(preflightError) The arguments your client sent were empty or missing required fields — re-issue the call with all required parameters filled in. Do not retry with the same empty arguments."
@@ -855,12 +854,11 @@ extension AIChatViewModel {
             toolOutput = browserResult.text
             toolSuccess = browserResult.success
             toolPageURL = browserResult.pageURL
-            if let b64 = browserResult.base64Image, let data = Data(base64Encoded: b64) {
-                let inference = Self.browserUseInferenceImage(data)
-                toolImageData = inference.data
-                toolImageMimeType = inference.mimeType
-
-                let linuxPath = Self.writeBrowserScreenshotCopy(data, sessionId: sessionId)
+            if let b64 = browserResult.base64Image,
+               let screenshot = await ModelImagePreparation.shared.screenshot(b64, sessionId: sessionId) {
+                toolImageData = screenshot.data
+                toolImageMimeType = screenshot.mimeType
+                let linuxPath = screenshot.linuxPath
                 toolImageLinuxPath = linuxPath
 
                 if let psycheURL = linuxPathToPsycheURL(linuxPath) {
@@ -908,18 +906,9 @@ extension AIChatViewModel {
         case "read_image":
             let pathArg = toolArgs["path"] as? String ?? ""
             let resolvedURL = await resolvePsychePath(pathArg)
-            ctLogger.info("[read_image] pathArg=\(pathArg) resolvedURL=\(resolvedURL?.path ?? "nil") exists=\(resolvedURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)")
-            if let resolvedURL {
-                let dataOK = (try? Data(contentsOf: resolvedURL)) != nil
-                let uiOK = (try? Data(contentsOf: resolvedURL)).flatMap { UIImage(data: $0) } != nil
-                ctLogger.info("[read_image] dataReadable=\(dataOK) uiImageDecodable=\(uiOK) fileSize=\((try? FileManager.default.attributesOfItem(atPath: resolvedURL.path)[.size]) ?? "?")")
-            }
-
-            if let fileURL = resolvedURL,
-               let fileData = try? Data(contentsOf: fileURL),
-               let uiImage = UIImage(data: fileData) {
-                let originalSize = fileData.count
-                let inference = Self.readImageInference(fileData: fileData, image: uiImage)
+            let loaded = await ModelImagePreparation.shared.read(resolvedURL)
+            ctLogger.verbose("[read_image] resolved=\(resolvedURL != nil) decodable=\(loaded.image != nil) fileSize=\(loaded.size ?? -1)")
+            if let fileURL = resolvedURL, let inference = loaded.image, let originalSize = loaded.size {
                 let originalW = inference.originalW
                 let originalH = inference.originalH
                 let inferenceData = inference.data
@@ -1035,12 +1024,9 @@ extension AIChatViewModel {
                 // single "Could not read image … Verify the path exists"
                 // text sent models off guessing (caches, delays) when the
                 // file simply did not exist yet.
-                let fileSize: Int? = resolvedURL.flatMap {
-                    (try? FileManager.default.attributesOfItem(atPath: $0.path)[.size]) as? Int
-                }
                 toolOutput = Self.readImageFailureText(pathArg: pathArg,
                                                       resolved: resolvedURL != nil,
-                                                      fileSize: fileSize)
+                                                      fileSize: loaded.size)
                 toolSuccess = false
                 // The live card and the detail sheet render the block's
                 // `content`, which still held the "Reading image <path>…"
@@ -1493,6 +1479,32 @@ extension AIChatViewModel {
     }
 }
 
+// Bound transient decode memory even when several tools run concurrently.
+// No UI objects escape this actor. The main actor gets the same inference
+// bytes and metadata that are subsequently stored in the tool snapshot.
+extension ModelImagePreparation {
+    func read(_ url: URL?) -> (image: AIChatViewModel.ReadImageInference?, size: Int?) {
+        guard let url else { return (nil, nil) }
+        return autoreleasepool {
+            guard let fileData = try? Data(contentsOf: url) else {
+                return (nil, (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize)
+            }
+            guard let image = UIImage(data: fileData) else { return (nil, fileData.count) }
+            let inference = AIChatViewModel.readImageInference(fileData: fileData, image: image)
+            return (inference, fileData.count)
+        }
+    }
+
+    func screenshot(_ base64: String, sessionId: String?) -> (data: Data, mimeType: String, linuxPath: String)? {
+        autoreleasepool {
+            guard let data = Data(base64Encoded: base64) else { return nil }
+            let inference = AIChatViewModel.browserUseInferenceImage(data)
+            let path = AIChatViewModel.writeBrowserScreenshotCopy(data, sessionId: sessionId)
+            return (inference.data, inference.mimeType, path)
+        }
+    }
+}
+
 // MARK: - [T-image-seams] Tool-image steps, callable on their own
 
 /// Moved verbatim out of `executeSingleToolUse` so tests can run the exact code
@@ -1505,14 +1517,14 @@ extension AIChatViewModel {
     /// stores, so a restart resends these same bytes (#412). A screenshot the
     /// gate cannot read goes out as captured; the request gate then replaces
     /// it with a placeholder.
-    static func browserUseInferenceImage(_ data: Data) -> (data: Data, mimeType: String) {
+    nonisolated static func browserUseInferenceImage(_ data: Data) -> (data: Data, mimeType: String) {
         let gated = ModelImageGate.prepare(data, maxBytes: Self.rawBytesForBase64Budget(Self.kPerImageMaxBytes))
         return (gated.data ?? data, gated.mimeType ?? "image/jpeg")
     }
 
     /// browser_use: writes the ORIGINAL screenshot to the session's browser dir
     /// (the file `psyche_url` points at) and returns its Linux path.
-    static func writeBrowserScreenshotCopy(_ data: Data, sessionId: String?) -> String {
+    nonisolated static func writeBrowserScreenshotCopy(_ data: Data, sessionId: String?) -> String {
         let timestamp = Int(Date().timeIntervalSince1970)
         let screenshotFilename = "screenshot_\(timestamp).jpg"
         let sid = sessionId ?? "unknown"
@@ -1524,7 +1536,7 @@ extension AIChatViewModel {
         return "\(Self.psycheBrowserLinuxDir)/\(screenshotFilename)"
     }
 
-    struct ReadImageInference {
+    struct ReadImageInference: Sendable {
         let data: Data
         let mimeType: String
         let originalW: Int
@@ -1538,7 +1550,7 @@ extension AIChatViewModel {
     /// already follows the rule goes out as its own bytes (it used to be
     /// re-encoded even when small), anything else converted; the snapshot
     /// stores the same bytes (#412).
-    static func readImageInference(fileData: Data, image uiImage: UIImage) -> ReadImageInference {
+    nonisolated static func readImageInference(fileData: Data, image uiImage: UIImage) -> ReadImageInference {
         let originalW = uiImage.cgImage.map { $0.width } ?? Int(uiImage.size.width)
         let originalH = uiImage.cgImage.map { $0.height } ?? Int(uiImage.size.height)
 

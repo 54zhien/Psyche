@@ -86,7 +86,7 @@ extension ChatStore {
     }
 
     /// Returns a closure that resolves a MediaRef to a file URL.
-    func mediaFileURLResolver() -> (MediaRef) -> URL {
+    func mediaFileURLResolver() -> @Sendable (MediaRef) -> URL {
         let psyche = psycheBaseURL
         return { ref in
             psyche.appendingPathComponent(ref.relativePath)

@@ -29,10 +29,9 @@ final class MessageListLayout: UICollectionViewLayout {
     //
     // Every mutable cache that both threads touch is therefore read and written
     // only inside `withLayoutCacheLock`. Writers that are main-thread by
-    // construction assert it in Debug. `prepare()` builds its attributes in a
-    // local array and publishes {itemAttributes, totalHeight, …} in one locked
-    // assignment, so a concurrent reader sees either the previous complete
-    // layout or the new one, never a half-built array.
+    // construction assert it in Debug. prepare() builds the changed rows in a
+    // local array, then publishes the complete suffix and height together.
+    // A concurrent reader never sees a partially updated layout.
     //
     // Cost: one unfair-lock acquisition per cache lookup in `prepare()` (~a few
     // thousand per full re-flow, sub-millisecond) and O(1) for an array/dictionary
@@ -80,8 +79,9 @@ final class MessageListLayout: UICollectionViewLayout {
         assertMainThreadWriter()
         withLayoutCacheLock {
             // Don't overwrite if we already have a real measured height.
-            guard heightCache[index] == nil else { return }
+            guard heightCache[index] == nil, estimatedHeights[index] != height else { return }
             estimatedHeights[index] = height
+            if precalcHeights[index] == nil { markDirty(from: index) }
         }
     }
 
@@ -89,8 +89,9 @@ final class MessageListLayout: UICollectionViewLayout {
         assertMainThreadWriter()
         withLayoutCacheLock {
             // Don't overwrite if we already have a real measured height.
-            guard heightCache[index] == nil else { return }
+            guard heightCache[index] == nil, precalcHeights[index] != height else { return }
             precalcHeights[index] = height
+            markDirty(from: index)
         }
     }
 
@@ -100,7 +101,9 @@ final class MessageListLayout: UICollectionViewLayout {
     func clearPrecalcHeight(at index: Int) {
         assertMainThreadWriter()
         withLayoutCacheLock {
-            precalcHeights.removeValue(forKey: index)
+            if precalcHeights.removeValue(forKey: index) != nil, heightCache[index] == nil {
+                markDirty(from: index)
+            }
         }
     }
 
@@ -204,26 +207,18 @@ final class MessageListLayout: UICollectionViewLayout {
     /// Vertical spacing between cells.
     var itemSpacing: CGFloat = 0
 
-    /// [T-msglist-layout-cache-race] Read by `prepare()` off-main, rewritten by
-    /// every snapshot apply, so it shares `_layoutCacheLock` with the height
-    /// caches. The callers use the two mutators below instead of touching the
-    /// stored Set directly (which would bypass the lock).
+    // Each snapshot publishes both spacing sets together. A snapshot that
+    // reconfigures cells without changing grouping preserves the valid prefix.
     private var _turnSpacingAfterIndices: Set<Int> = []
-
     private var joinedBubbleIndices: Set<Int> = []
 
-    func resetTurnSpacingAfterIndices(joinedAfter: Set<Int> = []) {
+    func setRowSpacing(joinedAfter: Set<Int>, turnsAfter: Set<Int>) {
         assertMainThreadWriter()
         withLayoutCacheLock {
-            _turnSpacingAfterIndices.removeAll(keepingCapacity: true)
+            guard joinedBubbleIndices != joinedAfter || _turnSpacingAfterIndices != turnsAfter else { return }
             joinedBubbleIndices = joinedAfter
-        }
-    }
-
-    func insertTurnSpacingAfter(_ index: Int) {
-        assertMainThreadWriter()
-        withLayoutCacheLock {
-            _turnSpacingAfterIndices.insert(index)
+            _turnSpacingAfterIndices = turnsAfter
+            markDirty(from: 0)
         }
     }
 
@@ -272,8 +267,24 @@ final class MessageListLayout: UICollectionViewLayout {
     /// content height those corrections produce, before the next re-flow.
     private var heightDeltaSincePrepare: CGFloat = 0
 
-    /// Number of items at last prepare() call — used to detect insertions.
-    private var lastItemCount: Int = 0
+    // Protected by _layoutCacheLock. Row i owns its height and the gap after
+    // it. A change to a footer's hugging policy affects the row above it.
+    private var firstDirtyRow = 0
+    private var geometryRevision: UInt = 0
+    private var prepareSerial: UInt = 0
+    private var preparedWidth: CGFloat = 0
+    private var preparedSpacing: CGFloat = 0
+    private var preparedEstimate: CGFloat = 0
+    private var preparedRanges: [Range<Int>] = []
+
+    private func markDirty(from row: Int) {
+        firstDirtyRow = min(firstDirtyRow, max(0, row))
+        geometryRevision &+= 1
+    }
+
+    private func isHuggingFooter(_ index: Int) -> Bool {
+        contentKeyByIndex[index]?.hasPrefix("f:") == true && (footerHugByIndex[index] ?? true)
+    }
 
     // MARK: - Core Layout
 
@@ -283,7 +294,9 @@ final class MessageListLayout: UICollectionViewLayout {
     }
 
     override func prepare() {
+        #if DEBUG
         let t0 = CACurrentMediaTime()
+        #endif
         super.prepare()
         guard let cv = collectionView else { return }
 
@@ -295,28 +308,45 @@ final class MessageListLayout: UICollectionViewLayout {
             return
         }
 
-        var y: CGFloat = 0
-        // [T-msglist-layout-cache-race] Build into a LOCAL array; it is published
-        // to `itemAttributes` in one locked assignment at the end, so a layout
-        // read racing this prepare() never sees a half-built array.
-        let previous = withLayoutCacheLock { itemAttributes }
+        let ranges = streamingCellRanges
+        let spacing = itemSpacing
+        let estimate = estimatedItemHeight
+        let start = withLayoutCacheLock { () -> (row: Int, y: CGFloat, withheld: Bool, revision: UInt, serial: UInt)? in
+            prepareSerial &+= 1
+            let reuse = itemAttributes.count == itemCount && preparedWidth == width
+                && preparedSpacing == spacing && preparedEstimate == estimate && preparedRanges == ranges
+            let first = reuse ? min(firstDirtyRow, itemCount) : 0
+            if reuse, first == itemCount { return nil }
+
+            // Keep the exact previously published origin. A zero-height footer
+            // at the boundary still owes the gap withheld by its predecessor.
+            let y = first == 0 ? 0 : itemAttributes[first].frame.minY
+            let withheld = first > 0 && itemAttributes[first - 1].frame.height > 0
+                && isHuggingFooter(first) && !Self.isStreamingCell(first, in: ranges)
+            return (first, y, withheld, geometryRevision, prepareSerial)
+        }
+        guard let start else { return }
+
+        var y = start.y
+        var gapWithheld = start.withheld
         var attributes: [UICollectionViewLayoutAttributes] = []
-        attributes.reserveCapacity(itemCount)
-        // [T-queued-candidate-spacing] True while the row being laid out is a
-        // hugging footer the row above gave its gap up for.
-        var gapWithheld = false
-        for i in 0..<itemCount {
-            // [T-msglist-layout-cache-race] One locked read of the three height
-            // stores (they are written by streaming self-size / snapshot apply).
-            let h: CGFloat = withLayoutCacheLock {
-                heightCache[i] ?? precalcHeights[i] ?? estimatedHeights[i]
-            } ?? estimatedItemHeight
+        attributes.reserveCapacity(itemCount - start.row)
+        for i in start.row..<itemCount {
+            let isLast = i + 1 == itemCount
+            let row = withLayoutCacheLock {
+                let height = heightCache[i] ?? precalcHeights[i] ?? estimatedHeights[i]
+                let previous = i < itemAttributes.count ? itemAttributes[i] : nil
+                return (height: height, hugs: !isLast && isHuggingFooter(i + 1),
+                        joined: joinedBubbleIndices.contains(i), newTurn: _turnSpacingAfterIndices.contains(i),
+                        previous: previous)
+            }
+            let h = row.height ?? estimate
             // A tail insert or a streaming height correction usually leaves
             // nearly every row in place. Reuse the immutable attributes for
             // those indices. Never change a frame still held by UIKit.
             let frame = CGRect(x: 0, y: y, width: width, height: h)
-            if i < previous.count, previous[i].frame == frame {
-                attributes.append(previous[i])
+            if let previous = row.previous, previous.frame == frame {
+                attributes.append(previous)
             } else {
                 let attrs = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: i, section: 0))
                 attrs.frame = frame
@@ -337,11 +367,7 @@ final class MessageListLayout: UICollectionViewLayout {
             // check is the timing-robust belt-and-suspenders for the typing
             // indicator: streamingCellRanges updates continuously mid-stream,
             // while the hug flag only refreshes on snapshot applies.
-            let isLast = (i + 1 == itemCount)
-            let nextIsFooter = !isLast
-                && (withLayoutCacheLock { contentKeyByIndex[i + 1]?.hasPrefix("f:") ?? false })
-                && (withLayoutCacheLock { footerHugByIndex[i + 1] ?? true })
-                && !isStreamingCell(i + 1)
+            let nextIsFooter = row.hugs && !Self.isStreamingCell(i + 1, in: ranges)
             // Add trailing spacing unless (a) this is the last cell (no cell
             // follows), (b) the next cell is this message's footer, or (c) this
             // cell is zero-height (an empty text block renders nothing — its
@@ -352,46 +378,47 @@ final class MessageListLayout: UICollectionViewLayout {
             // that, whatever follows it (a queued candidate, the next user
             // bubble) touched the reply. The rule is MessageRowGap.
             y += MessageRowGap.after(height: h, isLast: isLast, nextIsHuggingFooter: nextIsFooter,
-                                     gapWithheldBefore: gapWithheld, spacing: itemSpacing)
-            let spacing = withLayoutCacheLock { (joinedBubbleIndices.contains(i), _turnSpacingAfterIndices.contains(i)) }
-            if h > 0 && spacing.0 {
-                y += BotBubbleMetrics.joinedSpacing - itemSpacing
-            } else if h > 0 && spacing.1 {
-                y += PsycheMetrics.Conversation.compactGroupSpacing - itemSpacing
+                                     gapWithheldBefore: gapWithheld, spacing: spacing)
+            if h > 0 && row.joined {
+                y += BotBubbleMetrics.joinedSpacing - spacing
+            } else if h > 0 && row.newTurn {
+                y += PsycheMetrics.Conversation.compactGroupSpacing - spacing
             }
             gapWithheld = nextIsFooter && h > 0
         }
         // [T-msglist-layout-cache-race] Publish attributes + content height as
         // one consistent snapshot.
         withLayoutCacheLock {
-            itemAttributes = attributes
+            // An older async pass must not overwrite a later prepare. If a
+            // height changed while computing, leave those rows dirty.
+            guard start.serial == prepareSerial else { return }
+            if start.row == 0 {
+                itemAttributes = attributes
+            } else {
+                itemAttributes.replaceSubrange(start.row..<itemCount, with: attributes)
+            }
+            preparedWidth = width
+            preparedSpacing = spacing
+            preparedEstimate = estimate
+            preparedRanges = ranges
+            if start.revision == geometryRevision { firstDirtyRow = itemCount }
             totalHeight = y
             heightDeltaSincePrepare = 0
-            lastItemCount = itemCount
         }
-        // [ScrollStall] prepare() runs on every invalidateLayout; on long
-        // sessions iterating the full itemCount can show up as scroll hitches.
-        let elapsed = (CACurrentMediaTime() - t0) * 1000
-        Self.prepareCallCount &+= 1
         #if DEBUG
-        // [T-ios-scroll-metrics-ring] Record every full re-flow.
+        let elapsed = (CACurrentMediaTime() - t0) * 1000
         ScrollMetricsRecorder.shared.record(
             kind: "prepare", a: Double(itemCount), b: y,
             offset: Double(collectionView?.contentOffset.y ?? 0),
-            note: String(format: "%.1fms", elapsed))
-        #endif
+            note: String(format: "%.1fms rows=%d", elapsed, itemCount - start.row))
         if elapsed >= 5 {
             let (cacheCount, precalcCount, estCount) = withLayoutCacheLock {
                 (heightCache.count, precalcHeights.count, estimatedHeights.count)
             }
-            AppLogger(category: "ScrollStall").debug("[prepare] #\(Self.prepareCallCount) \(String(format: "%.1f", elapsed))ms items=\(itemCount) totalH=\(String(format: "%.0f", y)) cacheHits=\(cacheCount) precalc=\(precalcCount) est=\(estCount)")
+            AppLogger(category: "ScrollStall").debug("[prepare] #\(start.serial) \(String(format: "%.1f", elapsed))ms items=\(itemCount) totalH=\(String(format: "%.0f", y)) cacheHits=\(cacheCount) precalc=\(precalcCount) est=\(estCount)")
         }
+        #endif
     }
-    /// Counter for prepare() calls — useful to see invalidate frequency
-    /// during scroll. Process-global because prepare() runs across multiple
-    /// MessageListLayout instances on session switches; we just want a
-    /// monotonic id in logs to count fires per second.
-    private static var prepareCallCount: Int = 0
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         // Frames are ordered by prepare(). Keep its atomic snapshot and
@@ -483,6 +510,7 @@ final class MessageListLayout: UICollectionViewLayout {
                 // `geometryReaderConfirmed` is always empty.
                 guard heightCache[idx] == nil || abs((heightCache[idx] ?? 0) - h) > 0.5 else { return }
                 heightCache[idx] = h
+                markDirty(from: idx)
                 applied = true
                 frame = idx < itemAttributes.count ? itemAttributes[idx].frame : .zero
                 #if DEBUG
@@ -656,6 +684,7 @@ final class MessageListLayout: UICollectionViewLayout {
         withLayoutCacheLock {
             // Cache the new height. prepare() will use this to compute correct totalHeight.
             heightCache[index] = newHeight
+            markDirty(from: index)
             heightDeltaSincePrepare += delta
         }
         let contentKey = withLayoutCacheLock { contentKeyByIndex[index] }
@@ -851,7 +880,10 @@ final class MessageListLayout: UICollectionViewLayout {
         // background layout thread while applySnapshot replaces the array on
         // main, so both a torn read AND a double-read seeing two different
         // states must be avoided.
-        let ranges = streamingCellRanges
+        Self.isStreamingCell(index, in: streamingCellRanges)
+    }
+
+    private static func isStreamingCell(_ index: Int, in ranges: [Range<Int>]) -> Bool {
         // Tail streaming message keeps the historical open-ended semantics
         // (`index >= start`): its footer and any late-appended cells count as
         // streaming so growing tail content never takes the offset adjustment.
@@ -957,6 +989,7 @@ final class MessageListLayout: UICollectionViewLayout {
                 dropped = (cache: self.heightCache.count, precalc: self.precalcHeights.count,
                            est: self.estimatedHeights.count)
                 oldWidth = self.lastSettledWidth
+                self.markDirty(from: 0)
                 self.heightCache.removeAll()
                 self.precalcHeights.removeAll()
                 self.estimatedHeights.removeAll()
@@ -993,14 +1026,8 @@ final class MessageListLayout: UICollectionViewLayout {
 
     /// Update the height cache when items are inserted, deleted, or moved.
     /// Called by the Coordinator before applying a new snapshot.
-    func updateCacheForSnapshot(oldIds: [MessageListItem], newIds: [MessageListItem]) {
+    func updateCacheForSnapshot(oldIndexByItem: [MessageListItem: Int], newIds: [MessageListItem]) {
         assertMainThreadWriter()
-        // Build a mapping from old index → item.
-        var oldIndexByItem: [MessageListItem: Int] = [:]
-        for (i, item) in oldIds.enumerated() {
-            oldIndexByItem[item] = i
-        }
-
         // Build the new cache by looking up each new item in the old cache.
         // [T-msglist-layout-cache-race] Read the four old stores for one item in
         // ONE locked step; the replacement dictionaries are built locally and
@@ -1022,6 +1049,7 @@ final class MessageListLayout: UICollectionViewLayout {
             if old.3 { newConfirmed.insert(newIndex) }
         }
         withLayoutCacheLock {
+            markDirty(from: 0)
             heightCache = newCache
             precalcHeights = newPrecalc
             estimatedHeights = newEstimated
@@ -1034,7 +1062,7 @@ final class MessageListLayout: UICollectionViewLayout {
     func invalidateHeight(at index: Int) {
         assertMainThreadWriter()
         withLayoutCacheLock {
-            heightCache.removeValue(forKey: index)
+            if heightCache.removeValue(forKey: index) != nil { markDirty(from: index) }
             geometryReaderConfirmed.remove(index)
             // [T-ios-scroll-decel-height-drift] Belt-and-suspenders: also drop the
             // content-keyed memo for this index. The content-versioned key already
@@ -1055,7 +1083,7 @@ final class MessageListLayout: UICollectionViewLayout {
     func setMeasuredHeight(_ height: CGFloat, at index: Int) {
         assertMainThreadWriter()
         withLayoutCacheLock {
-            heightCache[index] = height
+            if heightCache.updateValue(height, forKey: index) != height { markDirty(from: index) }
         }
     }
 
@@ -1066,7 +1094,7 @@ final class MessageListLayout: UICollectionViewLayout {
     func setCachedHeight(_ height: CGFloat, at index: Int) {
         assertMainThreadWriter()
         withLayoutCacheLock {
-            heightCache[index] = height
+            if heightCache.updateValue(height, forKey: index) != height { markDirty(from: index) }
             geometryReaderConfirmed.insert(index)
         }
     }
@@ -1085,6 +1113,13 @@ final class MessageListLayout: UICollectionViewLayout {
         withLayoutCacheLock { precalcHeights[index] != nil }
     }
 
+    // Called only under _layoutCacheLock. A revision in the text itself
+    // does not move a row until its measured height actually changes.
+    private func updateContentKey(_ key: String, at index: Int) {
+        let old = contentKeyByIndex.updateValue(key, forKey: index)
+        if (old?.hasPrefix("f:") == true) != key.hasPrefix("f:") { markDirty(from: index - 1) }
+    }
+
     // MARK: - [T-ios-scroll-decel-height-drift] Content-keyed real-height memo
 
     /// Register the stable content key for an item index in the current
@@ -1093,7 +1128,7 @@ final class MessageListLayout: UICollectionViewLayout {
     func setContentKey(_ key: String, at index: Int) {
         assertMainThreadWriter()
         withLayoutCacheLock {
-            contentKeyByIndex[index] = key
+            updateContentKey(key, at: index)
         }
     }
 
@@ -1114,6 +1149,7 @@ final class MessageListLayout: UICollectionViewLayout {
         assertMainThreadWriter()
         return withLayoutCacheLock {
             let changed = (footerHugByIndex[index] ?? true) != hug
+            if changed { markDirty(from: index - 1) }
             footerHugByIndex[index] = hug
             return changed
         }
@@ -1187,9 +1223,12 @@ final class MessageListLayout: UICollectionViewLayout {
     /// so the cross-load memo is keyed by content instead.
     private var stableHeightKeyByContentKey: [String: String] = [:]
 
-    func setStableHeightKey(_ stableKey: String, forContentKey contentKey: String) {
+    /// Install both keys together. A background layout reader should never
+    /// see a new row key paired with a previous render's stable key.
+    func setSnapshotKeys(_ contentKey: String, stableKey: String?, at index: Int) {
         assertMainThreadWriter()
         withLayoutCacheLock {
+            updateContentKey(contentKey, at: index)
             stableHeightKeyByContentKey[contentKey] = stableKey
         }
     }
@@ -1216,6 +1255,7 @@ final class MessageListLayout: UICollectionViewLayout {
     func clearHeightCache() {
         assertMainThreadWriter()
         withLayoutCacheLock {
+            markDirty(from: 0)
             heightCache.removeAll()
             precalcHeights.removeAll()
             estimatedHeights.removeAll()

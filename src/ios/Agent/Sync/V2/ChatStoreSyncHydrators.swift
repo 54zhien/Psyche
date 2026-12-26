@@ -264,9 +264,10 @@ enum ChatStoreSyncHydrators {
 
     // MARK: - Message
 
-    private static func buildMessage(id: String) async -> PortableRecord? {
-        guard let msg = await ChatStore.shared.loadSingleMessage(id: id) else { return nil }
-        let updatedAt = await ChatStore.shared.messageUpdatedAt(id: id)
+    // JSON encoding can include large tool results. The metadata registry
+    // is thread-safe and this builder has no UI or store mutations.
+    nonisolated private static func buildMessage(id: String) async -> PortableRecord? {
+        guard let (msg, updatedAt) = await ChatStore.shared.loadMessageWithRevision(id: id) else { return nil }
         let synced = SyncedMessage.from(msg, updatedAt: updatedAt)
         return SyncableTypeRegistry.shared
             .metadata(for: "MessageV2")?

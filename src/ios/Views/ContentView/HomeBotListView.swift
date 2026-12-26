@@ -38,7 +38,7 @@ extension ContentView {
             didInitialLoad: didInitialLoad,
             controls: homeControls,
             roomLastMessagePreviews: roomLastMessagePreviews,
-            sessions: sessions,
+            homeSessions: homeSessions,
             topInset: topHeight,
             bottomInset: max(homeDockClearance, restingInset + HomeDockMetrics.pillHeight) + 34,
             botPreviewText: { botPreviewText($0) },
@@ -296,7 +296,7 @@ private struct HomeBotListScrollBody: View {
     let didInitialLoad: Bool
     @ObservedObject var controls: HomeListControls
     let roomLastMessagePreviews: [String: String]
-    let sessions: [ChatSession]
+    let homeSessions: HomeSessionIndex
     let topInset: CGFloat
     let bottomInset: CGFloat
     let botPreviewText: (BotProfile) -> String?
@@ -324,7 +324,7 @@ private struct HomeBotListScrollBody: View {
     private var statusSnapshot: HomeStatusSnapshot {
         HomeStatusSnapshot.live(
             bots: botStore.bots,
-            sessions: sessions,
+            sessionIndex: homeSessions,
             rooms: botRoomStore.rooms,
             tracker: activityTracker,
             approvals: approvalCenter,
@@ -431,7 +431,7 @@ private struct HomeBotListScrollBody: View {
             routineBotIDs = Set(enabled.map(\.botId))
             routineRoomIDs = Set(enabled.compactMap(\.target.roomId) + enabled.compactMap(\.deliverToRoomId))
         }
-        .task(id: sessions.lazy.map(\.updatedAt).max()) {
+        .task(id: homeSessions.newestUpdate) {
             let failures = await ChatStore.shared.loadLatestSessionErrors()
             guard !Task.isCancelled else { return }
             persistedFailures = Set(failures.map(\.sessionId))

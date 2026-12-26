@@ -127,20 +127,13 @@ extension AIChatViewModel {
 
     /// Decode the pixel dimensions of an image blob without fully decoding it.
     /// Returns (width, height) or nil on failure.
-    private static func imagePixelSize(_ data: Data) -> (Int, Int)? {
+    nonisolated private static func imagePixelSize(_ data: Data) -> (Int, Int)? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int,
               let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
         return (w, h)
     }
-
-    private static let byteFormatter: ByteCountFormatter = {
-        let f = ByteCountFormatter()
-        f.countStyle = .file
-        f.allowedUnits = [.useKB, .useMB]
-        return f
-    }()
 
     /// Build the text placeholder that replaces an image omitted from the
     /// sent context. Dimensions + byte size give the model enough semantic
@@ -151,11 +144,14 @@ extension AIChatViewModel {
     /// - Stable original (no snapshot needed): `originalPath` set,
     ///   `snapshotPath` nil.
     /// - Volatile original (snapshot written as fallback): both set.
-    static func imagePlaceholderText(
+    nonisolated static func imagePlaceholderText(
         data: Data,
         originalPath: String?,
         snapshotPath: String?
     ) -> String {
+        let byteFormatter = ByteCountFormatter()
+        byteFormatter.countStyle = .file
+        byteFormatter.allowedUnits = [.useKB, .useMB]
         let size = byteFormatter.string(fromByteCount: Int64(data.count))
         let dims: String
         if let (w, h) = imagePixelSize(data) { dims = "\(w)×\(h), \(size)" }
@@ -375,13 +371,19 @@ extension AIChatViewModel {
         }
     }
 
-    /// Check if context is approaching the model's window limit and offload old tool content.
-    ///
-    /// Uses a **subtraction method**: starts from the real `lastContextTokens` reported by the API,
-    /// and subtracts each offloaded part's token count until the context drops to the policy's
-    /// offload target. The per-part count is ContextSizeMeter's calibrated estimate — the same
-    /// scale the context meter reports — not BPE: tokenizing every candidate on the main thread
-    /// froze the UI for 8-9 s in long chats [T-offload-scan-cache].
+    /// Counting tool inputs for a log serializes the entire request history.
+    /// Preserve the history builder's stateful work even with logging off:
+    /// it freezes warm-up decisions and invalidates outdated trim plans.
+    func contextEstimateForLog(_ caller: String = #function) -> String {
+        if AppLogger.isVerboseEnabled {
+            return " estimated ~\(estimateContextTokens(caller)) tokens"
+        }
+        if trimState != nil || cachedLatestMarker.map({ warmUpDropByMarker[$0.id] == nil }) == true {
+            _ = effectiveAgentHistoryUncounted()
+        }
+        return ""
+    }
+
     /// Estimate total agentHistory token count using character-based heuristic.
     /// Uses ~3.5 chars/token for mixed English/CJK/code content (conservative).
     /// Also accounts for image data tokens (~85 tokens per 1KB of base64).
@@ -399,6 +401,7 @@ extension AIChatViewModel {
         // post-compact context. Logs every message's role + part summary +
         // token estimate; lets us tell whether bloat comes from the injected
         // summary, pre-anchor warm-up turns, or post-anchor tool results.
+        let verbose = AppLogger.isVerboseEnabled
         var perMsg: [String] = []
         var biggest: [(kind: String, chars: Int, msgIdx: Int)] = []
         for (idx, msg) in slice.enumerated() {
@@ -411,13 +414,12 @@ extension AIChatViewModel {
                 switch part {
                 case .text(let t):
                     partChars = t.count
-                    let isSummary = t.contains("<context-summary>")
-                    partKind = isSummary ? "SUMMARY" : "text"
+                    if verbose { partKind = t.contains("<context-summary>") ? "SUMMARY" : "text" }
                 case .toolUse(_, let name, let input, _):
                     if let data = try? JSONSerialization.data(withJSONObject: input) {
                         partChars = data.count
                     }
-                    partKind = "tu:\(name)"
+                    if verbose { partKind = "tu:\(name)" }
                 case .toolResult(_, _, let content, _, let imgData, _, _, _, _):
                     partChars = content.count
                     if let imgData = imgData {
@@ -432,18 +434,21 @@ extension AIChatViewModel {
                     msgImgTok += it
                     partKind = "img"
                 }
-                msgChars += partChars
                 totalChars += partChars
+                guard verbose else { continue }
+                msgChars += partChars
                 partTags.append("\(partKind)=\(partChars)c")
                 if partChars >= 2000 {
                     biggest.append((partKind, partChars, idx))
                 }
             }
+            guard verbose else { continue }
             let msgTok = Int(Double(msgChars) / 3.5) + msgImgTok
             let dbId = msg.dbMessageId?.prefix(8) ?? "----"
             perMsg.append("[\(idx) \(msg.role.rawValue) db=\(dbId) ~\(msgTok)tok | \(partTags.joined(separator: ","))]")
         }
         let totalTokens = Int(Double(totalChars) / 3.5) + imageTokens
+        guard verbose else { return totalTokens }
         biggest.sort { $0.chars > $1.chars }
         let top = biggest.prefix(5).map { "[\($0.msgIdx)\($0.kind)=\($0.chars)c]" }.joined(separator: " ")
         logger.verbose("[CompactDiag] estimate caller=\(caller) slice=\(slice.count) total=\(totalTokens)tok (\(totalChars)chars+\(imageTokens)imgTok) bigParts(≥2kc): \(top)")
@@ -451,6 +456,10 @@ extension AIChatViewModel {
         return totalTokens
     }
 
+    /// Offload old tool content until the reported context falls below the
+    /// policy target. Subtract calibrated per-part estimates to avoid running
+    /// a full BPE tokenization pass on the main thread.
+    ///
     /// - `force`: When true, skip the threshold check and offload all eligible candidates
     ///   regardless of current context usage. Used after compaction to unconditionally slim down
     ///   the kept messages.

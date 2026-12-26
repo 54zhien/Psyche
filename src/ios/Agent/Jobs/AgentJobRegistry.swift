@@ -1128,22 +1128,8 @@ final class AgentJobRegistry: ObservableObject {
     /// Last assistant text from the DB — the flushed truth, not the vm's
     /// in-memory list (same reasoning as Android's HeadlessChatRunner).
     static func lastAssistantText(sessionId: String) async -> String? {
-        let raws = await ChatStore.shared.loadMessages(sessionId: sessionId)
-        func text(of raw: RawMessage) -> String {
-            raw.parts.compactMap { part -> String? in
-                if case .text(let t) = part { return t }
-                return nil
-            }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let assistants = raws.filter { $0.role == .assistant }
-        guard let last = assistants.last else { return nil }
-        let final = text(of: last)
-        if !final.isEmpty { return final }
-        // [T-agent-wrapup-turn] The run ended on a tool call (cancelled,
-        // crashed, cut off). Fall back to the last thing the agent actually
-        // said, clearly labelled, rather than returning nothing.
-        guard let earlier = assistants.dropLast().reversed().map(text(of:)).first(where: { !$0.isEmpty }) else { return nil }
-        return noFinalAnswerLabel + "\n" + earlier
+        guard let answer = await ChatStore.shared.latestJobAnswer(sessionId: sessionId) else { return nil }
+        return answer.isFinal ? answer.text : noFinalAnswerLabel + "\n" + answer.text
     }
 
     /// The label `lastAssistantText` puts in front of an earlier line when the

@@ -349,86 +349,53 @@ extension ChatStore {
 
     // MARK: - Single Message Lookup (for sync)
 
-    func messageSortOrder(id: String) -> Int {
-        let sql = "SELECT sort_order FROM messages WHERE id = ?"
+    /// Force-pull verifies ownership and freshness only. A tool payload
+    /// can be several megabytes and is not part of that decision.
+    func messageRevision(id: String, sessionId: String) -> Date? {
+        let sql = "SELECT COALESCE(updated_at, created_at) FROM messages WHERE id = ? AND session_id = ?"
         var stmt: OpaquePointer?
-        var order = 0
-        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            if sqlite3_step(stmt) == SQLITE_ROW {
-                order = Int(sqlite3_column_int(stmt, 0))
-            }
-        }
-        sqlite3_finalize(stmt)
-        return order
-    }
-
-    /// Return updated_at for a message, falling back to created_at if NULL (pre-migration data).
-    func messageUpdatedAt(id: String) -> Date {
-        let sql = "SELECT COALESCE(updated_at, created_at) FROM messages WHERE id = ?"
-        var stmt: OpaquePointer?
-        var ts: Double = 0
-        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            if sqlite3_step(stmt) == SQLITE_ROW {
-                ts = sqlite3_column_double(stmt, 0)
-            }
-        }
-        sqlite3_finalize(stmt)
-        return Date(timeIntervalSince1970: ts)
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        bindText(stmt, index: 1, value: id)
+        bindText(stmt, index: 2, value: sessionId)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0))
     }
 
     func loadSingleMessage(id: String) -> RawMessage? {
+        loadMessageWithRevision(id: id)?.message
+    }
+
+    /// Read the payload, sort order and timestamp from one row version.
+    func loadMessageWithRevision(id: String) -> (message: RawMessage, updatedAt: Date)? {
         let sql = """
             SELECT id, session_id, role, parts_json, created_at, token_usage, reasoning_content, stream_interrupt_count, sort_order,
-                   model_id, model_display_name, provider_type, provider_instance_id
+                   model_id, model_display_name, provider_type, provider_instance_id, COALESCE(updated_at, created_at)
             FROM messages WHERE id = ?
         """
         var stmt: OpaquePointer?
-        var message: RawMessage?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        bindText(stmt, index: 1, value: id)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
 
-        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            if sqlite3_step(stmt) == SQLITE_ROW {
-                let msgId = String(cString: sqlite3_column_text(stmt, 0))
-                let sessionId = String(cString: sqlite3_column_text(stmt, 1))
-                let roleStr = String(cString: sqlite3_column_text(stmt, 2))
-                let partsJson = String(cString: sqlite3_column_text(stmt, 3))
-                let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
-                let tokenUsageStr = sqlite3_column_text(stmt, 5).map { String(cString: $0) }
-                let reasoningContent = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
-                let streamInterruptCount = Int(sqlite3_column_int(stmt, 7))
-                let sortOrder = Int(sqlite3_column_int64(stmt, 8))
-                // [T-token-attribution-snapshot] SyncedMessage.from reads these
-                // off RawMessage; omitting them silently sent nil attribution
-                // on every outbound MessageV2 record.
-                let modelId = sqlite3_column_text(stmt, 9).map { String(cString: $0) }
-                let modelDisplayName = sqlite3_column_text(stmt, 10).map { String(cString: $0) }
-                let providerType = sqlite3_column_text(stmt, 11).map { String(cString: $0) }
-                let providerInstanceId = sqlite3_column_text(stmt, 12).map { String(cString: $0) }
-
-                let role = MessageRole(rawValue: roleStr) ?? .user
-                let parts = (try? JSONDecoder().decode([ContentPart].self, from: Data(partsJson.utf8))) ?? []
-                let tokenUsage = tokenUsageStr.flatMap { str in
-                    try? JSONDecoder().decode(StoredTokenUsage.self, from: Data(str.utf8))
-                }
-
-                var raw = RawMessage(
-                    id: msgId, sessionId: sessionId, role: role, parts: parts,
-                    createdAt: createdAt, tokenUsage: tokenUsage,
-                    reasoningContent: reasoningContent,
-                    streamInterruptCount: streamInterruptCount
-                )
-                raw.sortOrder = sortOrder
-                raw.modelId = modelId
-                raw.modelDisplayName = modelDisplayName
-                raw.providerType = providerType
-                raw.providerInstanceId = providerInstanceId
-                message = raw
-            }
-        }
-        sqlite3_finalize(stmt)
-        return message
+        let decoder = JSONDecoder()
+        var message = RawMessage(
+            id: Self.colText(stmt, 0), sessionId: Self.colText(stmt, 1),
+            role: MessageRole(rawValue: Self.colText(stmt, 2)) ?? .user,
+            parts: Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 3, using: decoder) ?? [],
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4)),
+            tokenUsage: Self.decodeJSONColumn(StoredTokenUsage.self, from: stmt, at: 5, using: decoder),
+            reasoningContent: Self.colTextOpt(stmt, 6),
+            streamInterruptCount: Int(sqlite3_column_int(stmt, 7))
+        )
+        message.sortOrder = Int(sqlite3_column_int64(stmt, 8))
+        // Both upload paths need the model attribution captured at send time.
+        message.modelId = Self.colTextOpt(stmt, 9)
+        message.modelDisplayName = Self.colTextOpt(stmt, 10)
+        message.providerType = Self.colTextOpt(stmt, 11)
+        message.providerInstanceId = Self.colTextOpt(stmt, 12)
+        return (message, Date(timeIntervalSince1970: sqlite3_column_double(stmt, 13)))
     }
 
     // MARK: - Size Estimation for Sync Categories

@@ -3,17 +3,6 @@ import UIKit
 
 private let logger = AppLogger(category: "AIChatVM")
 
-
-private final class StreamIteratorBox<T: Sendable>: @unchecked Sendable {
-    private var iterator: AsyncThrowingStream<T, Error>.AsyncIterator
-    init(_ stream: AsyncThrowingStream<T, Error>) {
-        self.iterator = stream.makeAsyncIterator()
-    }
-    func next() async throws -> T? {
-        try await iterator.next()
-    }
-}
-
 /// [T-stream-watchdog-single-timer] The stream's stall watchdog: ONE ticking
 /// task per stream instead of a fresh 120s `Task.sleep` raced against every
 /// event.
@@ -28,19 +17,15 @@ private final class StreamIteratorBox<T: Sendable>: @unchecked Sendable {
 ///
 /// Semantics are the old ones: only time spent WAITING for the next event
 /// counts (processing an event does not), and a stall resumes the waiting side
-/// with the same error. The per-iteration racer suspends on a continuation - no
-/// timer - and the tick task is the only timer, once a second.
+/// with the same error. The watchdog now races the whole consumer once.
+/// Iterating a token needs no task group, continuation or timer allocation.
 private final class StreamStallWatchdog: @unchecked Sendable {
-    /// One `wait()` call. Cancellation and firing both go through the lock, so
-    /// a cancel that lands before the continuation is stored still resumes it.
-    private final class Waiter {
-        var continuation: CheckedContinuation<Void, Error>?
-        var cancelled = false
-    }
-
+    // Exactly one waiter per stream. A cancellation may arrive before the
+    // continuation is registered, so keep both states under the same lock.
     private let lock = NSLock()
     private var waitingSince: Date?
-    private var current: Waiter?
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var cancelled = false
     private var firedError: Error?
 
     /// The loop started awaiting the next event.
@@ -49,46 +34,49 @@ private final class StreamStallWatchdog: @unchecked Sendable {
     func endWait() { lock.withLock { waitingSince = nil } }
     /// When the current wait started, or nil while an event is being processed.
     var waitStart: Date? { lock.withLock { waitingSince } }
+    var interruption: Error? { lock.withLock { firedError } }
 
     /// Suspends until the watchdog fires (throws its error) or the calling task
-    /// is cancelled (returns normally - the racing event already won).
+    /// is cancelled when the consumer returns or the user stops the stream.
     func wait() async throws {
-        let waiter = Waiter()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                 lock.lock()
                 if let error = firedError {
                     lock.unlock()
                     c.resume(throwing: error)
-                } else if waiter.cancelled {
+                } else if cancelled {
                     lock.unlock()
                     c.resume()
                 } else {
-                    waiter.continuation = c
-                    current = waiter
+                    continuation = c
                     lock.unlock()
                 }
             }
         } onCancel: {
             lock.lock()
-            waiter.cancelled = true
-            let c = waiter.continuation
-            waiter.continuation = nil
-            if current === waiter { current = nil }
+            cancelled = true
+            let c = continuation
+            continuation = nil
             lock.unlock()
             c?.resume()
         }
     }
 
     /// Stall: resume the waiting side with `error`; any later wait throws it too.
-    func fire(_ error: Error) {
+    @discardableResult
+    func fire(_ error: Error, ifWaitingSince expected: Date? = nil) -> Bool {
         lock.lock()
+        guard firedError == nil, expected == nil || waitingSince == expected else {
+            lock.unlock()
+            return false
+        }
         firedError = error
-        let c = current?.continuation
-        current?.continuation = nil
-        current = nil
+        let c = continuation
+        continuation = nil
         lock.unlock()
         c?.resume(throwing: error)
+        return true
     }
 }
 
@@ -146,7 +134,7 @@ extension AIChatViewModel {
             case .toolUse(_, let name): return "contentBlockStart(tool:\(name))"
             }
         case .textDelta: return "textDelta"
-        case .toolInputDelta(let name, _): return "toolInputDelta(\(name))"
+        case .toolInputDelta(_, let name, _, _): return "toolInputDelta(\(name))"
         case .toolCallComplete(_, let name, _, _): return "toolCallComplete(\(name))"
         case .usage: return "usage"
         case .responseModel: return "responseModel"
@@ -162,26 +150,67 @@ extension AIChatViewModel {
 
     /// Result of processing an SSE stream on a background thread.
     struct StreamResult {
+        /// Keep a single growing string and the UTF-8 boundaries of the last
+        /// ten updates. Each fragment is valid UTF-8, even when a grapheme
+        /// spans two events. Only preflight repair needs the older prefixes.
+        struct ToolInputHistory {
+            private(set) var accumulated = ""
+            private var ends: [Int] = []
+
+            var count: Int { ends.count }
+
+            mutating func append(_ fragment: String) {
+                accumulated.append(fragment)
+                if ends.count == 10 { ends.removeFirst() }
+                ends.append(accumulated.utf8.count)
+            }
+
+            func joined() -> String {
+                guard ends.count > 1 else { return accumulated }
+                var result = ""
+                result.reserveCapacity(ends.reduce(0, +))
+                for end in ends {
+                    result += String(decoding: accumulated.utf8.prefix(end), as: UTF8.self)
+                }
+                return result
+            }
+        }
+
         struct ToolEntry {
             let id: String
             let name: String
             let args: [String: Any]
             let blockIdx: Int
             let metadata: ToolCallMetadata?
-            /// Last N `accumulated` JSON snapshots seen during streaming of this
-            /// tool's input. Carried alongside so the preflight validator can
-            /// dump them on failure for diagnosis. Empty for Gemini (no
-            /// progressive deltas) and for whichever provider path didn't run
-            /// through the streaming-delta handler.
-            let inputChunkRing: [String]
+            // Only an empty parse can use the raw JSON repair path. All
+            // other calls retain a bounded preview for validation errors.
+            let recoveryInput: ToolInputHistory?
+            let inputChunkCount: Int
+            let inputPreview: String
         }
-        var assistantText: String = ""
-        var spokenTextOffset: Int = 0  // characters already submitted to TTS
-        /// Set true after the first textDelta stops the previous reply's TTS.
-        var hasStoppedPreviousTTS = false
-        /// Completed sentences extracted but not yet flushed to TTS — accumulated
-        /// to the dynamic-window size before being sent as one coherent batch.
-        var pendingSpeakBuffer: String = ""
+        private(set) var assistantText: String = ""
+        private(set) var parsedAssistantText: MarkdownContent?
+
+        // A parse belongs to exactly one revision of this block. Tool start,
+        // completion and the final UI flush can all see the same revision.
+        mutating func appendText(_ delta: String) {
+            parsedAssistantText = nil
+            assistantText += delta
+        }
+
+        mutating func resetText() {
+            assistantText = ""
+            parsedAssistantText = nil
+        }
+
+        @discardableResult
+        mutating func parseCurrentText() -> MarkdownContent {
+            if let parsedAssistantText { return parsedAssistantText }
+            let parsed = MarkdownContent(prepareMarkdownForRender(assistantText))
+            parsedAssistantText = parsed
+            return parsed
+        }
+
         var toolEntries: [ToolEntry] = []
         var stopReason: AgentStopReason? = nil
         var turnUsage: TokenUsage = TokenUsage()
@@ -231,8 +260,8 @@ extension AIChatViewModel {
     }
 
     nonisolated private static func extractSentencesStatic(from text: String, spokenOffset: Int) -> (sentences: [String], newOffset: Int) {
-        guard spokenOffset < text.count else { return ([], spokenOffset) }
-        let startIndex = text.index(text.startIndex, offsetBy: spokenOffset)
+        guard let startIndex = text.index(text.startIndex, offsetBy: spokenOffset, limitedBy: text.endIndex),
+              startIndex < text.endIndex else { return ([], spokenOffset) }
         let remaining = Array(text[startIndex...])
         let enders = Self.speechEnders
         let pauses = Self.speechPauses
@@ -360,8 +389,20 @@ extension AIChatViewModel {
         }
         defer { interruptUnansweredStream = nil }
         do {
-            let result = try await processStreamEvents(stream: stream, msgIdx: msgIdx, provider: provider,
+            // Only the consumer owns the iterator. On timeout or a follow-up
+            // the other child throws, cancelling even a blocked first read.
+            let result = try await withThrowingTaskGroup(of: StreamResult.self) { group in
+                group.addTask {
+                    try await self.processStreamEvents(stream: stream, msgIdx: msgIdx, provider: provider,
                                                        stallWatchdog: gate, replaceable: replaceable)
+                }
+                group.addTask { [stallWatchdog = gate] in
+                    try await stallWatchdog.wait()
+                    throw CancellationError()
+                }
+                defer { group.cancelAll() }
+                return try await group.next()!
+            }
             try Task.checkCancellation()
             if interruptUnansweredStream != nil && conversationInputs.hasNewInput { return nil }
             return result
@@ -384,23 +425,22 @@ extension AIChatViewModel {
         var acceptingFollowUps = replaceable
         var result = StreamResult()
         var currentTextBlockIdx: Int? = nil
-        let speakEnabled = await MainActor.run { self.speakEnabled }
+        // The stream is the sole owner of playback offsets. It drains
+        // them at tool boundaries and once before returning to the loop.
+        var spokenTextOffset = 0
+        var hasStoppedPreviousTTS = false
+        var pendingSpeakBuffer = ""
         await MainActor.run { VoiceLog.log("stream start: speakEnabled snapshot=\(self.speakEnabled)") }
 
         // Throttle timestamps (local to this stream processing call)
         var lastTextDeltaFlush: Date = .distantPast
-        var lastTextDeltaFlushedLength: Int = 0
+        var lastTextDeltaFlushedLength = 0
+        var minimumFlushInterval: TimeInterval = 0.20
         var lastFileWriteStreamUpdate: Date = .distantPast
         var lastToolInputStreamUpdate: Date = .distantPast
         var lastToolInputScroll: Date = .distantPast
-        var currentStreamingToolId: String? = nil
-        /// Per-tool-id ring of the most recent `accumulated` snapshots seen
-        /// in `.toolInputDelta`. Capped to the last 10 entries to bound
-        /// memory. Drained into `ToolEntry.inputChunkRing` on
-        /// `.toolCallComplete` so the downstream preflight validator can
-        /// dump them when an empty/invalid tool call is detected.
-        var toolInputChunkRings: [String: [String]] = [:]
-        let toolInputChunkRingMax = 10
+        // Route interleaved deltas to the same deduplicated id as the start.
+        var toolInputs: [String: StreamResult.ToolInputHistory] = [:]
 
         // [T-dedupe-toolcallid 03fbcbfd] Per-turn dedupe of tool_call_id.
         // Some upstream providers (mid-tier OpenAI-compat gateways have been
@@ -435,8 +475,7 @@ extension AIChatViewModel {
         // (a local server prefilling a large context sends nothing for
         // minutes). Read once per stream.
         let stallTimeoutSeconds: TimeInterval = provider.responseIdleTimeout
-        var _streamError: Error? = nil
-        let iterBox = StreamIteratorBox(stream)
+        var iterator = stream.makeAsyncIterator()
         // [StreamDiag] (#181) Diagnostics for the "No response from the server
         // for 120 seconds" stall. Three hypotheses are still live and this
         // instrumentation is what separates them:
@@ -479,15 +518,13 @@ extension AIChatViewModel {
                 // above 120s means the tick was stretched (candidate 3); a gap
                 // close to 120s points at a genuinely silent stream (candidate 2).
                 let appState = await MainActor.run { Self.diagAppStateName() }
+                // The next event may have arrived during the actor hop.
+                guard stallWatchdog.fire(LLMError.transientError(message: "No response from the server for \(Int(stallTimeoutSeconds)) seconds — the stream stalled mid-generation"), ifWaitingSince: waitStart) else { continue }
                 logger.error(
                     "[StreamDiag][STALL] watchdog fired session=\(streamDiagSession) provider=\(provider.name) model=\(streamDiagModel) "
                     + "nominal=\(Int(stallTimeoutSeconds))s measured=\(String(format: "%.1f", measured))s "
                     + "appState=\(appState) iterStart=\(Self.diagTimestamp(waitStart)) firedAt=\(Self.diagTimestamp(firedAt))"
                 )
-                // [T-ios-stream-stall-no-retry] An LLMError so the agent
-                // loop's retryable-error gate catches it — see the header
-                // comment at the top of this file.
-                stallWatchdog.fire(LLMError.transientError(message: "No response from the server for \(Int(stallTimeoutSeconds)) seconds — the stream stalled mid-generation"))
                 return
             }
         }
@@ -495,18 +532,7 @@ extension AIChatViewModel {
         do {
         while true {
             stallWatchdog.beginWait(at: Date())
-            let maybeEvent: AgentStreamEvent? = try await withThrowingTaskGroup(of: AgentStreamEvent?.self) { group in
-                group.addTask { try await iterBox.next() }
-                group.addTask {
-                    // No timer here: suspends until the watchdog fires (throws)
-                    // or the event above wins and cancelAll() releases it.
-                    try await stallWatchdog.wait()
-                    return nil
-                }
-                let result = try await group.next()!
-                group.cancelAll()
-                return result
-            }
+            let maybeEvent = try await iterator.next()
             stallWatchdog.endWait()
             guard let event = maybeEvent else { break }
             try Task.checkCancellation()
@@ -593,15 +619,13 @@ extension AIChatViewModel {
                     // the user is scrolling during streaming.
                     if let textIdx, !assistantText.isEmpty {
                         lastTextDeltaFlushedLength = assistantText.count
-                        let prepared = prepareMarkdownForRender(assistantText)
-                        let parsed = MarkdownContent(prepared)
+                        let parsed = result.parseCurrentText()
                         await MainActor.run {
                             guard msgIdx < messages.count, textIdx < messages[msgIdx].blocks.count else { return }
                             // Write content directly, bypassing suspend check
                             let block = messages[msgIdx].blocks[textIdx]
                             let wasEmpty = !block.isReplyContent
-                            block.content = assistantText
-                            block.cachedMarkdown = parsed
+                            block.setReplyText(assistantText, parsed: parsed)
                             cacheAttributedString(for: block)
                             // [T-ios-stream-publish-transition-gap] "Bypassing
                             // the suspend check" (above) refers to
@@ -646,7 +670,7 @@ extension AIChatViewModel {
                         publishUnlessTransitioning()
                         scrollToBottomSignal.send()
                     }
-                    currentStreamingToolId = tuId
+                    toolInputs[tuId] = .init()
                 }
 
             case .textDelta(let text):
@@ -663,7 +687,7 @@ extension AIChatViewModel {
                     }
                 }
                 if let blockIdx = currentTextBlockIdx {
-                    result.assistantText += text
+                    result.appendText(text)
 
                     // Streaming TTS: speak completed sentences as they arrive. Don't
                     // gate on the start-time `speakEnabled` snapshot — read it live
@@ -687,30 +711,36 @@ extension AIChatViewModel {
                         // hasClearedTTSForCurrentTurn (re-armed in send()) makes all
                         // iterations of one send share a single read-aloud context —
                         // iteration N+1 appends after iteration N and plays through.
-                        if !result.hasStoppedPreviousTTS {
-                            result.hasStoppedPreviousTTS = true
+                        if !hasStoppedPreviousTTS {
+                            hasStoppedPreviousTTS = true
                             await MainActor.run {
                                 guard !self.hasClearedTTSForCurrentTurn else { return }
                                 self.hasClearedTTSForCurrentTurn = true
                                 self.stopSpeechForThisSession()
                             }
                         }
-                        let (sentences, newOffset) = extractNewSentences(from: result.assistantText, spokenOffset: result.spokenTextOffset)
+                        let (sentences, newOffset) = extractNewSentences(from: result.assistantText, spokenOffset: spokenTextOffset)
                         if !sentences.isEmpty {
-                            result.spokenTextOffset = newOffset
+                            spokenTextOffset = newOffset
                             // Append to the pending buffer, keeping a newline between
                             // sentence units so the dynamic window can cut on a whole-
                             // sentence/paragraph boundary (no mid-sentence splits →
                             // consistent timbre across one synthesized batch).
-                            if !result.pendingSpeakBuffer.isEmpty { result.pendingSpeakBuffer += "\n" }
-                            result.pendingSpeakBuffer += sentences.joined(separator: "\n")
-                            let buffered = result.pendingSpeakBuffer
-                            result.pendingSpeakBuffer = await MainActor.run { self.feedDynamicTTS(buffered, force: false) }
+                            if !pendingSpeakBuffer.isEmpty { pendingSpeakBuffer += "\n" }
+                            pendingSpeakBuffer += sentences.joined(separator: "\n")
+                            let buffered = pendingSpeakBuffer
+                            pendingSpeakBuffer = await MainActor.run { self.feedDynamicTTS(buffered, force: false) }
                         }
                     }
 
                     let now = Date()
                     let elapsed = now.timeIntervalSince(lastTextDeltaFlush)
+                    // Counting grapheme clusters scans an entire non-ASCII reply.
+                    // A growing block cannot move to a faster time tier. Only
+                    // count it when a flush could actually be due, retaining
+                    // exact Character counts at tier and newline boundaries.
+                    let mayFlushLine = lastTextDeltaFlushedLength < 5000 && text.contains("\n")
+                    guard elapsed >= minimumFlushInterval || mayFlushLine else { continue }
                     let len = result.assistantText.count
                     let unflushed = len - lastTextDeltaFlushedLength
                     // Tiered flush throttle (085e0cd6): protects the main thread
@@ -737,15 +767,15 @@ extension AIChatViewModel {
                     //     emit a newline every ~2 chars; without this gate the time throttle
                     //     is pinned at the per-chunk delay (~30ms) and the main thread melts.
                     //     Pure time throttle (300-500ms) is the only safe pacing here.
-                    let newlineFlush = len < 5000 && text.contains("\n") && unflushed >= 50
+                    minimumFlushInterval = throttle
+                    let newlineFlush = mayFlushLine && len < 5000 && unflushed >= 50
 
                     if elapsed >= throttle || newlineFlush {
                         lastTextDeltaFlush = now
                         lastTextDeltaFlushedLength = len
                         let snapshot = result.assistantText
                         // Parse markdown off main thread — cmark + math extraction + regex transforms
-                        let prepared = prepareMarkdownForRender(snapshot)
-                        let parsed = MarkdownContent(prepared)
+                        let parsed = result.parseCurrentText()
                         await MainActor.run {
                             guard msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count else { return }
                             self.setStreamingTextBlockContent(
@@ -760,28 +790,12 @@ extension AIChatViewModel {
                     }
                 }
 
-            case .toolInputDelta(let name, let accumulated):
-                // Maintain a per-tool ring buffer of the most recent `accumulated`
-                // snapshots. Cheap (a single Array append + drop-first) and lives
-                // outside the throttle so even a fast-truncating stream still
-                // leaves a usable tail for diagnosis when the preflight validator
-                // later flags an empty/invalid call. Tool-id-keyed so multiple
-                // concurrent tool blocks in the same turn don't shadow each other.
-                if let toolId = currentStreamingToolId {
-                    var ring = toolInputChunkRings[toolId] ?? []
-                    ring.append(accumulated)
-                    if ring.count > toolInputChunkRingMax {
-                        ring.removeFirst(ring.count - toolInputChunkRingMax)
-                    }
-                    toolInputChunkRings[toolId] = ring
-                }
-                // CPU-hot path: this fires for every input_json_delta SSE chunk
-                // (Anthropic eager_input_streaming = ~150–200/sec for large tool
-                // payloads). The accumulated JSON grows by O(N) each delta, so any
-                // per-delta scan over the full buffer is O(N²) overall and burns
-                // the phone. Gate everything heavy behind the throttle below; the
-                // throttled branch must be a true no-op (no MainActor hop, no
-                // string scan, no objectWillChange).
+            case .toolInputDelta(let rawId, let name, let fragment, let occurrence):
+                guard let n = occurrence ?? dedupeStartCounts[rawId] else { continue }
+                let toolID = n == 1 ? rawId : "\(rawId)-\(n)"
+                toolInputs[toolID]?.append(fragment)
+                // Keep the event-rate path off the main actor. Only an
+                // actual preview needs to scan the growing JSON prefix.
                 let now = Date()
                 let throttleInterval: TimeInterval = (name == "file_write" || name == "file_edit") ? 1.0 : 0.20
                 let lastUpdate = (name == "file_write" || name == "file_edit") ? lastFileWriteStreamUpdate : lastToolInputStreamUpdate
@@ -794,82 +808,32 @@ extension AIChatViewModel {
                     lastToolInputStreamUpdate = now
                 }
 
-                // Past the throttle — find the target block.
-                // Snapshot before the hop: `currentStreamingToolId` is a local
-                // `var` and the closure is @Sendable.
-                let streamingToolIdSnapshot = currentStreamingToolId
-                let updateInfo: (blockIdx: Int, blk: AssistantBlock)? = await MainActor.run {
-                    guard msgIdx < messages.count else { return nil }
-                    if let toolId = streamingToolIdSnapshot,
-                       let blockIdx = messages[msgIdx].blocks.indices.last(where: {
-                           messages[msgIdx].blocks[$0].toolUseId == toolId
-                       }) {
-                        return (blockIdx, messages[msgIdx].blocks[blockIdx])
-                    }
-                    // Fallback: last block with a toolStatus (preserves prior behaviour)
-                    guard let blockIdx = messages[msgIdx].blocks.indices.last(where: {
-                        messages[msgIdx].blocks[$0].toolStatus != nil
-                    }) else { return nil }
-                    return (blockIdx, messages[msgIdx].blocks[blockIdx])
-                }
-                guard let (_, blk) = updateInfo else { continue }
-
-                // Update kind with path/command as soon as it's available in partial JSON.
-                let kindUpdate: AssistantBlockKind? = {
-                    switch name {
-                    case "file_write":
-                        if let path = extractPartialStringValue("path", from: accumulated) {
-                            return .fileWriteTool(path: path)
-                        }
-                    case "file_edit":
-                        if let path = extractPartialStringValue("path", from: accumulated) {
-                            return .fileEditTool(path: path)
-                        }
-                    case "file_read":
-                        if let path = extractPartialStringValue("path", from: accumulated) {
-                            return .fileReadTool(path: path)
-                        }
-                    case "shell_execute":
-                        if let cmd = extractPartialStringValue("command", from: accumulated) {
-                            return .shellTool(command: cmd)
-                        }
-                    case "browser_use":
-                        if let action = extractPartialStringValue("action", from: accumulated) {
-                            return .browserTool(action: action)
-                        }
-                    case "read_image":
-                        if let path = extractPartialStringValue("path", from: accumulated) {
-                            return .readImageTool(path: path)
-                        }
-                    default: break
-                    }
-                    return nil
-                }()
-
-                let (preview, desc) = toolInputPreview(name: name, json: accumulated)
+                // Only the throttled preview reads the full prefix. Resolve
+                // its block and apply the changes in one main-actor hop.
+                guard let accumulated = toolInputs[toolID]?.accumulated else { continue }
+                let update = toolInputPreview(name: name, json: accumulated)
                 let byteCount = accumulated.utf8.count
-                let partialURL: String? = (name == "browser_use")
-                    ? extractPartialStringValue("url", from: accumulated)
-                    : nil
-                let streamingContent: String? = (name == "file_write" || name == "file_edit") ? extractPartialStringValue("old_string", from: accumulated) ?? extractPartialStringValue("content", from: accumulated) : nil
                 let shouldScroll = now.timeIntervalSince(lastToolInputScroll) >= 0.10
                 if shouldScroll { lastToolInputScroll = now }
                 await MainActor.run {
-                    if let kindUpdate { blk.kind = kindUpdate }
+                    guard messages.indices.contains(msgIdx),
+                          let blk = messages[msgIdx].blocks.last(where: { $0.toolUseId == toolID }) else { return }
+                    if let kind = update.kind, kind != blk.kind { blk.kind = kind }
                     let hadSummary = blk.toolSummary != nil
                     // Only overwrite the preview content when we have an
                     // actual user-friendly string. `preview == nil` means
                     // the primary param hasn't streamed yet (e.g. only
                     // `tool_title` arrived so far) — keep whatever was
                     // there to avoid flashing raw JSON in the terminal.
-                    if let preview { blk.content = preview }
-                    if let desc { blk.toolSummary = desc }
-                    if let streamingContent { blk.streamingFileContent = streamingContent }
-                    let streamingBrowserURL = partialURL ?? ((name == "browser_use") ? browserTabPool.activeManager?.currentURL : nil)
-                    if let streamingBrowserURL, !streamingBrowserURL.isEmpty { blk.browserURL = streamingBrowserURL }
-                    blk.toolStatus = .streaming(bytes: byteCount)
+                    if let preview = update.content, preview != blk.content { blk.content = preview }
+                    if let desc = update.summary, desc != blk.toolSummary { blk.toolSummary = desc }
+                    if let file = update.fileContent, file != blk.streamingFileContent { blk.streamingFileContent = file }
+                    let url = update.url ?? ((name == "browser_use") ? browserTabPool.activeManager?.currentURL : nil)
+                    if let url, !url.isEmpty, url != blk.browserURL { blk.browserURL = url }
+                    let status = ToolBlockStatus.streaming(bytes: byteCount)
+                    if blk.toolStatus != status { blk.toolStatus = status }
                     #if DEBUG
-                    let displayContent = preview ?? blk.content
+                    let displayContent = update.content ?? blk.content
                     logger.debug("[TOOL:STREAMING] \(name) displayText=\"\(blk.toolSummary ?? blk.toolDescription)\" content=\"\(displayContent.prefix(120))\" bytes:\(byteCount)")
                     #endif
                     if !hadSummary && blk.toolSummary != nil {
@@ -888,36 +852,33 @@ extension AIChatViewModel {
                 // the raw id; subsequent collisions get -2 / -3 / ...).
                 let id = dedupeToolCompleteId(rawId)
                 let content = makeToolPreview(name: name, args: args)
+                let serializedArgs = (try? JSONSerialization.data(withJSONObject: args))
+                    .flatMap { String(data: $0, encoding: .utf8) }
                 let assistantText = result.assistantText
                 let textIdx = currentTextBlockIdx
 
                 // Force-flush any dynamically-buffered (extracted but un-sent) TTS
                 // text before the tool announcement, so it isn't lost / reordered.
-                if !result.pendingSpeakBuffer.isEmpty {
-                    let buf = result.pendingSpeakBuffer
-                    result.pendingSpeakBuffer = ""
-                    _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+                if !pendingSpeakBuffer.isEmpty {
+                    let buf = pendingSpeakBuffer
+                    pendingSpeakBuffer = ""
+                    if VoiceOutputState.isEnabledFast {
+                        _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+                    }
                 }
 
                 // Flush any unspoken text before announcing the tool
                 let remainingTextForTool: String
-                if result.spokenTextOffset < result.assistantText.count {
-                    let startIdx = result.assistantText.index(result.assistantText.startIndex, offsetBy: result.spokenTextOffset)
+                if VoiceOutputState.isEnabledFast, spokenTextOffset < result.assistantText.count {
+                    let startIdx = result.assistantText.index(result.assistantText.startIndex, offsetBy: spokenTextOffset)
                     remainingTextForTool = String(result.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    result.spokenTextOffset = result.assistantText.count
                 } else {
                     remainingTextForTool = ""
                 }
 
-                // Re-parse the accumulated assistantText OFF the main thread
-                // so the toolCallComplete flush below doesn't stall the UI
-                // (prepareMarkdownForRender + cmark on 20 KB+ streamed text
-                // can be 30–100 ms). The node equivalent of line 6024's
-                // throttled-flush parse. Done here because we're still on
-                // the stream-processing actor, not MainActor.
-                let freshParsedMarkdown: MarkdownContent? = (textIdx != nil && !assistantText.isEmpty)
-                    ? MarkdownContent(prepareMarkdownForRender(assistantText))
-                    : nil
+                // An intervening text delta invalidates the tool-start parse.
+                let freshParsedMarkdown = (textIdx != nil && !assistantText.isEmpty)
+                    ? result.parseCurrentText() : nil
 
                 let blockIdx: Int = await MainActor.run {
                     guard msgIdx < messages.count, !messages[msgIdx].blocks.isEmpty else { return -1 }
@@ -967,9 +928,8 @@ extension AIChatViewModel {
                     default: break
                     }
                     // Store serialized tool input args for introspection
-                    if let argsData = try? JSONSerialization.data(withJSONObject: args),
-                       let argsStr = String(data: argsData, encoding: .utf8) {
-                        messages[msgIdx].blocks[blockIdx].toolInputArgs = argsStr
+                    if let serializedArgs {
+                        messages[msgIdx].blocks[blockIdx].toolInputArgs = serializedArgs
                     }
                     if let desc = args["tool_title"] as? String {
                         messages[msgIdx].blocks[blockIdx].toolSummary = desc
@@ -1016,13 +976,13 @@ extension AIChatViewModel {
                     }
                     return blockIdx
                 }
-                currentStreamingToolId = nil
+                let inputHistory = toolInputs.removeValue(forKey: id) ?? .init()
                 guard blockIdx >= 0 else { continue }
-                // Harvest the per-tool streaming-chunk ring before it goes out
-                // of scope — the preflight validator downstream uses it for
-                // diagnosis when args turn out to be empty / missing fields.
-                let harvestedRing = toolInputChunkRings.removeValue(forKey: id) ?? []
-                result.toolEntries.append(StreamResult.ToolEntry(id: id, name: name, args: args, blockIdx: blockIdx, metadata: metadata, inputChunkRing: harvestedRing))
+                result.toolEntries.append(StreamResult.ToolEntry(id: id, name: name, args: args,
+                    blockIdx: blockIdx, metadata: metadata,
+                    recoveryInput: args.isEmpty ? inputHistory : nil,
+                    inputChunkCount: inputHistory.count,
+                    inputPreview: String(inputHistory.accumulated.prefix(500))))
 
                 // Record metadata for Gemini thought signature echoing
                 if let geminiProvider = provider as? GeminiAgentProvider {
@@ -1033,8 +993,10 @@ extension AIChatViewModel {
 
                 // Reset text block tracking for potential next text block after tool use
                 currentTextBlockIdx = nil
-                result.assistantText = ""
-                result.spokenTextOffset = 0
+                result.resetText()
+                lastTextDeltaFlushedLength = 0
+                minimumFlushInterval = 0.20
+                spokenTextOffset = 0
 
             case .thinkingDelta:
                 // Private reasoning is not a transcript block. The provider's
@@ -1090,28 +1052,29 @@ extension AIChatViewModel {
         // the caller never receives a half-parsed StreamResult.
         try Task.checkCancellation()
         } catch is CancellationError {
+            // Only a user stop commits the partial reply. A retryable
+            // stall or a superseded unanswered request keeps its own error.
+            if let interruption = stallWatchdog.interruption { throw interruption }
             // Flush any throttled text to the block before propagating cancellation,
             // so handleUserCancelledCleanup sees the full streamed content.
             let cancelledText = result.assistantText
             if let blockIdx = currentTextBlockIdx, !cancelledText.isEmpty {
+                let parsed = result.parseCurrentText()
                 await MainActor.run {
                     guard msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count else { return }
                     self.setStreamingTextBlockContent(
                         msgIdx: msgIdx,
                         blockIdx: blockIdx,
                         text: cancelledText,
-                        parsedMarkdown: MarkdownContent(prepareMarkdownForRender(cancelledText)),
+                        parsedMarkdown: parsed,
                         cacheAttributedString: true,
                         requestScroll: false
                     )
                 }
             }
             throw CancellationError()
-        } catch {
-            result.isStreamInterrupted = true
-            _streamError = error
         }
-        if let err = _streamError { throw err }
+        if let interruption = stallWatchdog.interruption { throw interruption }
         // Stream ended cleanly. First drain any un-extracted tail past
         // spokenTextOffset: the streaming look-ahead in extractSentencesStatic
         // intentionally STOPS on a digit-trailing `.`/`,` at the buffer end
@@ -1119,34 +1082,34 @@ extension AIChatViewModel {
         // number+period ("Total: 100.") leaves that final unit un-extracted.
         // Now that no more deltas are coming, extract with the complete text so
         // it isn't dropped, then merge into the pending buffer for the flush.
-        if result.spokenTextOffset < result.assistantText.count {
-            let (tail, newOffset) = extractNewSentences(from: result.assistantText, spokenOffset: result.spokenTextOffset)
-            result.spokenTextOffset = newOffset
+        if VoiceOutputState.isEnabledFast, spokenTextOffset < result.assistantText.count {
+            let (tail, newOffset) = extractNewSentences(from: result.assistantText, spokenOffset: spokenTextOffset)
+            spokenTextOffset = newOffset
             let leftover = tail.joined(separator: "\n")
             if !leftover.isEmpty {
-                if !result.pendingSpeakBuffer.isEmpty { result.pendingSpeakBuffer += "\n" }
-                result.pendingSpeakBuffer += leftover
+                if !pendingSpeakBuffer.isEmpty { pendingSpeakBuffer += "\n" }
+                pendingSpeakBuffer += leftover
             }
             // Even after re-extraction a lone trailing "100." can remain unemitted
             // (still the last char, digit before it) — sweep the raw remainder so
             // the tail is never silently lost.
-            if result.spokenTextOffset < result.assistantText.count {
-                let startIdx = result.assistantText.index(result.assistantText.startIndex, offsetBy: result.spokenTextOffset)
+            if spokenTextOffset < result.assistantText.count {
+                let startIdx = result.assistantText.index(result.assistantText.startIndex, offsetBy: spokenTextOffset)
                 let rawTail = String(result.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                result.spokenTextOffset = result.assistantText.count
                 if !rawTail.isEmpty {
-                    if !result.pendingSpeakBuffer.isEmpty { result.pendingSpeakBuffer += "\n" }
-                    result.pendingSpeakBuffer += rawTail
+                    if !pendingSpeakBuffer.isEmpty { pendingSpeakBuffer += "\n" }
+                    pendingSpeakBuffer += rawTail
                 }
             }
         }
         // Force-flush any dynamically-buffered TTS text that didn't reach the
         // window size, so the reply's tail is still read.
-        if !result.pendingSpeakBuffer.isEmpty {
-            let buf = result.pendingSpeakBuffer
-            result.pendingSpeakBuffer = ""
+        if VoiceOutputState.isEnabledFast, !pendingSpeakBuffer.isEmpty {
+            let buf = pendingSpeakBuffer
             _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
         }
+        // Finish cmark on the stream executor, before returning to the UI.
+        if !result.assistantText.isEmpty { result.parseCurrentText() }
         return result
     }
 
@@ -1212,99 +1175,79 @@ extension AIChatViewModel {
         }
     }
 
-    /// Extract a human-readable preview from streaming partial JSON for tool input.
-    /// The JSON may be incomplete (e.g. `{"command": "apt install py` ).
-    ///
-    /// Returns `(preview, description)`. `preview` is `nil` when the
-    /// primary parameter hasn't streamed yet — the call site MUST keep
-    /// the existing `blk.content` instead of overwriting with raw JSON.
-    /// Without this, the LLM's first chunk (typically the `tool_title`
-    /// property listed first in `propertyOrdering`) would be displayed
-    /// in the terminal preview as literal `{"tool_title":"..."}`.
-    nonisolated private func toolInputPreview(name: String, json: String) -> (preview: String?, description: String?) {
-        let desc = extractPartialStringValue("tool_title", from: json)
-
-        // Try to extract the primary parameter value from partial JSON
-        switch name {
-        case "shell_execute":
-            if let val = extractPartialStringValue("command", from: json) {
-                return ("\(val)", desc)
-            }
-        case "file_read":
-            if let val = extractPartialStringValue("path", from: json) {
-                return ("Reading \(val)...", desc)
-            }
-        case "file_write":
-            let path = extractPartialStringValue("path", from: json)
-            let content = extractPartialStringValue("content", from: json)
-            if let path, let content {
-                let bytes = content.utf8.count
-                if bytes > 100 {
-                    return ("Writing \(path)  (\(formatBytes(bytes)) received)", desc)
-                } else {
-                    return ("Writing \(path)...", desc)
-                }
-            } else if let path {
-                return ("Writing \(path)...", desc)
-            } else if let content {
-                let bytes = content.utf8.count
-                if bytes > 100 {
-                    return ("Writing...  (\(formatBytes(bytes)) received)", desc)
-                }
-                return ("Writing...", desc)
-            }
-        case "file_edit":
-            if let path = extractPartialStringValue("path", from: json) {
-                return ("Editing \(path)...", desc)
-            }
-            // No path yet — leave preview unchanged (don't return "Editing...",
-            // which would also overwrite a previously-good preview when the
-            // streaming is briefly between fields).
-        case "browser_use":
-            if let action = extractPartialStringValue("action", from: json) {
-                let detail: String
-                if let url = extractPartialStringValue("url", from: json) {
-                    detail = " \(url)"
-                } else if let sel = extractPartialStringValue("selector", from: json) {
-                    detail = " \(sel)"
-                } else {
-                    detail = ""
-                }
-                return ("Browser: \(action)\(detail)", desc)
-            }
-        case "read_image":
-            if let val = extractPartialStringValue("path", from: json) {
-                return ("Reading image \(val)...", desc)
-            }
-        default:
-            break
-        }
-        // No primary param streamed yet — caller keeps the previous preview.
-        // Returning the raw JSON here would surface `{"tool_title":"..."}`
-        // (or any other internal field) to the UI for one or more frames.
-        return (nil, desc)
+    private struct StreamingToolPreview {
+        var kind: AssistantBlockKind?
+        var content: String?
+        var summary: String?
+        var fileContent: String?
+        var url: String?
     }
 
-    /// Extract a partial string value for a key from potentially incomplete JSON.
-    /// Handles incomplete JSON like `{"key": "partial value...` (no closing quote).
-    ///
-    /// Operates on `UTF8View` byte-by-byte to avoid Swift `String` grapheme-cluster
-    /// iteration (which is O(scanned) per `index(after:)` for large strings) and
-    /// avoids any `String(substring)` copies on the input — only the matched value
-    /// is materialized as a new `String`. For typical LLM tool JSON (ASCII keys,
-    /// largely ASCII values with short escapes) this turns the per-delta cost from
-    /// O(N) memcpy + O(N) grapheme decode into O(N) byte scan with one allocation
-    /// sized to the value (not the whole accumulated buffer).
-    nonisolated private func extractPartialStringValue(_ key: String, from json: String) -> String? {
-        let utf8 = json.utf8
+    /// Read each field at most once from a shared UTF-8 view. Never show
+    /// raw JSON when the primary argument hasn't arrived yet.
+    nonisolated private func toolInputPreview(name: String, json: String) -> StreamingToolPreview {
+        var input = json
+        return input.withUTF8 { bytes in
+            func field(_ key: String) -> String? {
+                extractPartialStringValue(key, from: bytes)
+            }
+
+            var update = StreamingToolPreview()
+            update.summary = field("tool_title")
+            switch name {
+            case "shell_execute":
+                if let command = field("command") {
+                    update.kind = .shellTool(command: command)
+                    update.content = command
+                }
+            case "file_read":
+                if let path = field("path") {
+                    update.kind = .fileReadTool(path: path)
+                    update.content = "Reading \(path)..."
+                }
+            case "file_write":
+                let path = field("path")
+                let content = field("content")
+                update.fileContent = field("old_string") ?? content
+                if let path { update.kind = .fileWriteTool(path: path) }
+                if path != nil || content != nil {
+                    let label = path.map { "Writing \($0)" } ?? "Writing..."
+                    let size = content?.utf8.count ?? 0
+                    update.content = size > 100
+                        ? "\(label)  (\(formatBytes(size)) received)"
+                        : (path == nil ? label : label + "...")
+                }
+            case "file_edit":
+                update.fileContent = field("old_string") ?? field("content")
+                if let path = field("path") {
+                    update.kind = .fileEditTool(path: path)
+                    update.content = "Editing \(path)..."
+                }
+            case "browser_use":
+                update.url = field("url")
+                if let action = field("action") {
+                    update.kind = .browserTool(action: action)
+                    let detail = (update.url ?? field("selector")).map { " \($0)" } ?? ""
+                    update.content = "Browser: \(action)\(detail)"
+                }
+            case "read_image":
+                if let path = field("path") {
+                    update.kind = .readImageTool(path: path)
+                    update.content = "Reading image \(path)..."
+                }
+            default: break
+            }
+            return update
+        }
+    }
+
+    /// The value and any escape at the end may still be incomplete.
+    nonisolated private func extractPartialStringValue(_ key: String, from bytes: UnsafeBufferPointer<UInt8>) -> String? {
         // Build pattern bytes once: `"key":` (whitespace before `"` allowed).
         // We accept either `"key": "` or `"key":"` (the only forms our providers emit).
         let keyBytes = Array(key.utf8)
-        let n = utf8.count
         let patternLen = keyBytes.count + 3 // `"` + key + `":`
-        guard n >= patternLen + 1 else { return nil }
-
-        let bytes = Array(utf8) // single contiguous copy of *the input*; cheap vs the per-call work it replaces
+        guard bytes.count >= patternLen + 1 else { return nil }
         let count = bytes.count
         var i = 0
         let limit = count - patternLen
@@ -1333,10 +1276,11 @@ extension AIChatViewModel {
     /// Decode JSON string content starting at `start` (just past the opening quote)
     /// up to the first unescaped `"` (or end-of-buffer for streaming partials).
     /// Builds the unescaped output in a single pass — no `replacingOccurrences` chain.
-    nonisolated private func decodeJSONStringContent(bytes: [UInt8], start: Int) -> String {
+    nonisolated private func decodeJSONStringContent(bytes: UnsafeBufferPointer<UInt8>, start: Int) -> String {
         let count = bytes.count
         var out = [UInt8]()
-        out.reserveCapacity(count - start)
+        // A short path or title can precede a very large file payload.
+        out.reserveCapacity(min(count - start, 4096))
         var i = start
         while i < count {
             let b = bytes[i]
@@ -1396,7 +1340,7 @@ extension AIChatViewModel {
         return String(decoding: out, as: UTF8.self)
     }
 
-    nonisolated private func parseHex4(bytes: [UInt8], offset: Int) -> UInt32? {
+    nonisolated private func parseHex4(bytes: UnsafeBufferPointer<UInt8>, offset: Int) -> UInt32? {
         var v: UInt32 = 0
         for k in 0..<4 {
             let b = bytes[offset + k]

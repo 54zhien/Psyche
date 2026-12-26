@@ -341,7 +341,8 @@ extension ChatStore {
     /// the range. Without this the CLI would page against a `total` describing
     /// the whole session — the caller would think there were more pages of
     /// in-range messages than exist. Both default to nil (unfiltered).
-    func messageCount(sessionId: String, startDate: Date? = nil, endDate: Date? = nil) -> Int {
+    func messageCount(sessionId: String, startDate: Date? = nil, endDate: Date? = nil,
+                      role: MessageRole? = nil) -> Int {
         var conditions = ["session_id = ?"]
         var doubleBindings: [(Int32, Double)] = []
         var bindIndex: Int32 = 2
@@ -355,14 +356,16 @@ extension ChatStore {
             doubleBindings.append((bindIndex, endDate.timeIntervalSince1970))
             bindIndex += 1
         }
+        if role != nil { conditions.append("role = ?") }
         let sql = "SELECT COUNT(*) FROM messages WHERE \(conditions.joined(separator: " AND "))"
         var stmt: OpaquePointer?
         var count = 0
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (sessionId as NSString).utf8String, -1, nil)
+            bindText(stmt, index: 1, value: sessionId)
             for (idx, value) in doubleBindings {
                 sqlite3_bind_double(stmt, idx, value)
             }
+            if let role { bindText(stmt, index: bindIndex, value: role.rawValue) }
             if sqlite3_step(stmt) == SQLITE_ROW {
                 count = Int(sqlite3_column_int(stmt, 0))
             }

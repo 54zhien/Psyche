@@ -97,7 +97,12 @@ struct ContentView: View {
     /// WP-5: the Bot roster and multi-Bot rooms shown on Home.
     @ObservedObject var botStore = BotStore.shared
     @ObservedObject var botRoomStore = BotRoomStore.shared
-    @State var sessions: [ChatSession] = []
+    @State var homeSessions = HomeSessionIndex.empty
+    var sessions: [ChatSession] {
+        get { homeSessions.sessions }
+        nonmutating set { homeSessions = HomeSessionIndex(newValue) }
+    }
+    var sessionsByIdCache: [String: ChatSession] { homeSessions.byID }
     // WP-5 Bot presentations. The sheets themselves live in
     // BotSheetsModifier so ContentView.body keeps its type-check budget.
     @State var showBotEditor = false
@@ -108,10 +113,6 @@ struct ContentView: View {
     @State var deletingBot: BotProfile? = nil
     @State var roomSettingsRoom: BotRoom? = nil
     @State var roomLastMessagePreviews: [String: String] = [:]
-    /// [T-ios-session-list-equatable-jank] id → ChatSession lookup backing the
-    /// home rows. Held in @State so reading it costs nothing per frame.
-    @State var sessionsByIdCache: [String: ChatSession] = [:]
-    @State var remoteDeviceSessions: [(device: SyncDevice, sessions: [ChatSession])] = []
     @State var showTerminal = false
     @State var showAlarmList = false
     @State var hasAlarms = false
@@ -479,8 +480,7 @@ struct ContentView: View {
             CrashBreadcrumbs.record("home.sessions", detail: "begin")
             // [T-p1-delegate-task] Hidden child sessions never reach Home;
             // they are entered from their parent's helper block.
-            sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-            ViewModelCache.noteSessionsLoaded(sessions)
+            await loadHomeSessions()
             CrashBreadcrumbs.record("home.routes", detail: "begin")
             let shareAlreadyHandled = shareCoordinator.bufferVersion > 0
             let workflowActive: Bool = {
@@ -510,8 +510,7 @@ struct ContentView: View {
                 shareLog.info("[Share] .task: buffer stored, bufferVersion=\(shareCoordinator.bufferVersion) buffer=\(shareCoordinator.pendingShareBuffer != nil)")
                 let mainBotId = botStore.mainBot?.id ?? BotProfile.defaultMainId
                 if let targetSession = await botStore.openOrCreateActiveSession(for: mainBotId) {
-                    sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-                    ViewModelCache.noteSessionsLoaded(sessions)
+                    await loadHomeSessions()
                     shareCoordinator.setBufferTarget(targetSession.id)
                     shareLog.info("[Share] .task: cold launch — opening Main Bot session \(targetSession.id.prefix(16)) for share")
                     var tx = Transaction()
@@ -526,7 +525,6 @@ struct ContentView: View {
             didInitialLoad = true
             CrashBreadcrumbs.record("home.loaded", detail: "end")
             fetchAlarmsIfNeeded()
-            await refreshRemoteDeviceSessions()
         }
         .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidFetchChanges)) { _ in
             // [T-ios-state-publish-offmain-crash] cloud-sync fetch fires off-main;
@@ -541,13 +539,6 @@ struct ContentView: View {
                 await botRoomStore.reload()
                 refreshSessionList()
             }
-        }
-        // [T-ios-session-list-equatable-jank] Keep the id→session lookup cache
-        // in sync with `sessions`. Rebuilding here (on actual list mutation)
-        // instead of per body-eval is what removes the per-frame Dictionary.==
-        // / ChatSession.== diff from the scroll transaction.
-        .onChange(of: sessions) { _ in
-            rebuildSessionsByIdCache()
         }
         .onChange(of: selectedSessionId) { newValue in
             CrashBreadcrumbs.record("nav.select", detail: newValue.map { CrashBreadcrumbs.hash8($0) } ?? "none")
@@ -603,8 +594,7 @@ struct ContentView: View {
                         let mainBotId = botStore.mainBot?.id ?? BotProfile.defaultMainId
                         Task { @MainActor in
                             if let targetSession = await botStore.openOrCreateActiveSession(for: mainBotId) {
-                                sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-                                ViewModelCache.noteSessionsLoaded(sessions)
+                                await loadHomeSessions()
                                 shareCoordinator.setBufferTarget(targetSession.id)
                                 shareLog.info("[Share] onChange: no real Bot session on screen — opening Main Bot session \(targetSession.id.prefix(16)) for share")
                                 var tx = Transaction()
@@ -714,9 +704,6 @@ struct ContentView: View {
     // Swift extensions cannot declare stored properties, so the state the
     // ContentView+*.swift files need is declared here, in the order it had
     // when ContentView was a single file.
-
-    // Used by ContentView+RemoteSessions.swift.
-    let syncLog = AppLogger(category: "RemoteSync")
 
     // Search field focus (shared with HomeBotListView).
     @State var searchFocused = false

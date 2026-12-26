@@ -323,25 +323,17 @@ extension ChatStore {
         // queries only decoded text is a reliable match, including URLs.
         let escaped = terms.contains { $0.contains { $0 == "/" || $0 == "\\" || $0 == "\"" } }
         let prefilter = escaped ? "1" : SearchKeywords.anyLike("m.parts_json", termCount: n)
-        let part = "json_extract(p.value, '$.value')"
+        // Sort compact row references. The SQL prefilter can match a tool
+        // payload or an internal message, so do not LIMIT before visibility
+        // checks. The active cursor keeps row IDs in the same read snapshot.
         return """
-        SELECT m.id, s.bot_id, m.session_id, m.created_at, \(part) AS body,
-               CASE WHEN m.role = 'assistant' THEN (
-                  SELECT json_extract(t.value, '$.value') FROM messages u
-                    JOIN json_each(CASE WHEN json_valid(u.parts_json) THEN u.parts_json ELSE '[]' END) t
-                   WHERE u.session_id = m.session_id AND u.role = 'user' AND u.sort_order < m.sort_order
-                     AND t.type = 'object' AND json_extract(t.value, '$.type') = 'text'
-                   ORDER BY u.sort_order DESC LIMIT 1
-               ) END AS prompt
+        SELECT m.id, s.bot_id, m.session_id, m.created_at, m.rowid
           FROM sessions s JOIN messages m ON m.session_id = s.id
-          JOIN json_each(CASE WHEN json_valid(m.parts_json) THEN m.parts_json ELSE '[]' END) p
          WHERE s.source = 'bot' AND s.bot_id IS NOT NULL AND s.parent_session_id IS NULL
            AND m.role IN ('user', 'assistant')
            AND \(prefilter)
-           AND p.type = 'object' AND json_extract(p.value, '$.type') = 'text'
-           AND \(SearchKeywords.anyLike(part, termCount: n))
         UNION ALL
-        SELECT id, room_id, NULL, created_at, text, NULL
+        SELECT id, room_id, NULL, created_at, rowid
           FROM bot_room_messages
          WHERE sender_kind IN ('person', 'bot')
            AND \(SearchKeywords.anyLike("text", termCount: n))
@@ -349,54 +341,99 @@ extension ChatStore {
         """
     }
 
+    /// Bound once per search. Only expand text parts and look up the previous
+    /// prompt for unlocked candidates reached before the visible-result limit.
+    private static func homeBotTextSQL(termCount n: Int) -> String {
+        let part = "json_extract(p.value, '$.value')"
+        return """
+        SELECT \(part) AS body,
+               CASE WHEN m.role = 'assistant' THEN (
+                  SELECT json_extract(t.value, '$.value') FROM messages u
+                    JOIN json_each(CASE WHEN json_valid(u.parts_json) THEN u.parts_json ELSE '[]' END) t
+                   WHERE u.session_id = m.session_id AND u.role = 'user' AND u.sort_order < m.sort_order
+                     AND t.type = 'object' AND json_extract(t.value, '$.type') = 'text'
+                   ORDER BY u.sort_order DESC LIMIT 1
+               ) END AS prompt
+          FROM messages m
+          JOIN json_each(CASE WHEN json_valid(m.parts_json) THEN m.parts_json ELSE '[]' END) p
+         WHERE m.rowid = ?\(n + 1)
+           AND p.type = 'object' AND json_extract(p.value, '$.type') = 'text'
+           AND \(SearchKeywords.anyLike(part, termCount: n))
+        """
+    }
+
     func homeHistory(query: String, excluding locked: Set<String>) -> [HomeHit] {
         let terms = SearchKeywords.terms(query)
         guard !terms.isEmpty, !Task.isCancelled else { return [] }
         var stmt: OpaquePointer?
-        defer { sqlite3_finalize(stmt) }
+        var botText: OpaquePointer?
+        var roomText: OpaquePointer?
+        defer {
+            sqlite3_finalize(roomText)
+            sqlite3_finalize(botText)
+            sqlite3_finalize(stmt)
+        }
         let sql = Self.homeHistorySQL(terms: terms)
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        let botSQL = Self.homeBotTextSQL(termCount: terms.count)
+        let roomSQL = "SELECT text FROM bot_room_messages WHERE rowid = ?1"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_prepare_v2(db, botSQL, -1, &botText, nil) == SQLITE_OK,
+              sqlite3_prepare_v2(db, roomSQL, -1, &roomText, nil) == SQLITE_OK else {
             logger.warning("[Search] Home history query failed: \(String(cString: sqlite3_errmsg(db)))")
             return []
         }
         Self.bindSearchPatterns(terms, to: stmt)
+        Self.bindSearchPatterns(terms, to: botText)
         sqlite3_progress_handler(db, 4_096, { _ in Task.isCancelled ? 1 : 0 }, nil)
         defer { sqlite3_progress_handler(db, 0, nil, nil) }
-        var seen = Set<String>()
         var hits: [HomeHit] = []
         while hits.count < 80, !Task.isCancelled, sqlite3_step(stmt) == SQLITE_ROW {
-            guard let id = Self.colTextOpt(stmt, 0), let owner = Self.colTextOpt(stmt, 1),
-                  var text = Self.colTextOpt(stmt, 4) else { continue }
+            guard let id = Self.colTextOpt(stmt, 0), let owner = Self.colTextOpt(stmt, 1) else { continue }
+            let session = Self.colTextOpt(stmt, 2)
             let destination: HomeHit.Destination
             let key: String
-            if let session = Self.colTextOpt(stmt, 2) {
-                guard !locked.contains(session), !AgentCallback.isCallbackText(text),
-                      !RawMessage.isInternalBridgeText(text), !RawMessage.isInternalUserNudgeText(text),
-                      !RawMessage.isBotHandoffUserText(text), !RawMessage.isBotHandoffAckText(text),
-                      BotHandoffLedger.peerPromptKind(text) == nil else { continue }
-                if let prompt = Self.colTextOpt(stmt, 5), BotHandoffLedger.peerPromptKind(prompt) == .assignment {
-                    continue
-                }
+            let body: OpaquePointer?
+            let rowParameter: Int32
+            if let session {
+                guard !locked.contains(session) else { continue }
                 destination = .bot(id: owner, session: session)
                 key = "bot:" + id
-                text = RawMessage.stripSystemReminders(text)
-                guard !AgentCallback.isCallbackText(text), BotHandoffLedger.peerPromptKind(text) == nil else { continue }
-                if let start = text.range(of: "<user-attached-files>") {
-                    let end = text.range(of: "</user-attached-files>", range: start.upperBound..<text.endIndex)
-                    text.removeSubrange(start.lowerBound..<(end?.upperBound ?? text.endIndex))
-                }
-                text = RawMessage.stripAttachmentMarkers(text)
+                body = botText
+                rowParameter = Int32(terms.count + 1)
             } else {
                 destination = .room(id: owner)
                 key = "room:" + id
+                body = roomText
+                rowParameter = 1
             }
-            guard !seen.contains(key),
-                  let line = Self.searchHitLine(in: text, terms: terms, maxLength: 60, lead: 7) else { continue }
-            seen.insert(key)
-            let plain = MarkdownStripper.plainText(line, inlinePassCap: MarkdownStripper.inlinePassCap)
-            let snippet = SearchKeywords.firstHit(in: plain, terms: terms) == nil ? line : plain
-            hits.append(HomeHit(id: key, messageId: id, destination: destination,
-                                date: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3)), snippet: snippet))
+            // reset keeps the search patterns bound. Only the row changes.
+            defer { sqlite3_reset(body) }
+            guard sqlite3_bind_int64(body, rowParameter, sqlite3_column_int64(stmt, 4)) == SQLITE_OK else { continue }
+            while !Task.isCancelled, sqlite3_step(body) == SQLITE_ROW {
+                guard var text = Self.colTextOpt(body, 0) else { continue }
+                if session != nil {
+                    guard !AgentCallback.isCallbackText(text),
+                          !RawMessage.isInternalBridgeText(text), !RawMessage.isInternalUserNudgeText(text),
+                          !RawMessage.isBotHandoffUserText(text), !RawMessage.isBotHandoffAckText(text),
+                          BotHandoffLedger.peerPromptKind(text) == nil else { continue }
+                    if let prompt = Self.colTextOpt(body, 1), BotHandoffLedger.peerPromptKind(prompt) == .assignment {
+                        break
+                    }
+                    text = RawMessage.stripSystemReminders(text)
+                    guard !AgentCallback.isCallbackText(text), BotHandoffLedger.peerPromptKind(text) == nil else { continue }
+                    if let start = text.range(of: "<user-attached-files>") {
+                        let end = text.range(of: "</user-attached-files>", range: start.upperBound..<text.endIndex)
+                        text.removeSubrange(start.lowerBound..<(end?.upperBound ?? text.endIndex))
+                    }
+                    text = RawMessage.stripAttachmentMarkers(text)
+                }
+                guard let line = Self.searchHitLine(in: text, terms: terms, maxLength: 60, lead: 7) else { continue }
+                let plain = MarkdownStripper.plainText(line, inlinePassCap: MarkdownStripper.inlinePassCap)
+                let snippet = SearchKeywords.firstHit(in: plain, terms: terms) == nil ? line : plain
+                hits.append(HomeHit(id: key, messageId: id, destination: destination,
+                                    date: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3)), snippet: snippet))
+                break // One row per message, even when several text parts match.
+            }
         }
         return hits
     }

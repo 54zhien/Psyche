@@ -31,7 +31,9 @@ extension RawMessage {
 
     /// Convert to ChatMessage for UI display.
     /// Images render from file URL — no base64 loading needed.
-    func toChatMessage(mediaResolver: (MediaRef) -> URL) -> ChatMessage {
+    func toChatMessage(
+        mediaResolver: (MediaRef) -> URL, restored: AgentMessage, pasteSizes: PasteSizes
+    ) -> ChatMessage {
         let uiRole: ChatMessageRole = role == .user ? .user : .assistant
 
         // Build display content from parts
@@ -42,6 +44,15 @@ extension RawMessage {
         /// Track the last known browser URL across tool blocks so actions like
         /// get_readable (which don't carry a url arg) can inherit it.
         var lastBrowserURL: String?
+        // Restored tool calls have the same order as the stored calls. Walk
+        // that sequence once. A missing image may shift absolute part indices.
+        var restoredParts = restored.parts.makeIterator()
+        func nextToolInput() -> [String: Any] {
+            while let part = restoredParts.next() {
+                if case .toolUse(_, _, let input, _) = part { return input }
+            }
+            return [:]
+        }
 
         for part in parts {
             switch part {
@@ -183,14 +194,10 @@ extension RawMessage {
                     // same file card as any document — `fileName` comes from the
                     // path, and `Pasted#N.txt` already maps to the doc.text icon.
                     if PastePlaceholder.isPastedTextRef(ref) {
-                        let size = ((try? FileManager.default
-                            .attributesOfItem(atPath: fileURL.path)[.size]) as? Int) ?? 0
                         let pastedId = PastePlaceholder.idFromMediaRefFileName(ref.originalFileName)
-                        // Exact character count for the "#N · n chars" chip —
-                        // bytes ≠ characters for CJK. Pasted files are capped
-                        // at the placeholder threshold, so this is a bounded
-                        // small read, and only for pasted refs.
-                        let charCount = (try? String(contentsOf: fileURL, encoding: .utf8).count) ?? size
+                        let sizes = pasteSizes[ref]
+                        let size = sizes?.bytes ?? 0
+                        let charCount = sizes?.characters ?? size
                         // Re-inject the position marker the split removed from
                         // the stored text, so the reloaded bubble shows WHERE
                         // the paste sits — matching the live bubble, which now
@@ -240,34 +247,35 @@ extension RawMessage {
             case .toolUse(let tu):
                 let kind: AssistantBlockKind
                 let content: String
+                let input = nextToolInput()
                 switch tu.name {
                 case "shell_execute":
-                    let cmd = extractCommandFromJSON(tu.input)
+                    let cmd = input["command"] as? String ?? ""
                     kind = .shellTool(command: cmd)
                     content = "$ \(cmd)"
                 case "file_read":
-                    let path = extractStringParam("path", from: tu.input)
+                    let path = input["path"] as? String ?? ""
                     kind = .fileReadTool(path: path)
                     content = "Reading \(path)..."
                 case "file_write":
-                    let path = extractStringParam("path", from: tu.input)
+                    let path = input["path"] as? String ?? ""
                     kind = .fileWriteTool(path: path)
                     content = "Writing \(path)..."
                 case "file_edit":
-                    let path = extractStringParam("path", from: tu.input)
+                    let path = input["path"] as? String ?? ""
                     kind = .fileEditTool(path: path)
                     content = "Editing \(path)..."
                 case "browser_use":
-                    let action = extractStringParam("action", from: tu.input)
+                    let action = input["action"] as? String ?? ""
                     kind = .browserTool(action: action)
                     content = "Browser: \(action)"
                     // Restore browserURL from args or inherit from preceding browser block
-                    let argURL = extractStringParam("url", from: tu.input)
+                    let argURL = input["url"] as? String ?? ""
                     if !argURL.isEmpty {
                         lastBrowserURL = argURL
                     }
                 case "read_image":
-                    let path = extractStringParam("path", from: tu.input)
+                    let path = input["path"] as? String ?? ""
                     kind = .readImageTool(path: path)
                     content = "Reading image \(path)..."
                 case "memory_write", "memory_get":
@@ -301,7 +309,7 @@ extension RawMessage {
                     kind = .memoryTool(action: tu.name)
                     content = "Creating group room..."
                 case BotGuides.toolName:
-                    let topic = extractStringParam("topic", from: tu.input)
+                    let topic = input["topic"] as? String ?? ""
                     kind = .memoryTool(action: tu.name)
                     content = topic.isEmpty ? "Reading guide..." : "Reading guide: \(topic)"
                 case SubAgentDefinition.toolName:
@@ -581,9 +589,15 @@ enum SystemReminderStripper {
 
 extension RawMessage {
     /// Convert to an AgentMessage for rebuilding agent history on session load.
-    func toAgentMessage(mediaResolver: (MediaRef) -> URL) -> AgentMessage {
+    typealias PasteSizes = [MediaRef: (bytes: Int, characters: Int)]
+
+    func toAgentMessage(
+        mediaResolver: (MediaRef) -> URL,
+        recordPaste: (MediaRef, Int, Int) -> Void = { _, _, _ in }
+    ) -> AgentMessage {
         let agentRole: AgentMessage.Role = role == .user ? .user : .assistant
         var agentParts: [AgentContentPart] = []
+        agentParts.reserveCapacity(parts.count)
 
         for part in parts {
             switch part {
@@ -597,10 +611,14 @@ extension RawMessage {
                 // to the provider as `.imageData` and base64-encoded as a
                 // corrupt image — silent data loss on every app restart.
                 if PastePlaceholder.isPastedTextRef(ref) {
-                    if let data = try? Data(contentsOf: mediaResolver(ref)),
-                       let s = String(data: data, encoding: .utf8) {
-                        agentParts.append(.text(s))
+                    let url = mediaResolver(ref)
+                    let data = try? Data(contentsOf: url)
+                    if let data, let text = String(data: data, encoding: .utf8) {
+                        recordPaste(ref, data.count, text.count)
+                        agentParts.append(.text(text))
                     } else {
+                        let size = data?.count ?? ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+                        recordPaste(ref, size, size)
                         // [T-paste-mediaref] The file is gone (cache purge,
                         // iCloud orphan sweep, manual delete). Emit an explicit
                         // marker rather than appending nothing: a silent drop
@@ -642,11 +660,8 @@ extension RawMessage {
     /// A user-message image ref read back as `.imageData`, or nil when the
     /// media file is gone - toAgentMessage then drops it without a trace.
     static func rebuiltImagePart(_ ref: MediaRef, mediaResolver: (MediaRef) -> URL) -> AgentContentPart? {
-        var agentParts: [AgentContentPart] = []
-        if let data = try? Data(contentsOf: mediaResolver(ref)) {
-            agentParts.append(.imageData(data: data, mimeType: ref.mimeType, linuxPath: ref.linuxPath))
-        }
-        return agentParts.first
+        guard let data = try? Data(contentsOf: mediaResolver(ref)) else { return nil }
+        return .imageData(data: data, mimeType: ref.mimeType, linuxPath: ref.linuxPath)
     }
 
     /// A tool result's image read back from its mediaRef: the file's bytes and
@@ -686,18 +701,3 @@ extension RawMessage {
     }
 }
 // END RebuildImageParts
-
-// MARK: - JSON Helpers for UI Conversion
-
-private func extractCommandFromJSON(_ json: String) -> String {
-    extractStringParam("command", from: json)
-}
-
-private func extractStringParam(_ key: String, from json: String) -> String {
-    guard let data = json.data(using: .utf8),
-          let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let value = dict[key] as? String else {
-        return ""
-    }
-    return value
-}

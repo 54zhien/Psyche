@@ -4,6 +4,95 @@ import UniformTypeIdentifiers
 
 private let logger = AppLogger(category: "AIChatVM")
 
+/// Owns only the temporary copies delivered by ComposerDocumentPicker.
+/// Keep file IO separate from photo transcoding and the model request queue.
+actor ComposerDocumentImport {
+    private static let shared = ComposerDocumentImport()
+
+    @MainActor
+    static func begin(_ urls: [URL], in directory: URL,
+                      resolve: @escaping @MainActor (InputAttachment) -> Bool) -> [InputAttachment] {
+        let pending = urls.map { url in
+            var item = InputAttachment.loadingPlaceholder(id: UUID(), kind: .document)
+            item.fileName = url.lastPathComponent
+            return item
+        }
+        // The caller inserts the entire ordered batch before this task gets a
+        // turn. Resolve by ID, not position: the user can remove or move chips.
+        Task { @MainActor in
+            for (placeholder, url) in zip(pending, urls) {
+                do {
+                    let ready = try await shared.cache(url, as: placeholder, in: directory)
+                    guard resolve(ready) else {
+                        await shared.discard(ready.cacheURL)
+                        continue
+                    }
+                    logger.info("[FilePick] ready kind=\(ready.kind)")
+                } catch {
+                    let failure = error as NSError
+                    logger.error("[FilePick] cache failed domain=\(failure.domain) code=\(failure.code)")
+                    var failed = placeholder
+                    failed.loadState = .failed
+                    if resolve(failed) {
+                        PsycheToast.show(AppLocalized("Couldn't save attachment: \(failed.fileName)"),
+                                         duration: 2.4, systemImage: "exclamationmark.triangle.fill")
+                    }
+                }
+            }
+        }
+        return pending
+    }
+
+    private func cache(_ source: URL, as item: InputAttachment, in directory: URL) throws -> InputAttachment {
+        let fm = FileManager.default
+        guard source.isFileURL, !item.fileName.isEmpty, item.fileName != ".", item.fileName != "..",
+              try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        // The display name stays intact even when adding a UUID to that name
+        // would exceed the filesystem's maximum component length.
+        let ext = source.pathExtension.lowercased()
+        let prefixed = "\(item.id.uuidString.prefix(8))_\(item.fileName)"
+        let local: URL
+        if prefixed.utf8.count <= 255 {
+            local = directory.appendingPathComponent(prefixed, isDirectory: false)
+        } else {
+            let base = directory.appendingPathComponent(item.id.uuidString, isDirectory: false)
+            local = !ext.isEmpty && ext.utf8.count < 64 ? base.appendingPathExtension(ext) : base
+        }
+        let temp = fm.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        let path = source.resolvingSymlinksInPath().standardizedFileURL.path
+        if path.hasPrefix(temp + "/") {
+            // asCopy:true delivered an app-owned temporary file. A rename
+            // avoids copying a large video again within the same container.
+            try fm.moveItem(at: source, to: local)
+        } else {
+            // Never move a URL outside this app's temporary directory.
+            try fm.copyItem(at: source, to: local)
+        }
+        let kind = Self.classify(local, extension: ext)
+        return InputAttachment(id: item.id, fileName: item.fileName, cacheURL: local, kind: kind)
+    }
+
+    private static func classify(_ file: URL, extension ext: String) -> InputAttachment.Kind {
+        let type = try? file.resourceValues(forKeys: [.contentTypeKey]).contentType
+        if type?.conforms(to: .image) == true ||
+            ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"].contains(ext) {
+            return .image
+        }
+        if type?.conforms(to: .movie) == true || type?.conforms(to: .video) == true ||
+            ["mp4", "mov", "m4v", "avi", "mkv"].contains(ext) {
+            return .video
+        }
+        return AIChatViewModel.detectImageType(atFileURL: file) == nil ? .document : .image
+    }
+
+    private func discard(_ file: URL) {
+        try? FileManager.default.removeItem(at: file)
+    }
+}
+
 // MARK: - Pasted-text placeholders [T-paste-placeholder]
 
 /// One long pasted text stashed for the current session's draft.
@@ -441,67 +530,26 @@ extension AIChatViewModel {
         return placeholders.map(\.id)
     }
 
-    /// Resolve a `.loading` image placeholder with freshly loaded bytes: write
-    /// the file and flip the chip to `.ready` in place (no reordering, so photos
-    /// keep their picked order). If the placeholder was already removed by the
-    /// user, the bytes are simply dropped.
-    func finalizeImagePlaceholder(id: UUID, data: Data, fileExtension: String?, originalDate: Date? = nil) {
-        guard let idx = attachments.firstIndex(where: { $0.id == id }) else { return }
-        let fm = FileManager.default
-        let dir = attachmentCacheDir
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-
-        let knownImageExts = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tiff"]
-        let normalizedExt: String = {
-            if let e = fileExtension?.lowercased(), knownImageExts.contains(e) { return e }
-            return Self.detectImageType(from: data) ?? "bin"
-        }()
-        let fileName = "photo_\(UUID().uuidString.prefix(8)).\(normalizedExt)"
-        let url = dir.appendingPathComponent(fileName)
-        do {
-            try data.write(to: url)
-            if let date = originalDate {
-                try? fm.setAttributes([.creationDate: date, .modificationDate: date], ofItemAtPath: url.path)
-            }
-            // Re-find the index — the array may have shifted while we were on a
-            // background hop — then mutate in place.
-            guard let i = attachments.firstIndex(where: { $0.id == id }) else { return }
-            attachments[i].fileName = fileName
-            attachments[i].cacheURL = url
-            attachments[i].kind = .image
-            attachments[i].loadState = .ready
-        } catch {
-            logger.error("Failed to cache picked image: \(error.localizedDescription)")
-            markPlaceholderFailed(id: id)
-        }
+    enum PickedSource: Sendable {
+        case image(Data, fileExtension: String?)
+        /// An app-owned temporary export, never the asset in the photo library.
+        case videoExport(URL)
     }
 
-    /// Resolve a `.loading` video placeholder by copying the loaded file in and
-    /// flipping to `.ready`. Mirrors `addFileAttachment` but targets an existing
-    /// placeholder so the chip doesn't jump to the end.
-    func finalizeVideoPlaceholder(id: UUID, from sourceURL: URL, originalDate: Date? = nil) {
-        guard attachments.contains(where: { $0.id == id }) else { return }
-        let fm = FileManager.default
-        let dir = attachmentCacheDir
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let ext = sourceURL.pathExtension.isEmpty ? "mov" : sourceURL.pathExtension
-        let fileName = "video_\(UUID().uuidString.prefix(8)).\(ext)"
-        let destURL = dir.appendingPathComponent(fileName)
-        do {
-            try? fm.removeItem(at: destURL)
-            try fm.copyItem(at: sourceURL, to: destURL)
-            if let date = originalDate {
-                try? fm.setAttributes([.creationDate: date, .modificationDate: date], ofItemAtPath: destURL.path)
-            }
-            guard let i = attachments.firstIndex(where: { $0.id == id }) else { return }
-            attachments[i].fileName = fileName
-            attachments[i].cacheURL = destURL
-            attachments[i].kind = .video
-            attachments[i].loadState = .ready
-        } catch {
-            logger.error("Failed to cache picked video: \(error.localizedDescription)")
+    func finalizePickedAttachment(id: UUID, source: PickedSource, originalDate: Date?) async {
+        guard attachments.contains(where: { $0.id == id && $0.loadState == .loading }) else { return }
+        guard let cached = await AttachmentStager.shared.cachePicked(
+            id: id, source: source, directory: attachmentCacheDir, originalDate: originalDate
+        ) else {
             markPlaceholderFailed(id: id)
+            return
         }
+        // Removal and drag-to-reorder remain available during the file write.
+        guard let index = attachments.firstIndex(where: { $0.id == id && $0.loadState == .loading }) else {
+            await AttachmentStager.shared.discardPicked(cached.cacheURL)
+            return
+        }
+        attachments[index] = cached
     }
 
     /// Flip a placeholder to `.failed` so its chip shows an error state the user
@@ -516,7 +564,18 @@ extension AIChatViewModel {
         attachments.contains { $0.loadState == .loading }
     }
 
-    /// Save a file picked via document picker to Caches and add as attachment.
+    /// Called only with the system picker's import copies. Paste, drop and
+    /// share callers below have separate security scopes and source lifetimes.
+    func importPickedDocuments(_ urls: [URL]) {
+        let placeholders = ComposerDocumentImport.begin(urls, in: attachmentCacheDir) { [weak self] item in
+            guard let self, let index = self.attachments.firstIndex(where: { $0.id == item.id }) else { return false }
+            self.attachments[index] = item
+            return true
+        }
+        attachments.append(contentsOf: placeholders)
+    }
+
+    /// Synchronous handoff for callers that delete their source on return.
     func addFileAttachment(from sourceURL: URL, originalDate: Date? = nil) {
         let fm = FileManager.default
         let dir = attachmentCacheDir
@@ -638,7 +697,7 @@ extension AIChatViewModel {
     }
 
     /// Detect image format from data magic bytes. Returns a file extension string or nil.
-    static func detectImageType(from data: Data) -> String? {
+    nonisolated static func detectImageType(from data: Data) -> String? {
         guard data.count >= 4 else { return nil }
         let bytes = [UInt8](data.prefix(12))
 
@@ -667,7 +726,7 @@ extension AIChatViewModel {
     /// File-URL variant of ``detectImageType(from:)`` — reads only the first
     /// 16 bytes so classifying a multi-hundred-MB file never loads it into
     /// memory.
-    static func detectImageType(atFileURL url: URL) -> String? {
+    nonisolated static func detectImageType(atFileURL url: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let head = try? handle.read(upToCount: 16), head.count >= 4 else { return nil }
@@ -675,7 +734,9 @@ extension AIChatViewModel {
     }
 
     func removeAttachment(_ attachment: InputAttachment) {
-        try? FileManager.default.removeItem(at: attachment.cacheURL)
+        if let current = attachments.first(where: { $0.id == attachment.id }), current.loadState == .ready {
+            try? FileManager.default.removeItem(at: current.cacheURL)
+        }
         attachments.removeAll { $0.id == attachment.id }
     }
 
@@ -688,8 +749,63 @@ extension AIChatViewModel {
                          toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex)
     }
 
+    /// Clean up attachment chips from the UI (call after send).
+    /// File cleanup is deferred — the async send block handles deletion after reading data.
+    func clearAttachments() {
+        attachments.removeAll()
+    }
+
+    /// Delete cached attachment files from disk (call after data has been read in async send block).
+    nonisolated static func cleanupAttachmentFiles(_ items: [InputAttachment]) {
+        let fm = FileManager.default
+        for a in items where a.loadState == .ready {
+            try? fm.removeItem(at: a.cacheURL)
+        }
+    }
+
+    /// Staging can outlive the owning session. Only the originating session
+    /// may publish the result or restore the draft on failure.
+    func processAttachments(
+        _ attachments: [InputAttachment], uploadsDir: URL, submittedAt: Date,
+        route: AttachmentInlineRoute = .queue, onFailure: @MainActor (String) -> Void
+    ) async -> StagedAttachments? {
+        guard !attachments.isEmpty else { return StagedAttachments() }
+        let owner = sessionId
+        let outcome = await AttachmentStager.shared.stage(
+            attachments, in: uploadsDir, submittedAt: submittedAt, route: route
+        )
+        switch outcome {
+        case .success(let files):
+            guard sessionId == owner else { files.discard(); return nil }
+            return files
+        case .failure(let failure):
+            if sessionId == owner { onFailure(failure.fileName) }
+            return nil
+        }
+    }
+}
+
+struct StagedAttachments: Sendable {
+    var parts: [AgentContentPart] = []
+    var metas: [AttachmentMeta] = []
+    var copied: [URL] = []
+
+    func discard() {
+        for url in copied { try? FileManager.default.removeItem(at: url) }
+    }
+}
+
+/// Keep filename selection and copy in the same serial operation. Source
+/// cache files still belong to the draft until the caller commits the row.
+private actor AttachmentStager {
+    static let shared = AttachmentStager()
+
+    struct Unavailable: Error {
+        let fileName: String
+    }
+
     /// Return a unique filename inside `dir` by appending `_1`, `_2`, … when a collision exists.
-    static func uniqueFileName(for name: String, in dir: URL) -> String {
+    private func uniqueFileName(for name: String, in dir: URL) -> String {
         let fm = FileManager.default
         if !fm.fileExists(atPath: dir.appendingPathComponent(name).path) { return name }
         let nsName = name as NSString
@@ -703,118 +819,124 @@ extension AIChatViewModel {
         }
     }
 
-    /// Clean up attachment chips from the UI (call after send).
-    /// File cleanup is deferred — the async send block handles deletion after reading data.
-    func clearAttachments() {
-        attachments.removeAll()
-    }
-
-    /// Delete cached attachment files from disk (call after data has been read in async send block).
-    nonisolated static func cleanupAttachmentFiles(_ items: [InputAttachment]) {
+    func cachePicked(id: UUID, source: AIChatViewModel.PickedSource, directory: URL,
+                     originalDate: Date?) -> InputAttachment? {
         let fm = FileManager.default
-        for a in items {
-            try? fm.removeItem(at: a.cacheURL)
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            let kind: InputAttachment.Kind
+            let name: String
+            let destination: URL
+            let suffix = UUID().uuidString.prefix(8)
+            switch source {
+            case .image(let data, let fileExtension):
+                let known = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tiff"]
+                let hint = fileExtension?.lowercased() ?? ""
+                let ext = known.contains(hint) ? hint : (AIChatViewModel.detectImageType(from: data) ?? "bin")
+                name = uniqueFileName(for: "photo_\(suffix).\(ext)", in: directory)
+                destination = directory.appendingPathComponent(name)
+                try data.write(to: destination, options: .withoutOverwriting)
+                kind = .image
+            case .videoExport(let temp):
+                let ext = temp.pathExtension.isEmpty ? "mov" : temp.pathExtension
+                name = uniqueFileName(for: "video_\(suffix).\(ext)", in: directory)
+                destination = directory.appendingPathComponent(name)
+                try fm.moveItem(at: temp, to: destination)
+                kind = .video
+            }
+            if let date = originalDate {
+                try? fm.setAttributes([.creationDate: date, .modificationDate: date], ofItemAtPath: destination.path)
+            }
+            return InputAttachment(id: id, fileName: name, cacheURL: destination, kind: kind)
+        } catch {
+            logger.error("Failed to cache picked attachment: \(error.localizedDescription)")
+            return nil
         }
     }
 
-    /// Process a list of InputAttachments: copy files to uploadsDir, build AttachmentMeta list,
-    /// and build AgentContentPart list (image data parts + XML metadata block).
-    /// Does NOT clean up the source cache files — caller is responsible.
-    func processAttachments(
-        _ attachments: [InputAttachment],
-        uploadsDir: URL,
-        nowStr: String,
-        onFailure: (String) -> Void = { _ in }
-    ) -> (parts: [AgentContentPart], metas: [AttachmentMeta]) {
+    func discardPicked(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func stage(
+        _ attachments: [InputAttachment], in uploadsDir: URL,
+        submittedAt: Date, route: AttachmentInlineRoute
+    ) -> Result<StagedAttachments, Unavailable> {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
         var copied: [URL] = []
         var complete = false
-        defer { if !complete { for url in copied { try? FileManager.default.removeItem(at: url) } } }
-        let fm = FileManager.default
+        defer { if !complete { for url in copied { try? fm.removeItem(at: url) } } }
         var parts: [AgentContentPart] = []
         var metas: [AttachmentMeta] = []
-
-        // The user's latest attachments always take priority: inline up to
-        // `kImageContextKeepCount` of them regardless of how many images are
-        // already in `agentHistory`. Older history images get evicted by the
-        // next `trimOldImagesFromHistory` pass before the API call. Without
-        // this, a long agent loop that already filled the image quota would
-        // silently placeholder fresh user uploads — and the model, seeing
-        // only `[image omitted ...]`, falls back to OCR or refuses to answer.
-        let inlineBudget = Self.kImageContextKeepCount
+        metas.reserveCapacity(attachments.count)
+        let inlineBudget = AIChatViewModel.kImageContextKeepCount
+        var totalImageAttachments = 0
         var inlinedImages = 0
+        var cumulativeImageBytes = 0
 
-        for (i, attachment) in attachments.enumerated() {
-            let fileExists = fm.fileExists(atPath: attachment.cacheURL.path)
-            logger.info("📎[QUEUE-DRAIN] attachment[\(i)] kind=\(String(describing: attachment.kind)) file=\(attachment.fileName) cacheExists=\(fileExists)")
-
-            guard fileExists, attachment.loadState == .ready, !attachment.fileName.isEmpty,
-                  attachment.fileName == (attachment.fileName as NSString).lastPathComponent,
-                  attachment.fileName != ".", attachment.fileName != "..",
-                  (try? attachment.cacheURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-                logger.error("📎[QUEUE-DRAIN]   FAILED — source missing at \(attachment.cacheURL.path)")
-                onFailure(attachment.fileName)
-                return ([], [])
+        for attachment in attachments {
+            let name = attachment.fileName
+            guard attachment.loadState == .ready, !name.isEmpty,
+                  name == (name as NSString).lastPathComponent, name != ".", name != "..",
+                  let attrs = try? attachment.cacheURL.resourceValues(
+                    forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+                  ), attrs.isRegularFile == true else {
+                logger.error("[Attachments] Unavailable source: \(name)")
+                return .failure(Unavailable(fileName: name))
             }
-
-            // [T-ios-attachment-oom-bg-kill] Stream the file to the uploads dir
-            // and read its size from filesystem attributes — do NOT load it into
-            // memory. Mirrors the SEND-ASYNC path fix: a large non-image
-            // attachment (e.g. a 368 MB sysdiagnose) here would spike the app
-            // footprint by its full size and let iOS jetsam-SIGKILL the process
-            // on backgrounding. This QUEUE-DRAIN path runs for messages sent
-            // WHILE the agent is busy (queued prompts), so it must be fixed too.
-            let attrs = try? fm.attributesOfItem(atPath: attachment.cacheURL.path)
-            // Preserve original file date if available (e.g. PHAsset creation date)
-            let fileDate: Date = (attrs?[.modificationDate] as? Date) ?? Date()
-            let fileSize = (attrs?[.size] as? Int) ?? 0
-
-            let safeName = Self.uniqueFileName(for: attachment.fileName, in: uploadsDir)
+            // Non-images stay on disk, even for very large documents.
+            let fileDate = attrs.contentModificationDate ?? submittedAt
+            let safeName = uniqueFileName(for: name, in: uploadsDir)
             let destURL = uploadsDir.appendingPathComponent(safeName)
             do {
                 try fm.copyItem(at: attachment.cacheURL, to: destURL)
                 copied.append(destURL)
             } catch {
-                logger.error("📎[QUEUE-DRAIN]   FAILED to copy \(attachment.cacheURL.lastPathComponent) → \(destURL.path): \(error.localizedDescription)")
-                onFailure(attachment.fileName)
-                return ([], [])
+                logger.error("[Attachments] Copy failed: \(error.localizedDescription)")
+                return .failure(Unavailable(fileName: name))
             }
             try? fm.setAttributes([.creationDate: fileDate, .modificationDate: fileDate], ofItemAtPath: destURL.path)
             let linuxPath = "/var/psyche/attachments/uploads/\(safeName)"
-            let meta = AttachmentMeta(path: linuxPath, size: fileSize, modified: fileDate)
-            metas.append(meta)
-            logger.info("📎[QUEUE-DRAIN]   saved \(safeName): \(fileSize) bytes → \(linuxPath)")
-
-            // [T-ios-attachment-oom-bg-kill] Only IMAGES need bytes in memory
-            // (resize/inline). Non-image attachments are already persisted above.
+            metas.append(AttachmentMeta(path: linuxPath, size: attrs.fileSize ?? 0, modified: fileDate))
             guard attachment.kind == .image else { continue }
-            guard let data = try? Data(contentsOf: destURL), !data.isEmpty else {
-                logger.error("📎[QUEUE-DRAIN]   image load failed (kept on disk) \(attachment.cacheURL.path)")
-                onFailure(attachment.fileName)
-                return ([], [])
-            }
+            totalImageAttachments += 1
 
-            if attachment.kind == .image {
+            // Release temporary UIKit buffers before opening the next file.
+            let loaded = autoreleasepool { () -> Bool in
+                guard let data = try? Data(contentsOf: destURL), !data.isEmpty else { return false }
                 if inlinedImages < inlineBudget {
-                    // [T-image-real-seams] Same function as the send path, on
-                    // its own route: no compressor ladder, original MIME kept.
                     let ext = attachment.cacheURL.pathExtension.lowercased()
-                    let inline = Self.inlineAttachmentImage(data, ext: ext, route: .queue)
-                    let resized = inline.final
-                    let mime = inline.mimeType
-                    parts.append(.text("[attached image: \(linuxPath)]"))
-                    parts.append(.imageData(data: resized, mimeType: mime, linuxPath: linuxPath))
-                    inlinedImages += 1
-                    logger.info("📎[QUEUE-DRAIN]   image \(inlinedImages)/\(inlineBudget) inlined for inference: \(resized.count) bytes, mime=\(mime)")
-                } else {
-                    let placeholder = Self.imagePlaceholderText(data: data, originalPath: linuxPath, snapshotPath: nil)
-                    parts.append(.text(placeholder))
-                    logger.info("📎[QUEUE-DRAIN]   image not inlined (budget \(inlineBudget) exhausted), placeholder added for \(linuxPath)")
+                    let inline = AIChatViewModel.inlineAttachmentImage(data, ext: ext, route: route)
+                    // Only direct sends have a per-message base64 cap here.
+                    // Queued images still pass through the request-level gate.
+                    let bytes = AIChatViewModel.estimatedBase64Length(inline.final.count)
+                    if route == .queue || !AIChatViewModel.attachmentImageOverflowsMessage(
+                        cumulativeImageBytes: cumulativeImageBytes, compressedB64: bytes
+                    ) {
+                        parts.append(.text("[attached image: \(linuxPath)]"))
+                        parts.append(.imageData(data: inline.final, mimeType: inline.mimeType, linuxPath: linuxPath))
+                        inlinedImages += 1
+                        cumulativeImageBytes += bytes
+                        if route == .send && bytes > AIChatViewModel.kPerImageMaxBytes {
+                            logger.warning("[Attachments] Image still exceeds the per-image cap after compression")
+                        }
+                        return true
+                    }
                 }
+                parts.append(.text(AIChatViewModel.imagePlaceholderText(
+                    data: data, originalPath: linuxPath, snapshotPath: nil
+                )))
+                return true
+            }
+            guard loaded else {
+                logger.error("[Attachments] Image load failed: \(name)")
+                return .failure(Unavailable(fileName: name))
             }
         }
 
-        // Build <user-attached-files> XML block
         if !metas.isEmpty {
+            let nowStr = ISO8601DateFormatter().string(from: submittedAt)
             var xml = "<user-attached-files>\n"
             for meta in metas {
                 xml += "  <file path=\"\(meta.path)\" url=\"\(meta.psycheURL)\" size=\"\(meta.size)\" modified=\"\(nowStr)\" />\n"
@@ -824,19 +946,18 @@ extension AIChatViewModel {
         }
 
         // When some images were omitted, add a tip so the model knows to batch-read
-        let totalImageAttachments = attachments.filter { $0.kind == .image }.count
         if totalImageAttachments > inlinedImages {
             let omitted = totalImageAttachments - inlinedImages
             parts.append(.text(
                 "<system-reminder>Only \(inlinedImages) of \(totalImageAttachments) images are inlined above."
                 + " The remaining \(omitted) are saved to disk — use read_image to view them."
-                + " To stay within the context image limit (\(Self.kImageContextKeepCount)),"
+                + " To stay within the context image limit (\(AIChatViewModel.kImageContextKeepCount)),"
                 + " process images in batches: read a batch, analyze, then summarize your findings"
                 + " before reading the next batch.</system-reminder>"
             ))
         }
 
         complete = true
-        return (parts, metas)
+        return .success(StagedAttachments(parts: parts, metas: metas, copied: copied))
     }
 }

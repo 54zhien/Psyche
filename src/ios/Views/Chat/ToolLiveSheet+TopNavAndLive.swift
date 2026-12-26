@@ -97,11 +97,13 @@ extension ToolLiveSheet {
                     }
                 } else if case .readImageTool = block.kind {
                     Button {
-                        if let path = block.imageFilePath, let img = UIImage(contentsOfFile: path) {
-                            UIPasteboard.general.image = img
+                        guard let path = block.imageFilePath else { return }
+                        Task { @MainActor in
+                            guard let image = await loadOriginalImageFile(URL(fileURLWithPath: path)) else { return }
+                            UIPasteboard.general.image = image
+                            navCopyDone = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
                         }
-                        navCopyDone = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
                     } label: {
                         PsycheIconView(systemName: navCopyDone ? "checkmark" : "doc.on.doc", size: 14)
                             .foregroundStyle(navCopyDone ? Color.green : ChatColors.primaryText)
@@ -307,9 +309,7 @@ extension ToolLiveSheet {
             case .readImageTool:
                 // [T-readimage-fail-visible] Same card as the completed view,
                 // so "reading…" and a failure reason sit in a framed card.
-                if let img = block.imageFilePath.flatMap({ UIImage(contentsOfFile: $0) }) {
-                    browserResultContent(image: img, text: block.content)
-                } else {
+                toolResultImage(block.imageFilePath.map { URL(fileURLWithPath: $0) }) {
                     readImageResultContent(block.content)
                 }
             case .memoryTool:
@@ -329,28 +329,25 @@ extension ToolLiveSheet {
             // Fallback to block content
             switch block.kind {
             case .browserTool:
-                if let img = block.imageFilePath.flatMap({ UIImage(contentsOfFile: $0) }) {
-                    browserResultContent(image: img, text: block.content)
-                } else {
+                toolResultImage(block.imageFilePath.map { URL(fileURLWithPath: $0) }) {
                     browserTextResultContent(block.content)
                 }
             case .readImageTool:
-                if let img = block.imageFilePath.flatMap({ UIImage(contentsOfFile: $0) }) {
-                    browserResultContent(image: img, text: block.content)
-                } else {
+                toolResultImage(block.imageFilePath.map { URL(fileURLWithPath: $0) }) {
                     readImageResultContent(block.content)
                 }
             case .fileEditTool:
                 fileDiffContent()
             case .fileWriteTool(let path), .fileReadTool(let path):
-                // Try reading actual file content from disk
                 let hostURL = RootfsManager.shared.dataPath.appendingPathComponent(String(path.dropFirst()))
-                let diskContent = (try? String(contentsOf: hostURL, encoding: .utf8)) ?? ""
-                if !diskContent.isEmpty {
-                    fileEditorContent(diskContent, toolResult: block.content)
-                } else {
-                    fileEditorContent(block.content)
+                ToolFilePreview(url: hostURL, read: ToolPreviewFile.text) { diskContent in
+                    if let diskContent, !diskContent.isEmpty {
+                        fileEditorContent(diskContent, toolResult: block.content)
+                    } else {
+                        fileEditorContent(block.content)
+                    }
                 }
+                .id(block.id)
             case .memoryTool:
                 let content = memoryWriteContentFromArgs() ?? block.content
                 memoryEditorContent(content, action: memoryActionName(), resultText: block.content)
@@ -368,12 +365,7 @@ extension ToolLiveSheet {
         switch item.snapshot.type {
         case .image:
             if let ref = item.snapshot.mediaRef {
-                let url = item.mediaResolver(ref)
-                if let img = UIImage(contentsOfFile: url.path) {
-                    browserResultContent(image: img, text: block.content)
-                } else {
-                    textContent
-                }
+                toolResultImage(item.mediaResolver(ref)) { textContent }
             } else {
                 textContent
             }
@@ -400,7 +392,18 @@ extension ToolLiveSheet {
     }
 
     /// Combined browser result: action capsules + screenshot image + result text card.
-    func browserResultContent(image: UIImage, text: String) -> some View {
+    private func toolResultImage<Fallback: View>(_ url: URL?, @ViewBuilder fallback: @escaping () -> Fallback) -> some View {
+        ToolFilePreview(url: url, read: ToolPreviewFile.image) { image in
+            if let image, let url {
+                browserResultContent(image: image, original: url, text: block.content)
+            } else {
+                fallback()
+            }
+        }
+        .id(block.id)
+    }
+
+    func browserResultContent(image: UIImage, original: URL, text: String) -> some View {
         let action: String = {
             if case .browserTool(let a) = block.kind { return a }
             return ""
@@ -451,7 +454,11 @@ extension ToolLiveSheet {
                         .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                     .contextMenu {
-                        Button { UIPasteboard.general.image = image } label: {
+                        Button {
+                            Task { @MainActor in
+                                UIPasteboard.general.image = await loadOriginalImageFile(original) ?? image
+                            }
+                        } label: {
                             PsycheLabel("Copy Image", icon: .copy)
                         }
                     }

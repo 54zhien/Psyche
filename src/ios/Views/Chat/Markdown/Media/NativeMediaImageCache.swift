@@ -48,6 +48,8 @@ final class NativeMediaImageCache {
     private static let defaultsKey = "PsycheImageSizes_v1"
     private var sizes: [String: CGSize]
     private let sizesLock = NSLock()
+    private var sizeSavePending = false
+    private let sizeWriter = DispatchQueue(label: "Psyche.image-size-cache", qos: .utility)
     private init() {
         cache.countLimit = 50
         transientSizes.countLimit = 256
@@ -82,10 +84,14 @@ final class NativeMediaImageCache {
         failedLock.lock()
         failedSources.removeAll()
         failedLock.unlock()
-        sizesLock.lock()
-        sizes.removeAll()
-        sizesLock.unlock()
-        UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
+        // Serialize removal with writes so a snapshot taken before a
+        // privacy/cache clear cannot be restored by a delayed save.
+        sizeWriter.sync {
+            sizesLock.lock()
+            sizes.removeAll()
+            sizesLock.unlock()
+            UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
+        }
     }
 
     func image(for key: String) -> UIImage? { cache.object(forKey: key as NSString) }
@@ -150,10 +156,26 @@ final class NativeMediaImageCache {
             return
         }
         sizes[src] = size
-        let snapshot = sizes
+        let scheduleSave = !sizeSavePending
+        sizeSavePending = true
         sizesLock.unlock()
-        // Encode and persist outside the lock (UserDefaults can be slow).
-        let encoded: [String: String] = snapshot.mapValues { "\($0.width)x\($0.height)" }
+
+        // Text layout sees the size immediately. A burst of attachments
+        // shares one defaults write and no encoding holds the reader lock.
+        if scheduleSave {
+            sizeWriter.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+                self?.saveSizes()
+            }
+        }
+    }
+
+    private func saveSizes() {
+        sizesLock.lock()
+        let snapshot = sizes
+        sizeSavePending = false
+        sizesLock.unlock()
+        guard !snapshot.isEmpty else { return }
+        let encoded = snapshot.mapValues { "\($0.width)x\($0.height)" }
         UserDefaults.standard.set(encoded, forKey: Self.defaultsKey)
     }
 }
@@ -164,6 +186,65 @@ final class NativeMediaImageCache {
 func downsampleImageData(_ data: Data, maxPixelSize: CGFloat = 2048) -> UIImage? {
     let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
     guard let source = CGImageSourceCreateWithData(data as CFData, opts as CFDictionary) else { return nil }
+    return downsampleImageSource(source, maxPixelSize: maxPixelSize) { UIImage(data: data) }
+}
+
+/// Let ImageIO read from the file directly. Building a Data first retains
+/// a second copy of the compressed asset while the thumbnail is decoded.
+func downsampleImageFile(_ url: URL, maxPixelSize: CGFloat = 2048) -> UIImage? {
+    let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, opts) else { return nil }
+    return downsampleImageSource(source, maxPixelSize: maxPixelSize) { UIImage(contentsOfFile: url.path) }
+}
+
+/// Explicit full-resolution preview and copy operations keep the original.
+func loadOriginalImageFile(_ url: URL) async -> UIImage? {
+    guard !Task.isCancelled else { return nil }
+    return UIImage(contentsOfFile: url.path)
+}
+
+/// Gallery and attachment callers can await disk access without inheriting
+/// SwiftUI's main-actor isolation. Reuse the existing byte-limited cache.
+func loadLocalPreview(_ url: URL, cacheKey: String, maxPixelSize: CGFloat = 2048) async -> UIImage? {
+    let cache = NativeMediaImageCache.shared
+    if let image = cache.image(for: cacheKey) { return image }
+    guard !Task.isCancelled, let image = downsampleImageFile(url, maxPixelSize: maxPixelSize) else { return nil }
+    cache.set(image, for: cacheKey)
+    return image
+}
+
+func downsampleInlineImage(_ data: Data, screenScale: CGFloat) -> UIImage? {
+    let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+    guard let source = CGImageSourceCreateWithData(data as CFData, opts) else { return nil }
+    let pixels = displayTargetPixels(for: displayedImageSize(source), screenScale: screenScale)
+    return downsampleImageSource(source, maxPixelSize: pixels) { UIImage(data: data) }
+}
+
+/// Read the header and thumbnail through the same source. Publish the
+/// oriented size before decoding so TextKit can replace its placeholder.
+func downsampleInlineImage(at url: URL, screenScale: CGFloat, publishSize: (CGSize) -> Void) -> UIImage? {
+    let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, opts) else { return nil }
+    let size = displayedImageSize(source)
+    if let size { publishSize(size) }
+    let pixels = displayTargetPixels(for: size, screenScale: screenScale)
+    return downsampleImageSource(source, maxPixelSize: pixels) { UIImage(contentsOfFile: url.path) }
+}
+
+func displayedImageSize(_ source: CGImageSource) -> CGSize? {
+    let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+    guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, opts) as? [CFString: Any],
+          let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+          let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+          w > 0, h > 0 else { return nil }
+    if let o = (props[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value, (5...8).contains(o) {
+        return CGSize(width: h, height: w)
+    }
+    return CGSize(width: w, height: h)
+}
+
+private func downsampleImageSource(_ source: CGImageSource, maxPixelSize: CGFloat,
+                                   fallback: () -> UIImage?) -> UIImage? {
     let downsampleOpts: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceShouldCacheImmediately: true,
@@ -171,13 +252,19 @@ func downsampleImageData(_ data: Data, maxPixelSize: CGFloat = 2048) -> UIImage?
         kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
     ]
     guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, downsampleOpts as CFDictionary) else {
-        return UIImage(data: data)
+        // Avoid decoding an unbounded full-resolution image on thumbnail failure.
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+              let height = properties[kCGImagePropertyPixelHeight] as? NSNumber,
+              width.doubleValue > 0, height.doubleValue > 0,
+              width.doubleValue * height.doubleValue <= 16_000_000 else { return nil }
+        return fallback()
     }
     return UIImage(cgImage: cg)
 }
 
 /// [T-ios-image-single-writer] The `maxPixelSize` for decoding a chat-transcript
-/// image at DISPLAY size, computed from the header dimensions in `data`.
+/// image at DISPLAY size, computed from the oriented header dimensions.
 ///
 /// Chat images render at ≤ `ImageAttachment.maxImageWidth` points wide, so the
 /// sharpest bitmap the screen can ever show is `maxWidth × screenScale` pixels
@@ -196,24 +283,11 @@ func downsampleImageData(_ data: Data, maxPixelSize: CGFloat = 2048) -> UIImage?
 ///
 /// `screenScale` is passed in (not read from UIScreen here) so callers off the
 /// main thread stay warning-free; capture it before detaching.
-func displayTargetPixels(for data: Data, screenScale: CGFloat) -> CGFloat {
+private func displayTargetPixels(for size: CGSize?, screenScale: CGFloat) -> CGFloat {
     let widthTargetPx = 400.0 * max(screenScale, 1)   // ImageAttachment.maxImageWidth
     let hardCap: CGFloat = 2048
-    let opts = [kCGImageSourceShouldCache: false] as CFDictionary
-    guard let src = CGImageSourceCreateWithData(data as CFData, opts),
-          let props = CGImageSourceCopyPropertiesAtIndex(src, 0, opts) as? [CFString: Any],
-          let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
-          let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
-          w > 0, h > 0 else {
-        // Unreadable header — fall back to the historical generic cap.
-        return hardCap
-    }
-    // EXIF orientations 5-8 swap displayed axes; use the displayed width.
-    var dispW = w, dispH = h
-    if let o = (props[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value, (5...8).contains(o) {
-        swap(&dispW, &dispH)
-    }
-    let aspect = dispH / dispW
+    guard let size else { return hardCap }
+    let aspect = size.height / size.width
     let longestForSharpWidth = aspect > 1 ? widthTargetPx * aspect : widthTargetPx
     return min(longestForSharpWidth, hardCap)
 }

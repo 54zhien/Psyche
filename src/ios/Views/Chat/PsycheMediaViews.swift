@@ -124,7 +124,7 @@ func resolvePsycheFileURLCached(url: URL) -> URL? {
     let sessionScope = AIChatViewModel.activeSessionId ?? "nil"
     let key = "\(sessionScope)|\(url.absoluteString)"
     if let cached = PsycheMediaCache.shared.resolvedURL(for: key) {
-        psycheLogger.info("[PsycheImage][ResolveCache] HIT url=\(url.absoluteString) → \(cached.path)")
+        psycheLogger.verbose("[PsycheImage][ResolveCache] HIT url=\(url.absoluteString) → \(cached.path)")
         return cached
     }
     if let resolved = resolvePsycheFileURL(url: url) {
@@ -138,7 +138,7 @@ func resolvePsycheFileURLCached(url: URL) -> URL? {
         if !isUnverifiedMountGuess {
             PsycheMediaCache.shared.setResolvedURL(resolved, for: key)
         }
-        psycheLogger.info("[PsycheImage][ResolveCache] MISS→resolved url=\(url.absoluteString) → \(resolved.path)")
+        psycheLogger.verbose("[PsycheImage][ResolveCache] MISS→resolved url=\(url.absoluteString) → \(resolved.path)")
         return resolved
     }
     psycheLogger.warning("[PsycheImage][ResolveCache] MISS→nil url=\(url.absoluteString)")
@@ -280,8 +280,7 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
                 .appendingPathComponent(host, isDirectory: true)
                 .appendingPathComponent(subPath)
             let exists = fm.fileExists(atPath: persistURL.path)
-            let fileSize: Int64 = exists ? ((try? fm.attributesOfItem(atPath: persistURL.path)[.size] as? Int64) ?? -1) : 0
-            psycheLogger.info("[PsycheImage][Resolve] \(url.absoluteString) → session=\(sid) → \(persistURL.path) exists=\(exists) size=\(fileSize)")
+            psycheLogger.verbose("[PsycheImage][Resolve] \(url.absoluteString) → session=\(sid) → \(persistURL.path) exists=\(exists)")
             if exists { return persistURL }
         }
     }
@@ -296,7 +295,7 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
         for subPath in subPaths {
             let candidate = globalDir.appendingPathComponent(subPath)
             if fm.fileExists(atPath: candidate.path) {
-                psycheLogger.info("[PsycheImage][Resolve] \(url.absoluteString) → global \(subdir) → \(candidate.path)")
+                psycheLogger.verbose("[PsycheImage][Resolve] \(url.absoluteString) → global \(subdir) → \(candidate.path)")
                 return candidate
             }
         }
@@ -344,11 +343,11 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
                 // main thread means a watchdog SIGKILL. Off-main callers keep
                 // the precise check.
                 if Thread.isMainThread {
-                    psycheLogger.info("[PsycheImage][Resolve] \(url.absoluteString) → mount '\(mountName)' → \(candidate.path) (unverified, main thread)")
+                    psycheLogger.verbose("[PsycheImage][Resolve] \(url.absoluteString) → mount '\(mountName)' → \(candidate.path) (unverified, main thread)")
                     return candidate
                 }
                 if fm.fileExists(atPath: candidate.path) {
-                    psycheLogger.info("[PsycheImage][Resolve] \(url.absoluteString) → mount '\(mountName)' → \(candidate.path)")
+                    psycheLogger.verbose("[PsycheImage][Resolve] \(url.absoluteString) → mount '\(mountName)' → \(candidate.path)")
                     return candidate
                 }
             }
@@ -414,6 +413,7 @@ struct AsyncImageTile: View {
     @State private var thumbnail: UIImage?
 
     var body: some View {
+        let fingerprint = psycheMediaCacheKey(for: meta.psycheURL)
         Button {
             onTap()
         } label: {
@@ -437,30 +437,30 @@ struct AsyncImageTile: View {
         // the underlying psyche:// file invalidates the displayed
         // thumbnail (T-image-cache-mtime-35133). URL string alone would
         // keep the stale image until the cell recycles.
-        .task(id: psycheMediaCacheKey(for: meta.psycheURL)) { loadThumbnail() }
+        .task(id: fingerprint) {
+            let cacheKey = "attach:\(fingerprint)"
+            if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
+                thumbnail = cached
+                return
+            }
+            guard let url = URL(string: meta.psycheURL),
+                  let fileURL = resolvePsycheFileURLCached(url: url) else { return }
+            let image = await loadLocalPreview(fileURL, cacheKey: cacheKey, maxPixelSize: 256)
+            guard !Task.isCancelled else { return }
+            thumbnail = image
+        }
     }
+}
 
-    private func loadThumbnail() {
-        // Fingerprint key captures file size + mtime so a rewrite of the
-        // same psyche:// path invalidates the cache automatically.
-        let cacheKey = "attach:\(psycheMediaCacheKey(for: meta.psycheURL))"
-        if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
-            thumbnail = cached
-            return
-        }
-        guard let url = URL(string: meta.psycheURL),
-              let fileURL = resolvePsycheFileURLCached(url: url) else { return }
-        // The tile is `.frame(width: tileSize, height: tileSize)` in BOTH the
-        // loaded and the placeholder branch, so this completion does NOT change
-        // the cell's height and deliberately triggers no invalidateHeight /
-        // clearCachedHeight.
-        Task.detached(priority: .utility) {
-            guard let data = try? Data(contentsOf: fileURL),
-                  let img = downsampleImageData(data, maxPixelSize: 256) else { return }
-            NativeMediaImageCache.shared.set(img, for: cacheKey)
-            await MainActor.run { thumbnail = img }
-        }
-    }
+private func loadVideoThumbnail(at url: URL, cacheKey: String) async -> UIImage? {
+    guard !Task.isCancelled else { return nil }
+    let generator = AVAssetImageGenerator(asset: AVAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 256, height: 256)
+    guard let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
+    let image = UIImage(cgImage: cgImage)
+    NativeMediaImageCache.shared.set(image, for: cacheKey)
+    return image
 }
 
 /// Async video tile — generates thumbnail off the main thread, caches via NativeMediaImageCache.
@@ -471,6 +471,7 @@ struct AsyncVideoTile: View {
     @State private var thumbnail: UIImage?
 
     var body: some View {
+        let fingerprint = psycheMediaCacheKey(for: meta.psycheURL)
         Button {
             if let url = URL(string: meta.psycheURL) { openURL(url) }
         } label: {
@@ -503,26 +504,17 @@ struct AsyncVideoTile: View {
         // the underlying psyche:// file invalidates the displayed
         // thumbnail (T-image-cache-mtime-35133). URL string alone would
         // keep the stale image until the cell recycles.
-        .task(id: psycheMediaCacheKey(for: meta.psycheURL)) { loadThumbnail() }
-    }
-
-    private func loadThumbnail() {
-        let cacheKey = "attach:\(psycheMediaCacheKey(for: meta.psycheURL))"
-        if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
-            thumbnail = cached
-            return
-        }
-        guard let url = URL(string: meta.psycheURL),
-              let fileURL = resolvePsycheFileURLCached(url: url) else { return }
-        Task.detached(priority: .utility) {
-            let asset = AVAsset(url: fileURL)
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 256, height: 256)
-            guard let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return }
-            let img = UIImage(cgImage: cgImage)
-            NativeMediaImageCache.shared.set(img, for: cacheKey)
-            await MainActor.run { thumbnail = img }
+        .task(id: fingerprint) {
+            let cacheKey = "attach:\(fingerprint)"
+            if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
+                thumbnail = cached
+                return
+            }
+            guard let url = URL(string: meta.psycheURL),
+                  let fileURL = resolvePsycheFileURLCached(url: url) else { return }
+            let image = await loadVideoThumbnail(at: fileURL, cacheKey: cacheKey)
+            guard !Task.isCancelled else { return }
+            thumbnail = image
         }
     }
 }
@@ -556,20 +548,10 @@ struct AsyncCacheURLImageTile: View {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
         }
-        .task(id: cacheURL) { loadThumbnail() }
-    }
-
-    private func loadThumbnail() {
-        let cacheKey = "attach:\(cacheURL.path)"
-        if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
-            thumbnail = cached
-            return
-        }
-        Task.detached(priority: .utility) {
-            guard let data = try? Data(contentsOf: cacheURL),
-                  let img = downsampleImageData(data, maxPixelSize: 256) else { return }
-            NativeMediaImageCache.shared.set(img, for: cacheKey)
-            await MainActor.run { thumbnail = img }
+        .task(id: cacheURL) {
+            let image = await loadLocalPreview(cacheURL, cacheKey: "attach:\(cacheURL.path)", maxPixelSize: 256)
+            guard !Task.isCancelled else { return }
+            thumbnail = image
         }
     }
 }
@@ -824,11 +806,10 @@ struct PsycheImageFilePreviewView: View {
                 .padding(.horizontal)
                 .padding(.top, 2)
             }
-            .onAppear {
-                if let data = try? Data(contentsOf: fileURL),
-                   let img = UIImage(data: data) {
-                    loadedImage = img
-                }
+            .task(id: fileURL) {
+                let image = await loadOriginalImageFile(fileURL)
+                guard !Task.isCancelled else { return }
+                loadedImage = image
             }
         }
     }

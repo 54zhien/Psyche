@@ -12,6 +12,14 @@
 import SwiftUI
 
 extension ContentView {
+    @MainActor
+    func loadHomeSessions() async {
+        let index = await ChatStore.shared.homeSessionIndex()
+        guard homeSessions !== index else { return }
+        homeSessions = index
+        ViewModelCache.noteSessionsLoaded(index.sessions)
+    }
+
     /// [T-ios-session-coldload-listsessions-block] Refresh the session list to
     /// pick up any preview change in the session the user just left, but only
     /// AFTER the incoming session's loadSession() has claimed and released the
@@ -70,13 +78,7 @@ extension ContentView {
 
         sessionRefreshInFlight = true
         Task(priority: .utility) { @MainActor in
-            // [T-p1-delegate-task] Hidden child sessions never reach the
-            // sidebar; they are entered from their parent's helper block.
-            sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-            // [T-ios-moveto-seed] Keep the picker's seed current: this refresh
-            // runs on every list-affecting change, so the snapshot tracks the
-            // sidebar rather than going stale after the first load.
-            ViewModelCache.noteSessionsLoaded(sessions)
+            await loadHomeSessions()
             sessionRefreshInFlight = false
             lastRefreshFinishedAt = Date()
             if sessionRefreshPending {
@@ -86,12 +88,5 @@ extension ContentView {
                 refreshSessionList()
             }
         }
-    }
-
-    /// [T-ios-session-list-equatable-jank] Rebuild the id→ChatSession cache.
-    /// Called from `.onChange(of: sessions)` — NOT per body eval — so the
-    /// dictionary value is stable between session-list mutations.
-    func rebuildSessionsByIdCache() {
-        sessionsByIdCache = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 }

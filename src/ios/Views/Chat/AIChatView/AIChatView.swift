@@ -1322,18 +1322,9 @@ struct AIChatView: View {
                 QuickActionWorkflow.shared.markCoverPresented()
             }
         ))
-        .fileImporter(
-            isPresented: $showDocumentPicker,
-            allowedContentTypes: [.image, .pdf, .plainText, .json, .sourceCode, .presentation, .spreadsheet, .data],
-            allowsMultipleSelection: true
-        ) { result in
-            switch result {
-            case .success(let urls):
-                for url in urls {
-                    vm.addFileAttachment(from: url)
-                }
-            case .failure(let error):
-                psycheLogger.error("File import failed: \(error.localizedDescription)")
+        .sheet(isPresented: $showDocumentPicker) {
+            ComposerDocumentPicker(isPresented: $showDocumentPicker) { [vm] urls in
+                vm.importPickedDocuments(urls)
             }
         }
         // [T-psycheurl-wrong-active-session] A draft opened from the UI has

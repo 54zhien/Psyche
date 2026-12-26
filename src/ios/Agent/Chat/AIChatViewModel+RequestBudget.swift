@@ -67,7 +67,7 @@ extension AIChatViewModel {
     /// This is also what heals history stored before #412 was fixed: a
     /// full-size original read back after a restart is converted here on the
     /// next request, the same way the live turn converts it.
-    static func gatedRequestImages(_ messages: [AgentMessage], maxImageBytes: Int? = nil)
+    nonisolated static func gatedRequestImages(_ messages: [AgentMessage], maxImageBytes: Int? = nil)
         -> (messages: [AgentMessage], report: RequestGateReport) {
         // Default: the raw equivalent of the per-image wire cap (kPerImageMaxBytes).
         let maxImageBytes = maxImageBytes ?? Self.rawBytesForBase64Budget(Self.kPerImageMaxBytes)
@@ -130,7 +130,7 @@ extension AIChatViewModel {
         return (out, report)
     }
 
-    private static func planRequestBudget(
+    nonisolated private static func planRequestBudget(
         _ images: [BudgetImage],
         maxBytes: Int = kRequestImageMaxBytes
     ) -> RequestBudgetPlan {
@@ -169,7 +169,7 @@ extension AIChatViewModel {
 
     /// Construct the text placeholder a provider emits in place of an
     /// elided image. Same shape as Android's `ImageBudget.elidedImagePlaceholder`.
-    static func elidedImagePlaceholder(linuxPath: String?) -> String {
+    nonisolated static func elidedImagePlaceholder(linuxPath: String?) -> String {
         if let p = linuxPath {
             return "[image elided to fit 25MB request budget. Original at \(p) — re-fetch with `read_image \(p)` if you need to see it.]"
         }
@@ -181,7 +181,7 @@ extension AIChatViewModel {
     /// path. Idempotent — same bytes hash to the same path. Returns nil
     /// if the write fails; the caller falls back to the no-path
     /// placeholder variant.
-    private static func ensureSpillover(_ data: Data, mimeType: String, sessionId: String,
+    nonisolated private static func ensureSpillover(_ data: Data, mimeType: String, sessionId: String,
                                         base: URL = psychePersistentBase) -> String? {
         guard !data.isEmpty else { return nil }
         let ext: String
@@ -223,10 +223,23 @@ extension AIChatViewModel {
     /// text placeholders that point the model back to the linuxPath
     /// where the bytes are still readable via `read_image`. Returns the
     /// budgeted history; same instance when nothing was elided.
-    func applyRequestImageBudget(_ messages: [AgentMessage]) -> [AgentMessage] {
-        // [T-image-real-seams] Planning and the rewrite live in
-        // `budgetedRequestImages(_:sessionId:)`; this adds the log.
-        guard let budgeted = Self.budgetedRequestImages(messages, sessionId: sessionId) else { return messages }
+    func applyRequestImageBudget(_ messages: [AgentMessage]) async throws -> [AgentMessage] {
+        // No images: neither hash nor enqueue this request behind a large image
+        // from another session. Tool results can carry their own image bytes.
+        guard messages.contains(where: { message in
+            message.parts.contains { part in
+                switch part {
+                case .imageData, .toolResult(_, _, _, _, .some, _, _, _, _): return true
+                default: return false
+                }
+            }
+        }) else { return messages }
+
+        let sid = sessionId
+        let result = try await ModelImagePreparation.shared.request(messages, sessionId: sid)
+        try Task.checkCancellation()
+        guard sessionId == sid else { throw CancellationError() }
+        guard let budgeted = result else { return messages }
         let plan = budgeted.plan
         let mutated = budgeted.messages
 
@@ -254,10 +267,11 @@ extension AIChatViewModel {
     /// else the rewritten history and the plan (its `gate` says what the gate
     /// did). Images without a linuxPath are spilled under `sessionId`
     /// ("unknown" when nil).
-    static func budgetedRequestImages(_ messages: [AgentMessage], sessionId: String?,
+    nonisolated static func budgetedRequestImages(_ messages: [AgentMessage], sessionId: String?,
                                       spilloverBase: URL = psychePersistentBase,
                                       maxBytes: Int = kRequestImageMaxBytes) -> (messages: [AgentMessage], plan: RequestBudgetPlan)? {
         let gated = Self.gatedRequestImages(messages)
+        guard gated.report.total > 0 else { return nil }
         let messages = gated.messages
         // Collect every image part in chronological order so the planner
         // can reverse-walk and protect the most recent images.
@@ -353,7 +367,7 @@ extension AIChatViewModel {
     /// Single-shot resize + JPEG encode at the given edge/quality. Always
     /// re-encodes (does NOT short-circuit when the input is already small)
     /// so the caller's ladder can compare candidates at consistent settings.
-    static func jpegEncode(_ data: Data, maxLongEdge: CGFloat, quality: CGFloat) -> Data? {
+    nonisolated static func jpegEncode(_ data: Data, maxLongEdge: CGFloat, quality: CGFloat) -> Data? {
         guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
         let pixelW = CGFloat(cgImage.width)
         let pixelH = CGFloat(cgImage.height)
@@ -703,6 +717,20 @@ enum RequestContextBuilder {
     }
 }
 
+// Serialize bitmap-heavy work away from the UI. The request stage receives
+// an immutable history snapshot and never writes back to agentHistory.
+actor ModelImagePreparation {
+    static let shared = ModelImagePreparation()
+
+    func request(_ messages: [AgentMessage], sessionId: String?) throws
+        -> (messages: [AgentMessage], plan: AIChatViewModel.RequestBudgetPlan)? {
+        try Task.checkCancellation()
+        return autoreleasepool {
+            AIChatViewModel.budgetedRequestImages(messages, sessionId: sessionId)
+        }
+    }
+}
+
 // MARK: - [T-image-gate] One image rule for every model request
 
 // BEGIN ModelImageGate
@@ -896,13 +924,18 @@ enum ModelImageGate {
             (full, jpegQuality), (min(full, 1600), 0.8), (min(full, 1280), 0.75),
             (min(full, 1024), 0.7), (min(full, 800), 0.6), (min(full, 640), 0.5),
         ]
-        var thumbs: [Int: CGImage] = [:]
+        // The ladder is non-increasing. Only adjacent quality passes can
+        // reuse an edge. Release the previous bitmap before decoding a new one.
+        var cachedEdge = 0
+        var cachedThumb: CGImage?
         for step in ladder {
-            guard let thumb = thumbs[step.edge]
-                    ?? decode(src, index: index, format: format, width: w, height: h, orientation: orientation, maxPixelSize: step.edge) else {
-                return failed("the image could not be decoded", w, h)
+            if step.edge != cachedEdge {
+                cachedThumb = nil
+                cachedThumb = decode(src, index: index, format: format, width: w, height: h,
+                                     orientation: orientation, maxPixelSize: step.edge)
+                cachedEdge = step.edge
             }
-            thumbs[step.edge] = thumb
+            guard let thumb = cachedThumb else { return failed("the image could not be decoded", w, h) }
             if keepAlpha, step.quality == jpegQuality, let png = encode(thumb, type: "public.png", quality: nil),
                png.count <= maxBytes {
                 return Result(kind: .converted, data: png, mimeType: "image/png", reason: reasons.joined(separator: ", "),

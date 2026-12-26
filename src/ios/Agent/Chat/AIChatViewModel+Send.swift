@@ -366,152 +366,24 @@ extension AIChatViewModel {
                 SessionActivityTracker.shared.setActive(sid, source: "vm=\(self.vmInstanceId) send/ensureSession draft→real")
             }
 
-            // Copy attachment files to session uploads dir and build metadata
-            let fm = FileManager.default
             guard let sid = self.sessionId else {
                 rejectSend(AppLocalized("Could not save message. Nothing was sent."))
                 return
             }
-            var copied: [URL] = []
-            var keepUploads = false
-            defer { if !keepUploads { for url in copied { try? fm.removeItem(at: url) } } }
-            let uploadsDir = Self.psycheUploadsDir(for: sid)
-            try? fm.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
-
-            let isoFormatter = ISO8601DateFormatter()
-            isoFormatter.formatOptions = [.withInternetDateTime]
-            let now = Date()
-            let nowStr = isoFormatter.string(from: now)
-
-            var attachmentMetas: [AttachmentMeta] = []
-            var userParts: [AgentContentPart] = []
-
-            // User attachments always take priority over history images — see
-            // the same rationale in buildUserMessageParts. Stale history
-            // images will be evicted by the trim pass before the next API
-            // call.
-            let inlineBudget = Self.kImageContextKeepCount
-            var inlinedImages = 0
-            // Cumulative BASE64 bytes of all inlined image payloads in this
-            // message — i.e. the space they take in the request body, not
-            // their decoded size ([T-image-budget-base64]). Once this passes
-            // kMessageImageMaxBytes the remaining images are dropped to a text
-            // placeholder instead of being base64-inlined.
-            // T-imgsize-13b7d81c.
-            var cumulativeImageBytes = 0
-
-            logger.info("📎[SEND-ASYNC] Processing \(pendingAttachments.count) attachments, uploadsDir=\(uploadsDir.path), imageBudget=\(inlineBudget) byteBudget=\(Self.kMessageImageMaxBytes)")
-            for (i, attachment) in pendingAttachments.enumerated() {
-                let fileExists = fm.fileExists(atPath: attachment.cacheURL.path)
-                logger.info("📎[SEND-ASYNC] attachment[\(i)] kind=\(String(describing: attachment.kind)) file=\(attachment.fileName) cacheExists=\(fileExists)")
-
-                guard fileExists, !attachment.fileName.isEmpty,
-                      attachment.fileName == (attachment.fileName as NSString).lastPathComponent,
-                      attachment.fileName != ".", attachment.fileName != "..",
-                      (try? attachment.cacheURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-                    logger.error("📎[SEND-ASYNC]   FAILED — source missing at \(attachment.cacheURL.path)")
-                    rejectSend(AppLocalized("Attachment unavailable") + " · " + attachment.fileName)
-                    return
-                }
-
-                // [T-ios-attachment-oom-bg-kill] Read file metadata (date + size)
-                // WITHOUT loading the file into memory. Previously this did
-                // `Data(contentsOf:)` on every attachment just to copy it to the
-                // uploads dir and record its size — for a large attachment (e.g. a
-                // 368 MB sysdiagnose) that spiked the app footprint by the file's
-                // full size (~370 MB → ~690 MB total) for several seconds per send.
-                // Backgrounding inside that window let iOS jetsam-SIGKILL the
-                // process (it reclaims high-memory background apps first), which
-                // looked like "the message stopped instantly / was never sent".
-                let attrs = try? fm.attributesOfItem(atPath: attachment.cacheURL.path)
-                // Preserve original file date if available (e.g. PHAsset creation date)
-                let fileDate: Date = (attrs?[.modificationDate] as? Date) ?? now
-                let fileSize = (attrs?[.size] as? Int) ?? 0
-
-                let safeName = Self.uniqueFileName(for: attachment.fileName, in: uploadsDir)
-                let destURL = uploadsDir.appendingPathComponent(safeName)
-                // Stream the file on disk (near-zero RAM) instead of materializing
-                // it as Data and writing it back out. copyItem won't overwrite, and
-                // uniqueFileName already guarantees a fresh name, so no clobber.
-                do {
-                    try fm.copyItem(at: attachment.cacheURL, to: destURL)
-                    copied.append(destURL)
-                } catch {
-                    logger.error("📎[SEND-ASYNC]   FAILED to copy \(attachment.cacheURL.lastPathComponent) → \(destURL.path): \(error.localizedDescription)")
-                    rejectSend(AppLocalized("Attachment unavailable") + " · " + attachment.fileName)
-                    return
-                }
-                try? fm.setAttributes([.creationDate: fileDate, .modificationDate: fileDate], ofItemAtPath: destURL.path)
-                let linuxPath = "/var/psyche/attachments/uploads/\(safeName)"
-                let meta = AttachmentMeta(path: linuxPath, size: fileSize, modified: fileDate)
-                attachmentMetas.append(meta)
-                logger.info("📎[SEND-ASYNC]   saved \(safeName): \(fileSize) bytes → \(linuxPath)")
-
-                // [T-ios-attachment-oom-bg-kill] Only IMAGES need the bytes in
-                // memory (for resize/compress/inline below). Non-image attachments
-                // are already persisted via the streaming copy above — never load
-                // them into RAM. Images are small (camera/screenshot/photo), so
-                // loading them here is bounded and safe.
-                guard attachment.kind == .image else { continue }
-                guard let data = try? Data(contentsOf: destURL), !data.isEmpty else {
-                    logger.error("📎[SEND-ASYNC]   image load failed (kept on disk) \(attachment.cacheURL.path)")
-                    rejectSend(AppLocalized("Attachment unavailable") + " · " + attachment.fileName)
-                    return
-                }
-
-                // For images: send a resized + size-budgeted copy to the
-                // model. Two budgets layered on top of the existing 20-image
-                // count cap:
-                //   1. Per-image: if the resize-to-2000px output is still
-                //      over 5 MB, run the compressor ladder (smaller edges,
-                //      lower JPEG quality) until it fits or until we've
-                //      shrunk it as far as we usefully can.
-                //   2. Per-message: cap cumulative inlined bytes at 20 MB.
-                //      Once that's hit, remaining images fall through to
-                //      the same text placeholder the count cap uses.
-                // T-imgsize-13b7d81c.
-                // (Reaching here implies .image — the non-image guard above
-                // already `continue`d. Kept as an explicit guard for clarity.)
-                if attachment.kind == .image {
-                    if inlinedImages < inlineBudget {
-                        // [T-image-real-seams] Resize, compressor ladder and MIME
-                        // live in `inlineAttachmentImage(_:ext:route:)`, shared
-                        // with the queued-prompt path (route .queue).
-                        let ext = attachment.cacheURL.pathExtension.lowercased()
-                        let inline = await MainActor.run { Self.inlineAttachmentImage(data, ext: ext, route: .send) }
-                        let resized = inline.resized
-                        let compressed = inline.final
-                        let compressedB64 = Self.estimatedBase64Length(compressed.count)
-                        let stillOversize = compressedB64 > Self.kPerImageMaxBytes
-                        let wouldOverflowMessage = Self.attachmentImageOverflowsMessage(cumulativeImageBytes: cumulativeImageBytes, compressedB64: compressedB64)
-                        if wouldOverflowMessage {
-                            // Drop to placeholder rather than risk a 413 on
-                            // the whole message — the user keeps the file on
-                            // disk and can still reference it via shell tools.
-                            let placeholder = Self.imagePlaceholderText(data: data, originalPath: linuxPath, snapshotPath: nil)
-                            userParts.append(.text(placeholder))
-                            logger.warning("📎[SEND-ASYNC]   image \(i) dropped to placeholder — cumulative \(cumulativeImageBytes) + this \(compressedB64) (base64 of \(compressed.count) raw) > \(Self.kMessageImageMaxBytes) message budget")
-                        } else {
-                            let mime = inline.mimeType
-                            userParts.append(.text("[attached image: \(linuxPath)]"))
-                            userParts.append(.imageData(data: compressed, mimeType: mime, linuxPath: linuxPath))
-                            inlinedImages += 1
-                            cumulativeImageBytes += compressedB64
-                            logger.info("📎[SEND-ASYNC]   image \(inlinedImages)/\(inlineBudget) inlined: orig=\(data.count) resized=\(resized.count) final=\(compressed.count) base64=\(compressedB64) cumulative=\(cumulativeImageBytes)/\(Self.kMessageImageMaxBytes) mime=\(mime) stillOversize=\(stillOversize)")
-                            if stillOversize {
-                                logger.warning("📎[SEND-ASYNC]   image \(i) still over per-image budget after compression ladder — Provider may 413; sent anyway")
-                            }
-                        }
-                    } else {
-                        let placeholder = Self.imagePlaceholderText(data: data, originalPath: linuxPath, snapshotPath: nil)
-                        userParts.append(.text(placeholder))
-                        logger.info("📎[SEND-ASYNC]   image not inlined (count budget \(inlineBudget) exhausted), placeholder for \(linuxPath)")
+            guard let staged = await self.processAttachments(
+                pendingAttachments, uploadsDir: Self.psycheUploadsDir(for: sid), submittedAt: Date(), route: .send,
+                onFailure: { name in
+                    if self.abandonedPendingSendIds.remove(userMsg.id) == nil {
+                        rejectSend(AppLocalized("Attachment unavailable") + " · " + name)
                     }
                 }
-            }
-
-            // Clean up cached attachment files now that data has been copied
-            // The draft owns cached inputs until the message commits.
+            ) else { return }
+            var keepUploads = false
+            defer { if !keepUploads { staged.discard() } }
+            // A stop followed by an edit can remove this bubble during staging.
+            guard self.abandonedPendingSendIds.remove(userMsg.id) == nil else { return }
+            let attachmentMetas = staged.metas
+            var userParts = staged.parts
 
             // Update ChatMessage with structured attachment metadata for UI display
             //
@@ -542,29 +414,6 @@ extension AIChatViewModel {
                     NotificationCenter.default.post(name: .psycheUserAttachmentsMounted,
                                                     object: userMsg.id)
                 }
-            }
-
-            // Build <user-attached-files> XML metadata for the model (no base64 data)
-            if !attachmentMetas.isEmpty {
-                var xml = "<user-attached-files>\n"
-                for meta in attachmentMetas {
-                    xml += "  <file path=\"\(meta.path)\" url=\"\(meta.psycheURL)\" size=\"\(meta.size)\" modified=\"\(nowStr)\" />\n"
-                }
-                xml += "</user-attached-files>"
-                userParts.append(.text(xml))
-            }
-
-            // Batch-reading tip when images were omitted
-            let totalImageAttachments = pendingAttachments.filter { $0.kind == .image }.count
-            if totalImageAttachments > inlinedImages {
-                let omitted = totalImageAttachments - inlinedImages
-                userParts.append(.text(
-                    "<system-reminder>Only \(inlinedImages) of \(totalImageAttachments) images are inlined above."
-                    + " The remaining \(omitted) are saved to disk — use read_image to view them."
-                    + " To stay within the context image limit (\(Self.kImageContextKeepCount)),"
-                    + " process images in batches: read a batch, analyze, then summarize your findings"
-                    + " before reading the next batch.</system-reminder>"
-                ))
             }
 
             // [T-paste-single-split] Expand `[Pasted#N]` literals HERE, at the
@@ -1222,7 +1071,7 @@ extension AIChatViewModel {
 /// (processAttachments, prompts queued while the agent is busy) has no ladder
 /// and keeps a GIF / WebP label on resized JPEG bytes. Both differences are
 /// tracked as known gaps; this is the shared seam, not the fix.
-enum AttachmentInlineRoute {
+enum AttachmentInlineRoute: Sendable {
     case send
     case queue
 }
@@ -1243,7 +1092,7 @@ extension AIChatViewModel {
     /// the MIME type for one attached image. `ext` is the attachment file's
     /// lowercased path extension. Shared by send() and processAttachments
     /// (AIChatViewModel+Attachments.swift).
-    static func inlineAttachmentImage(_ data: Data, ext: String, route: AttachmentInlineRoute) -> AttachmentInlineImage {
+    nonisolated static func inlineAttachmentImage(_ data: Data, ext: String, route: AttachmentInlineRoute) -> AttachmentInlineImage {
         let resized = Self.resizedImageData(data, maxLongEdge: 2000) ?? data
         switch route {
         case .send:
@@ -1281,7 +1130,7 @@ extension AIChatViewModel {
 
     /// Send route's per-message budget, in base64 bytes: would inlining an
     /// image of `compressedB64` push the message past `kMessageImageMaxBytes`?
-    static func attachmentImageOverflowsMessage(cumulativeImageBytes: Int, compressedB64: Int) -> Bool {
+    nonisolated static func attachmentImageOverflowsMessage(cumulativeImageBytes: Int, compressedB64: Int) -> Bool {
         (cumulativeImageBytes + compressedB64) > Self.kMessageImageMaxBytes
     }
 }

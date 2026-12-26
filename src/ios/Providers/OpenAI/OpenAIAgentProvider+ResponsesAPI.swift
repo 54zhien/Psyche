@@ -240,7 +240,8 @@ extension OpenAIAgentProvider {
                                let progress = functionCalls.delta(
                                 itemId: event["item_id"] as? String,
                                 outputIndex: event["output_index"] as? Int, delta: delta) {
-                                continuation.yield(.toolInputDelta(name: progress.name, accumulated: progress.accumulated))
+                                let id = Self.combineResponsesAPIIds(callId: progress.callId, fcId: progress.itemId)
+                                continuation.yield(.toolInputDelta(id: id, name: progress.name, fragment: delta))
                             }
                             logFunctionCallNotes()
 

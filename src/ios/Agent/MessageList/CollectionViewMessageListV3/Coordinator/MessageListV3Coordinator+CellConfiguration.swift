@@ -26,10 +26,11 @@ extension CollectionViewMessageListV3.Coordinator {
         /// memoizing wrapper over the shared static rule.
         private func liveAssistantIds(in messages: [ChatMessage], isProcessing: Bool) -> Set<UUID> {
             guard isProcessing else { return [] }
-            let key = "\(messages.last?.id.uuidString ?? "-")|\(messages.count)|\(streamGeneration)"
-            if let memo = liveIdsMemo, memo.key == key { return memo.ids }
+            if let memo = liveIdsMemo, memo.last == messages.last?.id, memo.count == messages.count {
+                return memo.ids
+            }
             let ids = Self.liveAssistantMessageIds(messages: messages, isProcessing: isProcessing)
-            liveIdsMemo = (key, ids)
+            liveIdsMemo = (messages.last?.id, messages.count, ids)
             return ids
         }
 
@@ -69,6 +70,7 @@ extension CollectionViewMessageListV3.Coordinator {
             let messages = snapshotMessages.isEmpty ? vm.messages : snapshotMessages
             let width = maxContentWidth
             let neighbors = bubbleGroups[item] ?? BubbleNeighbors()
+            var textBlock: AssistantBlock?
 
             // [T-viewgraph-race-lifetime 2026-05-20] All 4 cell config sites
             // route through `cell.applyContentConfiguration(_:)` (not raw
@@ -132,12 +134,13 @@ extension CollectionViewMessageListV3.Coordinator {
                     return
                 }
                 let message = messages[msgIdx]
-                guard let block = message.blocks.first(where: { $0.id == blockId }) else {
+                guard let block = indexedBlock(blockId, in: message) else {
                     AppLogger(category: "SnapshotDiag").warning("[SnapshotDiag] configureCell MISS blockId=\(blockId.uuidString.prefix(8)) in msg blocks=\(message.blocks.count) — block ID mismatch (vm.messages mutated since snapshot?)")
                     return
                 }
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
+                if block.kind == .text { textBlock = block }
                 let bot = vm.activeBotProfile
                 let botName = bot?.name ?? SoulStore.cachedMetadata.name
                 let botID = bot?.id
@@ -284,15 +287,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 }.map { $0.role == .systemInfo && $0.isCompactLoading } ?? false
                 // A native card has no fixed Markdown height. Its expansion,
                 // chart and quiz state can change without changing message text.
-                let interactive: Bool = {
-                    guard case .assistantBlock(let mid, let bid) = item,
-                          let index = messageIndex[mid], messages.indices.contains(index),
-                          let block = messages[index].blocks.first(where: { $0.id == bid }),
-                          block.kind == .text else { return false }
-                    return PsycheUIParser.needsInteractiveLayout(
-                        block.content, enabled: UserDefaults.standard.bool(forKey: PsycheUIOptions.key)
-                    )
-                }()
+                let interactive = textBlock.map { needsInteractiveLayout(for: item, block: $0) } ?? false
                 let isStreamingCell = isLiveCompactRow || interactive
                     || (itemMsgId.map { liveAssistantIds(in: messages, isProcessing: vm.isProcessing).contains($0) } ?? false)
                 if isStreamingCell {
@@ -300,13 +295,9 @@ extension CollectionViewMessageListV3.Coordinator {
                     layout.invalidateMemo(forKey: key)
                 }
                 // [T-first-text-scroll-jump] See SelfSizingCell.rendersNonEmptyText.
-                cell.rendersNonEmptyText = {
-                    guard case .assistantBlock(let mid, let bid) = item,
-                          let i = messageIndex[mid], i < messages.count,
-                          let block = messages[i].blocks.first(where: { $0.id == bid }),
-                          block.kind == .text else { return false }
-                    return !block.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }()
+                cell.rendersNonEmptyText = textBlock?.content.rangeOfCharacter(
+                    from: CharacterSet.whitespacesAndNewlines.inverted
+                ) != nil
 
                 // [T-ios-memo-key-ignores-render-state] Look the memo up under
                 // the SAME render-qualified key the measure path writes. Without
@@ -381,7 +372,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                       collectionWidth: CGFloat, maxWidth: CGFloat) -> CGFloat? {
             guard case .assistantBlock(let msgId, let blockId) = item,
                   let msgIdx = messageIndex[msgId], msgIdx < messages.count,
-                  let block = messages[msgIdx].blocks.first(where: { $0.id == blockId }),
+                  let block = indexedBlock(blockId, in: messages[msgIdx]),
                   case .text = block.kind,
                   block.content.utf8.count >= BotBubbleMetrics.shortTextLimit else { return nil }
             let textWidth = BotBubbleMetrics.textWidth(collectionWidth, limit: maxWidth)

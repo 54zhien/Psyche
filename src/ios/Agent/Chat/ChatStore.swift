@@ -124,7 +124,12 @@ actor ChatStore {
     // no intervening write return the SAME array (no new Strings). Guarded by
     // `sessionListCacheDirty`, set true by every list-affecting mutation below.
     // ChatStore is an actor, so these fields need no extra locking.
-    var sessionListCache: [ChatSession]?
+    var sessionListCache: [ChatSession]? {
+        didSet { cachedHomeSessionIndex = nil }
+    }
+    // The Home view owns this snapshot. The store only shares it across
+    // unchanged reads and does not keep a second list alive by itself.
+    weak var cachedHomeSessionIndex: HomeSessionIndex?
     /// [T-ios-listsessions-perf] Sessions whose ROW CONTENT changed since the
     /// cache was built (a new message, a retitle, a model switch). Only these
     /// are re-queried; every other cached ChatSession value is reused as-is.

@@ -329,12 +329,8 @@ struct BotRoomChatView: View {
                 draftAttachments.addCameraPhoto(image)
             }
         ))
-        .fileImporter(
-            isPresented: $showRoomDocumentPicker,
-            allowedContentTypes: [.image, .pdf, .plainText, .json, .sourceCode, .presentation, .spreadsheet, .data],
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result {
+        .sheet(isPresented: $showRoomDocumentPicker) {
+            ComposerDocumentPicker(isPresented: $showRoomDocumentPicker) { [draftAttachments] urls in
                 draftAttachments.importFiles(urls)
             }
         }

@@ -85,7 +85,8 @@ extension SelectableMarkdownView {
         return hasAttachment ? height : ceil(height)
     }
 
-    private static func containsTable(_ string: NSAttributedString) -> Bool {
+    static func containsTable(_ string: NSAttributedString) -> Bool {
+        guard string.length > 0 else { return false }
         var found = false
         string.enumerateAttribute(.attachment, in: NSRange(location: 0, length: string.length), options: []) { value, _, stop in
             if value is TableAttachment {

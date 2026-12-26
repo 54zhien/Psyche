@@ -176,29 +176,18 @@ extension ToolLiveSheet {
         return "\(mins)m \(secs)s"
     }
 
-    // MARK: - Browser snapshot timer
-
-    func startBrowserTimer() {
-        guard case .browserTool = block.kind else { return }
-        takeBrowserSnapshot()
-        let timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
-            takeBrowserSnapshot()
-        }
-        snapshotTimer = timer
-    }
-
-    func stopBrowserTimer() {
-        snapshotTimer?.invalidate()
-        snapshotTimer = nil
-    }
-
-    func takeBrowserSnapshot() {
-        guard let manager = browserPool?.activeManager else { return }
-        Task { @MainActor in
-            let config = WKSnapshotConfiguration()
-            if let img = try? await manager.webView.takeSnapshot(configuration: config) {
-                browserSnapshot = img
+    // A live browser view owns this task. Finishing the step, navigating,
+    // covering the sheet or leaving the foreground cancels it.
+    @MainActor
+    func refreshBrowserSnapshots(for blockID: UUID) async {
+        while !Task.isCancelled {
+            if let manager = browserPool?.activeManager,
+               let image = try? await manager.webView.takeSnapshot(configuration: WKSnapshotConfiguration()) {
+                guard !Task.isCancelled else { return }
+                browserSnapshot = (blockID, image)
             }
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+            catch { return }
         }
     }
 }

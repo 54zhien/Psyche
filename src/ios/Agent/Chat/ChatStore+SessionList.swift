@@ -18,7 +18,52 @@ import os.log
 
 private let iCloudLogger = AppLogger(category: "iCloud")
 
+/// Published as one immutable value so a list refresh cannot leave the
+/// roster, inbox and navigation looking at different versions of a session.
+final class HomeSessionIndex: Sendable {
+    static let empty = HomeSessionIndex([])
+
+    let sessions: [ChatSession]
+    let byID: [String: ChatSession]
+    let sessionIDsByBot: [String: Set<String>]
+    let latestIDByBot: [String: String]
+    let newestUpdate: Date?
+
+    init(_ sessions: [ChatSession]) {
+        var byID = [String: ChatSession](minimumCapacity: sessions.count)
+        var ids: [String: Set<String>] = [:]
+        var latest: [String: String] = [:]
+        var newest = sessions.first?.updatedAt
+        for session in sessions {
+            if byID[session.id] == nil { byID[session.id] = session }
+            if let date = newest, session.updatedAt > date { newest = session.updatedAt }
+            guard let bot = session.botId, !bot.isEmpty,
+                  !session.isChild, !session.isArchivedBotSegment else { continue }
+            ids[bot, default: []].insert(session.id)
+            if let current = latest[bot], let previous = byID[current],
+               previous.updatedAt >= session.updatedAt { continue }
+            latest[bot] = session.id
+        }
+        self.sessions = sessions
+        self.byID = byID
+        self.sessionIDsByBot = ids
+        self.latestIDByBot = latest
+        self.newestUpdate = newest
+    }
+}
+
 extension ChatStore {
+    /// A read still goes through the list cache so dirty rows are patched
+    /// and an interrupted query stays eligible for a retry. Only replacing
+    /// that cache invalidates the filtered list and its indexes.
+    func homeSessionIndex() -> HomeSessionIndex {
+        let sessions = listSessions()
+        if let cachedHomeSessionIndex { return cachedHomeSessionIndex }
+        let index = HomeSessionIndex(sessions.filter { !$0.isChild })
+        cachedHomeSessionIndex = index
+        return index
+    }
+
     // MARK: - Safe column readers
 
     // [T-ios-listsessions-cstring-trap] `String(cString:)` traps the process on a
@@ -258,37 +303,37 @@ extension ChatStore {
     /// paths can never decode different column layouts — every column index
     /// hard-coded in `decodeSessionRow` depends on this list staying in sync.
     ///
-    /// The 4-correlated-subquery SHAPE is deliberate and measured; see the
-    /// commentary at the call site before changing it.
+    /// Only legacy rows need the four indexed lookups. CASE short-circuits
+    /// before touching messages, including for the empty-preview sentinel.
     private static func sessionListSQL(whereClause: String) -> String {
         let asstMask = partFlagHasText | partFlagHasToolUse   // 3
         let userMask = partFlagHasText                        // 1
         return """
             SELECT s.id, s.title, s.model_id, s.created_at, s.updated_at, s.category,
-                   (SELECT m.parts_json FROM messages m
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.parts_json FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'assistant'
                        AND (m.part_flags & \(asstMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
-                   (SELECT m.parts_json FROM messages m
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.parts_json FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'user'
                        AND (m.part_flags & \(userMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
                    s.source, s.last_synced_at,
                    s.remote_origin_device_id, s.pinned_at,
                    -- sort_order of the picked assistant/user rows, so the Swift
                    -- layer can prefer whichever is genuinely newer.
-                   (SELECT m.sort_order FROM messages m
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.sort_order FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'assistant'
                        AND (m.part_flags & \(asstMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
-                   (SELECT m.sort_order FROM messages m
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.sort_order FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'user'
                        AND (m.part_flags & \(userMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
                    -- Appended LAST on purpose: the decode below reads columns
                    -- by index, so a new column goes at the end to leave every
                    -- existing index untouched.
@@ -320,9 +365,6 @@ extension ChatStore {
             let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3))
             let updatedAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
             let category = Self.colTextOpt(stmt, 5)
-            // Latest assistant text (preferred) → latest user text (fallback).
-            let assistantRaw = Self.colTextOpt(stmt, 6)
-            let userRaw = Self.colTextOpt(stmt, 7)
             // [T-ios-listsessions-perf] The preview is normally read straight
             // out of the session row, written when the message landed. The
             // extraction below runs ONLY for rows that predate the column
@@ -345,6 +387,8 @@ extension ChatStore {
                 assistantText = nil
                 userText = nil
             } else {
+                let assistantRaw = Self.colTextOpt(stmt, 6)
+                let userRaw = Self.colTextOpt(stmt, 7)
                 assistantText = isPeerAssignmentJSON(userRaw) ? nil : assistantRaw.flatMap { extractTextFromPartsJSON($0) }
                 userText = userRaw.flatMap { extractTextFromPartsJSON($0) }
             }
@@ -585,6 +629,11 @@ extension ChatStore {
     func extractTextFromPartsJSON(_ json: String) -> String? {
         guard let data = json.data(using: .utf8),
               let parts = try? JSONDecoder().decode([ContentPart].self, from: data) else { return nil }
+        return previewText(from: parts)
+    }
+
+    /// The write path already owns the decoded parts, including large tool inputs.
+    func previewText(from parts: [ContentPart]) -> String? {
         var hasMedia = false
         var lastToolUse: ToolUse?
         var lastTextPreview: String?

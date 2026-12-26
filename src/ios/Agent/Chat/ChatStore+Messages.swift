@@ -79,14 +79,29 @@ extension ChatStore {
                   removeVerifiedTail(sessionId: first.sessionId, ids: replacingTail) else { return false }
         }
 
-        var touchedSessions = Set<String>()
-        for message in messages {
-            let sortOrder = nextSortOrder(sessionId: message.sessionId)
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepRC == SQLITE_OK else {
+            logger.error("[Store] INSERT prepare failed rc=\(prepRC) sid=\(firstSid) err=\(String(cString: sqlite3_errmsg(db)))")
+            return false
+        }
 
-            let partsJSON: String
+        // BEGIN IMMEDIATE holds the writer for the batch. After the first
+        // MAX lookup for a session, the preceding successful INSERT tells
+        // us the next order even for interleaved sessions.
+        var lastOrders: [String: Int] = [:]
+        let encoder = JSONEncoder()
+        for message in messages {
+            let sortOrder: Int
+            if let last = lastOrders[message.sessionId], last < Int.max {
+                sortOrder = last + 1
+            } else {
+                sortOrder = nextSortOrder(sessionId: message.sessionId)
+            }
+            let partsJSON: Data
             do {
-                let data = try JSONEncoder().encode(message.parts)
-                partsJSON = String(data: data, encoding: .utf8) ?? "[]"
+                partsJSON = try encoder.encode(message.parts)
             } catch {
                 logger.error("Failed to encode message parts: \(error)")
                 return false
@@ -96,52 +111,47 @@ extension ChatStore {
 
             let usageJSON: String?
             if let usage = message.tokenUsage {
-                usageJSON = (try? JSONEncoder().encode(usage)).flatMap { String(data: $0, encoding: .utf8) }
+                usageJSON = (try? encoder.encode(usage)).flatMap { String(data: $0, encoding: .utf8) }
             } else {
                 usageJSON = nil
             }
 
-            var stmt: OpaquePointer?
-            let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
-            if prepRC == SQLITE_OK {
-                sqlite3_bind_text(stmt, 1, (message.id as NSString).utf8String, -1, nil)
-                sqlite3_bind_text(stmt, 2, (message.sessionId as NSString).utf8String, -1, nil)
-                sqlite3_bind_text(stmt, 3, (message.role.rawValue as NSString).utf8String, -1, nil)
-                sqlite3_bind_text(stmt, 4, (partsJSON as NSString).utf8String, -1, nil)
-                sqlite3_bind_double(stmt, 5, message.createdAt.timeIntervalSince1970)
-                bindOptionalText(stmt, index: 6, value: usageJSON)
-                sqlite3_bind_int64(stmt, 7, Int64(sortOrder))
-                bindOptionalText(stmt, index: 8, value: message.reasoningContent)
-                sqlite3_bind_int64(stmt, 9, Int64(message.streamInterruptCount))
-                sqlite3_bind_double(stmt, 10, message.createdAt.timeIntervalSince1970)
-                bindOptionalText(stmt, index: 11, value: message.errorInfo)  // [T-error-persist-ios]
-                sqlite3_bind_int64(stmt, 12, Int64(partFlags))  // [T-ios-listsessions-part-flags]
-                // [T-token-attribution-snapshot] Written from the message the
-                // caller built, which carries the model that actually served
-                // the turn. Never re-read from the session here — failover can
-                // already have repointed it.
-                bindOptionalText(stmt, index: 13, value: message.modelId)
-                bindOptionalText(stmt, index: 14, value: message.modelDisplayName)
-                bindOptionalText(stmt, index: 15, value: message.providerType)
-                bindOptionalText(stmt, index: 16, value: message.providerInstanceId)
-                // [T-responses-echo-persist]
-                bindOptionalText(stmt, index: 17, value: message.reasoningEchoJSON)
-                let stepRC = sqlite3_step(stmt)
-                if stepRC != SQLITE_DONE || sqlite3_changes(db) != 1 {
-                    let errMsg = String(cString: sqlite3_errmsg(db))
-                    logger.error("[Store] INSERT step failed rc=\(stepRC) sid=\(message.sessionId.prefix(8)) mid=\(message.id.prefix(8)) so=\(sortOrder) err=\(errMsg)")
-                    sqlite3_finalize(stmt)
-                    return false
-                } else {
-                    logger.info("[Store] INSERT ok sid=\(message.sessionId.prefix(8)) mid=\(message.id.prefix(8)) so=\(sortOrder) role=\(message.role.rawValue)")
-                }
-            } else {
-                let errMsg = String(cString: sqlite3_errmsg(db))
-                logger.error("[Store] INSERT prepare failed rc=\(prepRC) sid=\(message.sessionId.prefix(8)) err=\(errMsg)")
-                sqlite3_finalize(stmt)
+            bindText(stmt, index: 1, value: message.id)
+            bindText(stmt, index: 2, value: message.sessionId)
+            bindText(stmt, index: 3, value: message.role.rawValue)
+            let bound = Self.bindJSON(partsJSON, to: stmt, at: 4)
+            guard bound == SQLITE_OK else {
+                logger.error("[Store] INSERT bind parts failed rc=\(bound) sid=\(message.sessionId.prefix(8))")
                 return false
             }
-            sqlite3_finalize(stmt)
+            sqlite3_bind_double(stmt, 5, message.createdAt.timeIntervalSince1970)
+            bindOptionalText(stmt, index: 6, value: usageJSON)
+            sqlite3_bind_int64(stmt, 7, Int64(sortOrder))
+            bindOptionalText(stmt, index: 8, value: message.reasoningContent)
+            sqlite3_bind_int64(stmt, 9, Int64(message.streamInterruptCount))
+            sqlite3_bind_double(stmt, 10, message.createdAt.timeIntervalSince1970)
+            bindOptionalText(stmt, index: 11, value: message.errorInfo)  // [T-error-persist-ios]
+            sqlite3_bind_int64(stmt, 12, Int64(partFlags))  // [T-ios-listsessions-part-flags]
+            // [T-token-attribution-snapshot] Written from the message the
+            // caller built, which carries the model that actually served
+            // the turn. Never re-read from the session here — failover can
+            // already have repointed it.
+            bindOptionalText(stmt, index: 13, value: message.modelId)
+            bindOptionalText(stmt, index: 14, value: message.modelDisplayName)
+            bindOptionalText(stmt, index: 15, value: message.providerType)
+            bindOptionalText(stmt, index: 16, value: message.providerInstanceId)
+            // [T-responses-echo-persist]
+            bindOptionalText(stmt, index: 17, value: message.reasoningEchoJSON)
+            let stepRC = sqlite3_step(stmt)
+            if stepRC != SQLITE_DONE || sqlite3_changes(db) != 1 {
+                let errMsg = String(cString: sqlite3_errmsg(db))
+                logger.error("[Store] INSERT step failed rc=\(stepRC) sid=\(message.sessionId.prefix(8)) mid=\(message.id.prefix(8)) so=\(sortOrder) err=\(errMsg)")
+                return false
+            }
+            // Every value is rebound on the next row. Release large tool
+            // payloads before preparing the rest of this transaction.
+            guard sqlite3_reset(stmt) == SQLITE_OK, sqlite3_clear_bindings(stmt) == SQLITE_OK else { return false }
+            logger.verbose("[Store] INSERT ok sid=\(message.sessionId.prefix(8)) mid=\(message.id.prefix(8)) so=\(sortOrder) role=\(message.role.rawValue)")
 
             // [T-ios-listsessions-perf] Fold this message into the session's
             // stored preview while its parts and sort_order are in hand — the
@@ -149,17 +159,17 @@ extension ChatStore {
             // refresh. Inside the same transaction as the INSERT, so the row
             // and its preview can never disagree after a crash.
             guard updateStoredPreview(
-                sessionId: message.sessionId, parts: message.parts,
-                partsJSON: partsJSON, role: message.role, sortOrder: sortOrder
+                sessionId: message.sessionId, parts: message.parts, flags: partFlags,
+                role: message.role, sortOrder: sortOrder
             ) else { return false }
 
-            touchedSessions.insert(message.sessionId)
+            lastOrders[message.sessionId] = sortOrder
             // Always write dirty mark to DB immediately (crash-safe).
             // Only the CloudKit upload trigger (scheduleSend) is deferred.
             markDirty(recordType: "Message", recordId: message.id)
         }
 
-        // Touch sessions once per session
+        let touchedSessions = lastOrders.keys
         for sessionId in touchedSessions {
             guard touchSession(sessionId) else { return false }
             markDirty(recordType: "Session", recordId: sessionId)
@@ -193,8 +203,7 @@ extension ChatStore {
             bindText(select, index: 1, value: target)
             bindText(select, index: 2, value: sessionId)
             guard sqlite3_step(select) == SQLITE_ROW,
-                  let saved = sqlite3_column_text(select, 0),
-                  let original = try? JSONDecoder().decode([ContentPart].self, from: Data(String(cString: saved).utf8)),
+                  let original = Self.decodeJSONColumn([ContentPart].self, from: select, at: 0, using: JSONDecoder()),
                   original == replacement.original, !replacement.updated.isEmpty,
                   let data = try? JSONEncoder().encode(replacement.updated) else { return false }
 
@@ -202,7 +211,7 @@ extension ChatStore {
             let sql = "UPDATE messages SET parts_json = ?, updated_at = ?, part_flags = ? WHERE id = ?"
             guard sqlite3_prepare_v2(db, sql, -1, &update, nil) == SQLITE_OK else { return false }
             defer { sqlite3_finalize(update) }
-            bindText(update, index: 1, value: String(decoding: data, as: UTF8.self))
+            guard Self.bindJSON(data, to: update, at: 1) == SQLITE_OK else { return false }
             sqlite3_bind_double(update, 2, Date().timeIntervalSince1970)
             sqlite3_bind_int64(update, 3, Int64(Self.partFlags(for: replacement.updated)))
             bindText(update, index: 4, value: target)
@@ -294,8 +303,8 @@ extension ChatStore {
         let decoder = JSONDecoder()
         var excerpts: [SessionMenuExcerpt] = []
         while excerpts.count < 2, sqlite3_step(statement) == SQLITE_ROW {
-            guard let role = sqlite3_column_text(statement, 0), let json = sqlite3_column_text(statement, 1),
-                  let parts = try? decoder.decode([ContentPart].self, from: Data(String(cString: json).utf8))
+            guard let role = sqlite3_column_text(statement, 0),
+                  let parts = Self.decodeJSONColumn([ContentPart].self, from: statement, at: 1, using: decoder)
             else { continue }
             let text = parts.compactMap { part -> String? in
                 if case .text(let text) = part { return text }
@@ -360,7 +369,7 @@ extension ChatStore {
         bindText(stmt, index: 1, value: sessionId)
         let decoder = JSONDecoder()
         while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let parts = try? decoder.decode([ContentPart].self, from: Data(Self.colText(stmt, 0).utf8)) else { return nil }
+            guard let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 0, using: decoder) else { return nil }
             if parts.count == 1, case .text(let text) = parts[0],
                RawMessage.isInternalBridgeText(text) || RawMessage.isBotHandoffAckText(text) { continue }
             let text = parts.compactMap { part -> String? in
@@ -372,30 +381,157 @@ extension ChatStore {
         return nil
     }
 
-    /// Mirrors loadMessages ordering without materializing message bodies or attachments.
-    func messageOrderBaseline(sessionId: String) -> (count: Int, last: Int?, hash: Int)? {
-        let sql = "SELECT id, sort_order FROM messages WHERE session_id = ? ORDER BY sort_order ASC, created_at ASC, id ASC"
+    enum StoredToolPart: Sendable {
+        case use(String)
+        case result(String)
+
+        func matches(_ part: ContentPart) -> Bool {
+            switch (self, part) {
+            case (.use(let id), .toolUse(let use)): return use.toolUseId == id
+            case (.result(let id), .toolResult(let result)): return result.toolUseId == id
+            default: return false
+            }
+        }
+    }
+
+    enum ToolRowSelection { case first, latest, all }
+
+    /// Both Codable payloads have a toolUseId key. Permit escaped JSON keys
+    /// too. Only a decoded part with the matching kind and ID counts.
+    func storedToolRows(sessionId: String, matching target: StoredToolPart,
+                        userOnly: Bool = false, selection: ToolRowSelection)
+        -> [(id: String, parts: [ContentPart])] {
+        let role = userOnly ? "role = 'user'" : "role IN ('user', 'assistant')"
+        let order = selection == .latest ? "DESC" : "ASC"
+        let sql = """
+            SELECT id, parts_json FROM messages WHERE session_id = ? AND \(role)
+              AND (instr(parts_json, 'toolUseId') OR instr(parts_json, '\\u'))
+            ORDER BY sort_order \(order), created_at \(order), id \(order)
+        """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        bindText(stmt, index: 1, value: sessionId)
+        let decoder = JSONDecoder()
+        var rows: [(id: String, parts: [ContentPart])] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 1, using: decoder),
+                  parts.contains(where: target.matches) else { continue }
+            rows.append((Self.colText(stmt, 0), parts))
+            if selection != .all { break }
+        }
+        return rows
+    }
+
+    /// Read and patch on the same store turn so a second completion cannot
+    /// overwrite a sibling tool's result in the interval between two awaits.
+    @discardableResult
+    func replaceStoredToolResult(sessionId: String, toolUseId: String, output: String,
+                                 userOnly: Bool = false, success: Bool? = nil, status: String? = nil) -> String? {
+        guard let row = storedToolRows(sessionId: sessionId, matching: .result(toolUseId),
+                                       userOnly: userOnly, selection: .first).first else { return nil }
+        let parts: [ContentPart] = row.parts.map { part in
+            guard case .toolResult(let tr) = part, tr.toolUseId == toolUseId else { return part }
+            return .toolResult(ToolResult(toolUseId: tr.toolUseId, output: output, success: success ?? tr.success,
+                                          mediaRef: tr.mediaRef, snapshot: tr.snapshot, pageURL: tr.pageURL,
+                                          status: status ?? tr.status))
+        }
+        updateMessageParts(messageId: row.id, parts: parts)
+        return row.id
+    }
+
+    /// A tool-only last turn makes earlier text a fallback, not a final answer.
+    /// Keep that distinction even when the last row has unreadable parts.
+    func latestJobAnswer(sessionId: String) -> (text: String, isFinal: Bool)? {
+        let sql = """
+            SELECT parts_json FROM messages WHERE session_id = ? AND role = 'assistant'
+            ORDER BY sort_order DESC, created_at DESC, id DESC
+        """
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         bindText(stmt, index: 1, value: sessionId)
-        var hasher = Hasher()
-        var count = 0
-        var last: Int?
+        let decoder = JSONDecoder()
+        var isFinal = true
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 0, using: decoder) ?? []
+            let text = parts.compactMap { part -> String? in
+                if case .text(let value) = part { return value }
+                return nil
+            }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { return (text, isFinal) }
+            isFinal = false
+        }
+        return nil
+    }
+
+    /// Use the same role filter and tie-breakers as loadMessages, without
+    /// reading message bodies. Never publish a partially stepped ordering.
+    private func visitMessageOrder(sessionId: String, _ visit: (String, Int) -> Void) -> Bool {
+        let sql = """
+            SELECT id, sort_order FROM messages
+            WHERE session_id = ? AND role IN ('user', 'assistant')
+            ORDER BY sort_order ASC, created_at ASC, id ASC
+        """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        bindText(stmt, index: 1, value: sessionId)
         while true {
             switch sqlite3_step(stmt) {
             case SQLITE_ROW:
-                let order = Int(sqlite3_column_int64(stmt, 1))
-                hasher.combine(Self.colText(stmt, 0))
-                hasher.combine(order)
-                count += 1
-                last = order
-            case SQLITE_DONE:
-                return (count, last, hasher.finalize())
-            default:
-                return nil
+                visit(Self.colText(stmt, 0), Int(sqlite3_column_int64(stmt, 1)))
+            case SQLITE_DONE: return true
+            default: return false
             }
         }
+    }
+
+    func messageOrderBaseline(sessionId: String) -> (count: Int, last: Int?, hash: Int)? {
+        var hasher = Hasher()
+        var count = 0
+        var last: Int?
+        let complete = visitMessageOrder(sessionId: sessionId) { id, order in
+            hasher.combine(id)
+            hasher.combine(order)
+            count += 1
+            last = order
+        }
+        return complete ? (count, last, hasher.finalize()) : nil
+    }
+
+    /// Keep a single pre-summary snapshot for both compaction anchors. The
+    /// model call can take long enough for the persisted tail to change.
+    func compactionOrder(sessionId: String, boundary: Int?)
+        -> (boundaryID: String?, orderByID: [String: Int], last: Int?)? {
+        var boundaryID: String?
+        var orderByID: [String: Int] = [:]
+        var last: Int?
+        let complete = visitMessageOrder(sessionId: sessionId) { id, order in
+            if boundaryID == nil, order == boundary { boundaryID = id }
+            orderByID[id] = order
+            last = order
+        }
+        return complete ? (boundaryID, orderByID, last) : nil
+    }
+
+    /// Bind TEXT directly from JSONEncoder's UTF-8 bytes. SQLite takes
+    /// its own copy before the pointer leaves this closure.
+    private static func bindJSON(_ json: Data, to stmt: OpaquePointer?, at index: Int32) -> Int32 {
+        json.withUnsafeBytes { bytes in
+            sqlite3_bind_text64(stmt, index, bytes.bindMemory(to: CChar.self).baseAddress,
+                                UInt64(bytes.count), Self.sqliteTransient, UInt8(SQLITE_UTF8))
+        }
+    }
+
+    /// Copy SQLite's UTF-8 bytes directly. The owning Data remains valid
+    /// independently of the lifetime of the statement and its current row.
+    static func decodeJSONColumn<T: Decodable>(
+        _ type: T.Type, from stmt: OpaquePointer?, at index: Int32, using decoder: JSONDecoder
+    ) -> T? {
+        guard let bytes = sqlite3_column_text(stmt, index) else { return nil }
+        let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, index)))
+        return try? decoder.decode(type, from: data)
     }
 
     func loadMessages(sessionId: String) -> [RawMessage] {
@@ -407,6 +543,13 @@ extension ChatStore {
         var stmt: OpaquePointer?
         var messages: [RawMessage] = []
         var jsonDecodeTime: Double = 0
+        let decoder = JSONDecoder()
+        var sortOrders: [Int] = []
+        var duplicateCount = 0
+        func noteOrder(_ order: Int) {
+            if sortOrders.last == order { duplicateCount += 1 }
+            sortOrders.append(order)
+        }
 
         let prepareResult = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
         if prepareResult == SQLITE_OK {
@@ -416,32 +559,20 @@ extension ChatStore {
                 let id = String(cString: sqlite3_column_text(stmt, 0))
                 let sessId = String(cString: sqlite3_column_text(stmt, 1))
                 let roleStr = String(cString: sqlite3_column_text(stmt, 2))
-                let partsStr = String(cString: sqlite3_column_text(stmt, 3))
                 let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
-                let usageStr = sqlite3_column_text(stmt, 5).map { String(cString: $0) }
+                let sortOrder = Int(sqlite3_column_int64(stmt, 8))
+                noteOrder(sortOrder)
 
                 guard let role = MessageRole(rawValue: roleStr) else { continue }
 
                 let decodeStart = CFAbsoluteTimeGetCurrent()
-                let parts: [ContentPart]
-                if let data = partsStr.data(using: .utf8) {
-                    parts = (try? JSONDecoder().decode([ContentPart].self, from: data)) ?? []
-                } else {
-                    parts = []
-                }
-
-                let tokenUsage: StoredTokenUsage?
-                if let usageData = usageStr?.data(using: .utf8) {
-                    tokenUsage = try? JSONDecoder().decode(StoredTokenUsage.self, from: usageData)
-                } else {
-                    tokenUsage = nil
-                }
+                let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 3, using: decoder) ?? []
+                let tokenUsage = Self.decodeJSONColumn(StoredTokenUsage.self, from: stmt, at: 5, using: decoder)
                 jsonDecodeTime += CFAbsoluteTimeGetCurrent() - decodeStart
 
                 let reasoningContent = sqlite3_column_text(stmt, 6).map { String(cString: $0) }
 
                 let streamInterruptCount = Int(sqlite3_column_int64(stmt, 7))
-                let sortOrder = Int(sqlite3_column_int64(stmt, 8))
                 let errorInfo = sqlite3_column_text(stmt, 9).map { String(cString: $0) }  // [T-error-persist-ios]
                 var msg = RawMessage(
                     id: id, sessionId: sessId, role: role, parts: parts,
@@ -471,7 +602,7 @@ extension ChatStore {
             sqlite3_finalize(stmt)
             stmt = nil
             let fallbackSql = """
-                SELECT id, session_id, role, parts_json, created_at, token_usage
+                SELECT id, session_id, role, parts_json, created_at, token_usage, sort_order
                 FROM messages WHERE session_id = ? ORDER BY sort_order ASC, created_at ASC, id ASC
             """
             if sqlite3_prepare_v2(db, fallbackSql, -1, &stmt, nil) == SQLITE_OK {
@@ -481,25 +612,14 @@ extension ChatStore {
                     let id = String(cString: sqlite3_column_text(stmt, 0))
                     let sessId = String(cString: sqlite3_column_text(stmt, 1))
                     let roleStr = String(cString: sqlite3_column_text(stmt, 2))
-                    let partsStr = String(cString: sqlite3_column_text(stmt, 3))
                     let createdAt = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
-                    let usageStr = sqlite3_column_text(stmt, 5).map { String(cString: $0) }
+                    noteOrder(Int(sqlite3_column_int64(stmt, 6)))
 
                     guard let role = MessageRole(rawValue: roleStr) else { continue }
 
                     let decodeStart = CFAbsoluteTimeGetCurrent()
-                    let parts: [ContentPart]
-                    if let data = partsStr.data(using: .utf8) {
-                        parts = (try? JSONDecoder().decode([ContentPart].self, from: data)) ?? []
-                    } else {
-                        parts = []
-                    }
-                    let tokenUsage: StoredTokenUsage?
-                    if let usageData = usageStr?.data(using: .utf8) {
-                        tokenUsage = try? JSONDecoder().decode(StoredTokenUsage.self, from: usageData)
-                    } else {
-                        tokenUsage = nil
-                    }
+                    let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 3, using: decoder) ?? []
+                    let tokenUsage = Self.decodeJSONColumn(StoredTokenUsage.self, from: stmt, at: 5, using: decoder)
                     jsonDecodeTime += CFAbsoluteTimeGetCurrent() - decodeStart
 
                     messages.append(RawMessage(
@@ -525,23 +645,10 @@ extension ChatStore {
             logger.info("[ChatStore.loadMessages] \(sessionId) — \(messages.count) messages in \(String(format: "%.1f", totalElapsed))ms (JSON decode: \(String(format: "%.1f", jsonElapsed))ms, SQL+IO: \(String(format: "%.1f", totalElapsed - jsonElapsed))ms)")
         }
 
-        // DIAG: Detect sortOrder anomalies (duplicates, gaps). Small cost — O(n) scan.
-        // loadMessages doesn't populate sortOrder on RawMessage, so re-query it.
-        var sortOrders: [Int] = []
-        let soSql = "SELECT sort_order FROM messages WHERE session_id = ? ORDER BY sort_order ASC, created_at ASC, id ASC"
-        var soStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, soSql, -1, &soStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(soStmt, 1, (sessionId as NSString).utf8String, -1, nil)
-            while sqlite3_step(soStmt) == SQLITE_ROW {
-                sortOrders.append(Int(sqlite3_column_int64(soStmt, 0)))
-            }
-        }
-        sqlite3_finalize(soStmt)
-        if !sortOrders.isEmpty {
-            let uniq = Set(sortOrders)
-            let dupCount = sortOrders.count - uniq.count
-            let minSo = sortOrders.first!
-            let maxSo = sortOrders.last!
+        // Both SELECTs already order by sort_order. Count adjacent ties
+        // while reading instead of issuing a second query over the session.
+        if let minSo = sortOrders.first, let maxSo = sortOrders.last {
+            let dupCount = duplicateCount
             let expectedIfDense = maxSo - minSo + 1
             let gaps = expectedIfDense - sortOrders.count
             if dupCount > 0 || gaps > 0 {
@@ -550,7 +657,7 @@ extension ChatStore {
                 for so in sortOrders { counts[so, default: 0] += 1 }
                 let dupSamples = counts.filter { $0.value > 1 }.sorted(by: { $0.key < $1.key }).prefix(20)
                 let dupStr = dupSamples.map { "\($0.key)×\($0.value)" }.joined(separator: ",")
-                logger.error("[SortOrder] ANOMALY sid=\(sessionId.prefix(8)) count=\(sortOrders.count) uniq=\(uniq.count) dup=\(dupCount) min=\(minSo) max=\(maxSo) gaps=\(gaps)")
+                logger.error("[SortOrder] ANOMALY sid=\(sessionId.prefix(8)) count=\(sortOrders.count) uniq=\(sortOrders.count - dupCount) dup=\(dupCount) min=\(minSo) max=\(maxSo) gaps=\(gaps)")
                 logger.error("[SortOrder] duplicates (first 20): \(dupStr)")
                 // Dump first 15 and last 5 sortOrder values to see structure
                 let headSO = sortOrders.prefix(15).map(String.init).joined(separator: ",")
@@ -572,9 +679,8 @@ extension ChatStore {
     /// tail — so it survives a hard kill (jetsam/SIGKILL) where the background-
     /// task expiry handler never ran to push the `.paused` badge.
     ///
-    /// Lightweight: fetches ONLY the last message row per session (one query with
-    /// a correlated max(sort_order) subquery), not the full history. Applies the
-    /// SAME predicate as `AIChatViewModel.loadSession`'s interrupted-agent-loop
+    /// Fetches only the last message per session using an indexed tail lookup.
+    /// Applies the same predicate as `AIChatViewModel.loadSession`'s interrupted-agent-loop
     /// detection (kept in sync intentionally):
     ///   - last row is a user message of ALL toolResult parts (tools ran, the
     ///     next model call never happened), OR
@@ -598,15 +704,17 @@ extension ChatStore {
     /// tail's own timestamp is the real entry time and is already in the row we
     /// read, so recovering it costs one extra column, not another query.
     func interruptedSessionsWithTailDate() -> [String: Date] {
-        // Last row per session = the message with the maximum (sort_order,
-        // created_at, id) ordering used everywhere else. Correlated subquery on
-        // sort_order is enough in practice; ties are vanishingly rare and a
-        // mis-pick there only changes a transient badge, never data.
+        // Drive the lookup from sessions. idx_messages_session can seek to
+        // the tail once per session, even when a chat has thousands of rows.
+        // Break equal sort orders the same way loadMessages does.
         let sql = """
-            SELECT m.session_id, m.role, m.parts_json, m.created_at
-            FROM messages m
-            WHERE m.sort_order = (
-                SELECT MAX(m2.sort_order) FROM messages m2 WHERE m2.session_id = m.session_id
+            SELECT s.id, m.role, m.parts_json, m.created_at
+            FROM sessions s
+            JOIN messages m ON m.rowid = (
+                SELECT tail.rowid FROM messages tail
+                WHERE tail.session_id = s.id
+                ORDER BY tail.sort_order DESC, tail.created_at DESC, tail.id DESC
+                LIMIT 1
             )
         """
         var stmt: OpaquePointer?
@@ -618,32 +726,17 @@ extension ChatStore {
         }
 
         var result: [String: Date] = [:]
-        // A session can have >1 row sharing the max sort_order (tie); take the
-        // last one seen, mirroring the ASC ordering's final element.
-        var lastBySession: [String: (role: MessageRole, parts: [ContentPart], createdAt: Double)] = [:]
+        let decoder = JSONDecoder()
+        var scanned = 0
         while sqlite3_step(stmt) == SQLITE_ROW {
-            let sid = String(cString: sqlite3_column_text(stmt, 0))
-            let roleStr = String(cString: sqlite3_column_text(stmt, 1))
-            let partsStr = String(cString: sqlite3_column_text(stmt, 2))
+            guard let role = MessageRole(rawValue: Self.colText(stmt, 1)) else { continue }
+            scanned += 1
+            let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 2, using: decoder) ?? []
+            guard Self.isInterruptedTail(role: role, parts: parts) else { continue }
             let createdAt = sqlite3_column_double(stmt, 3)
-            guard let role = MessageRole(rawValue: roleStr) else { continue }
-            let parts: [ContentPart] = partsStr.data(using: .utf8)
-                .flatMap { try? JSONDecoder().decode([ContentPart].self, from: $0) } ?? []
-            lastBySession[sid] = (role, parts, createdAt)
+            result[Self.colText(stmt, 0)] = createdAt > 0 ? Date(timeIntervalSince1970: createdAt) : Date()
         }
-
-        for (sid, entry) in lastBySession {
-            if Self.isInterruptedTail(role: entry.role, parts: entry.parts) {
-                // created_at of 0 (or a garbage row) would read as 1970 and make
-                // the badge permanently stale rather than permanently fresh —
-                // the safe direction, but still wrong, so fall back to "now" and
-                // let the normal window govern it.
-                result[sid] = entry.createdAt > 0
-                    ? Date(timeIntervalSince1970: entry.createdAt)
-                    : Date()
-            }
-        }
-        logger.info("[ChatStore.interruptedSessionIds] scanned \(lastBySession.count) sessions → \(result.count) interrupted")
+        logger.info("[ChatStore.interruptedSessionIds] scanned \(scanned) sessions → \(result.count) interrupted")
         return result
     }
 
@@ -727,10 +820,9 @@ extension ChatStore {
             // FULL: row could not be resolved — conservative fallback.
             invalidateSessionListCache()
         }
-        let partsJSON: String
+        let partsJSON: Data
         do {
-            let data = try JSONEncoder().encode(parts)
-            partsJSON = String(data: data, encoding: .utf8) ?? "[]"
+            partsJSON = try JSONEncoder().encode(parts)
         } catch {
             logger.error("[updateMessageParts] encode failed id=\(messageId.prefix(8)): \(error)")
             return
@@ -740,7 +832,11 @@ extension ChatStore {
         let sql = "UPDATE messages SET parts_json = ?, updated_at = ?, part_flags = ? WHERE id = ?"
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (partsJSON as NSString).utf8String, -1, nil)
+            guard Self.bindJSON(partsJSON, to: stmt, at: 1) == SQLITE_OK else {
+                sqlite3_finalize(stmt)
+                logger.error("[updateMessageParts] failed to bind message JSON")
+                return
+            }
             sqlite3_bind_double(stmt, 2, Date().timeIntervalSince1970)
             sqlite3_bind_int64(stmt, 3, Int64(partFlags))
             sqlite3_bind_text(stmt, 4, (messageId as NSString).utf8String, -1, nil)

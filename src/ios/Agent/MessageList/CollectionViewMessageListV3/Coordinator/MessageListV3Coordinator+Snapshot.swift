@@ -321,25 +321,31 @@ extension CollectionViewMessageListV3.Coordinator {
 
             // Rebuild O(1) lookup indices
             messageIndex.removeAll(keepingCapacity: true)
+            blockIndex.removeAll(keepingCapacity: true)
             for (i, msg) in messages.enumerated() {
                 messageIndex[msg.id] = i
             }
 
-            // Clean up bridges
-            let currentIds = Set(messages.map(\.id))
-            let removedIds = Set(cellBridges.keys).subtracting(currentIds)
-            for id in removedIds { bridgeSheetSubs.removeValue(forKey: id) }
-            cellBridges = cellBridges.filter { currentIds.contains($0.key) }
-            lastFooterShapeByMessage = lastFooterShapeByMessage.filter { currentIds.contains($0.key) }
+            // Most snapshots only append. Avoid copying the bridges and
+            // rebuilding a second set of every message ID on those updates.
+            for id in cellBridges.keys.filter({ messageIndex[$0] == nil }) {
+                bridgeSheetSubs.removeValue(forKey: id)
+                cellBridges.removeValue(forKey: id)
+            }
+            for id in lastFooterShapeByMessage.keys.filter({ messageIndex[$0] == nil }) {
+                lastFooterShapeByMessage.removeValue(forKey: id)
+            }
 
             // Build items
             var newItems: [MessageListItem] = []
+            newItems.reserveCapacity(messages.count)
             let lastAssistantId = messages.last(where: { $0.role == .assistant })?.id
             var bubbleSides: [MessageListItem: BubbleSide] = [:]
             // Only visible conversation events advance the clock. The helper
             // transcript, tool internals and transient typing footer stay untimed.
             var times: [MessageListItem: (date: Date, isBot: Bool)] = [:]
             var waitingID: UUID?
+            var compactLoadingItems: [MessageListItem] = []
             if replyOnly { refreshPeerRows() }
             var timeline = ReplyTimeline()
             peerControlMessageIDs.removeAll(keepingCapacity: true)
@@ -365,6 +371,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 case .user, .compactDivider, .systemInfo:
                     let item = MessageListItem.wholeMessage(message.id)
                     newItems.append(item)
+                    if message.role == .systemInfo, message.isCompactLoading {
+                        compactLoadingItems.append(item)
+                    }
                     if replyOnly, message.role == .user {
                         times[item] = (message.timestamp, false)
                     }
@@ -399,7 +408,10 @@ extension CollectionViewMessageListV3.Coordinator {
                             nextRun += 1
                             newItems.append(.toolGroup(message.id, run.firstBlockId))
                             if expandedToolGroups.contains(run.key) {
-                                newItems.append(contentsOf: run.memberIds.map { .assistantBlock(message.id, $0) })
+                                for (offset, id) in run.memberIds.enumerated() {
+                                    blockIndex[id] = bi + offset
+                                    newItems.append(.assistantBlock(message.id, id))
+                                }
                             }
                             bi += run.memberIds.count
                             continue
@@ -413,6 +425,7 @@ extension CollectionViewMessageListV3.Coordinator {
                             continue
                         }
                         let block = blocks[bi]
+                        if blocks.count > 1 { blockIndex[block.id] = bi }
                         let item = MessageListItem.assistantBlock(message.id, block.id)
                         bi += 1
                         if block.kind == .text {
@@ -455,9 +468,18 @@ extension CollectionViewMessageListV3.Coordinator {
             // down (field crash: build 25, iOS 16.0.3, inside this apply). Keep
             // the first occurrence and log, so a data glitch costs one hidden
             // duplicate row instead of a crash.
-            newItems = Self.uniqueItems(newItems, caller: caller)
+            var sameItems = newItems == previousSnapshotIds
+            if !sameItems {
+                let rawCount = newItems.count
+                newItems = Self.uniqueItems(newItems, caller: caller)
+                if newItems.count != rawCount { sameItems = newItems == previousSnapshotIds }
+            }
+            let previousIndices = itemToIndex
+            let growingIds = Self.liveAssistantMessageIds(messages: messages, isProcessing: vm.isProcessing)
             let liveReply = replyOnly && vm.isProcessing ? Self.liveTailMessage(in: messages) : nil
             let captionID = liveReply?.hasWorkAfterReply == true ? liveReply?.id : nil
+            liveIdsMemo = vm.isProcessing ? (messages.last?.id, messages.count, growingIds) : nil
+            var streamingRanges: [Range<Int>] = []
 
             let groups = BubbleGroups(items: newItems, time: { times[$0] }) { bubbleSides[$0] }
             let previousGroups = bubbleGroups
@@ -480,7 +502,9 @@ extension CollectionViewMessageListV3.Coordinator {
                         note: "caller=\(caller) rm=\(oldSet.subtracting(newSet).count) ins=\(newSet.subtracting(oldSet).count) foldNew=\(foldsAdded) foldGone=\(foldsRemoved) foldDeferred=\(toolFolds.deferred) csH=\(Int(cv.contentSize.height))")
                 }
                 #endif
-                layout.updateCacheForSnapshot(oldIds: previousSnapshotIds, newIds: newItems)
+                if !sameItems {
+                    layout.updateCacheForSnapshot(oldIndexByItem: previousIndices, newIds: newItems)
+                }
 
                 // [T-ios-first-block-footer-gap] Collapse the footer the moment
                 // a turn's FIRST block appears.
@@ -572,14 +596,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 // Drop entries for messages no longer present so the map cannot
                 // grow without bound across a long session.
-                let liveIds = Set(messages.map(\.id))
-                lastBlockCountByMessage = lastBlockCountByMessage.filter { liveIds.contains($0.key) }
-
-                // [T-ios-earlier-stream-seed-freeze] New snapshot => block set
-                // / tool statuses may have changed, so the live-message memo
-                // must not be reused across it. This runs once per flush, not
-                // per cell.
-                streamGeneration &+= 1
+                for id in lastBlockCountByMessage.keys.filter({ messageIndex[$0] == nil }) {
+                    lastBlockCountByMessage.removeValue(forKey: id)
+                }
 
                 let cvWidth = viewController?.collectionView.bounds.width ?? 390
                 let effWidth = effectiveRowWidth(cvWidth)
@@ -588,13 +607,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 heightCacheHits = 0
                 heightCacheMisses = 0
                 heightMeasureSeconds = 0
-                // [T-stream-precalc-freeze] Messages that can still grow (the
-                // live turn, earlier turns with a running tool) - same rule as
-                // configureCell's seed exclusion. No precalc for their rows: any
-                // height known now is outgrown by the next chunk, and precalc is
-                // only rewritten when a snapshot applies.
-                let growingIds = Self.liveAssistantMessageIds(messages: messages, isProcessing: vm.isProcessing)
-                layout.resetTurnSpacingAfterIndices(joinedAfter: joinedAfter)
+                let interactiveEnabled = UserDefaults.standard.bool(forKey: PsycheUIOptions.key)
+                var turnsAfter: Set<Int> = []
                 for (i, item) in newItems.enumerated() {
                     let heading = bubbleGroups[item]?.headingHeight ?? 0
                     // [T-ios-scroll-decel-height-drift] Register the stable
@@ -606,8 +620,23 @@ extension CollectionViewMessageListV3.Coordinator {
                     // on every re-entry after the first measurement. NO new
                     // measurement happens here — we reuse the height UIKit
                     // already computed (see MessageListLayout.invalidationContext).
+                    // Build ranges from the final, deduplicated items. Include
+                    // measured rows too, and keep adjacent turns distinct.
+                    let messageID = Self.messageId(of: item)
+                    let isGrowing = !growingIds.isEmpty && (messageID.map(growingIds.contains) ?? false)
+                    if isGrowing, let messageID {
+                        if let last = streamingRanges.last, last.upperBound == i,
+                           Self.item(newItems[last.lowerBound], belongsTo: messageID) {
+                            streamingRanges[streamingRanges.count - 1] = last.lowerBound..<(i + 1)
+                        } else {
+                            streamingRanges.append(i..<(i + 1))
+                        }
+                    }
+                    // A growing reply is never seeded from a measured height.
+                    // Wait until it settles before hashing its entire text.
                     let contentKey = itemContentKey(for: item, messages: messages)
-                    layout.setContentKey(contentKey, at: i)
+                    let stableKey = isGrowing ? nil : stableHeightKey(for: item, messages: messages, interactiveEnabled: interactiveEnabled)
+                    layout.setSnapshotKeys(contentKey, stableKey: stableKey, at: i)
                     // Prepending or deleting history can move a divider onto an
                     // existing row. The layout is remapped; visible cells aren't yet.
                     if heading != (previousGroups[item]?.headingHeight ?? 0),
@@ -617,10 +646,6 @@ extension CollectionViewMessageListV3.Coordinator {
                         let path = IndexPath(item: oldIndex, section: 0)
                         (viewController?.collectionView?.cellForItem(at: path) as? SelfSizingCell)?.clearCachedHeight()
                     }
-                    // [T-scroll-estimate-fidelity] Link the row to its content
-                    // hash, so its measurement also feeds the cross-load memo.
-                    let stableKey = stableHeightKey(for: item, messages: messages)
-                    if let stableKey { layout.setStableHeightKey(stableKey, forContentKey: contentKey) }
 
                     // [T-ios-footer-hug] Content-aware spacing policy — must run
                     // BEFORE the cachedHeight guard below, or footers that
@@ -661,7 +686,7 @@ extension CollectionViewMessageListV3.Coordinator {
                        !messages[nextIndex].isQueued && !messages[nextIndex].awaitingHistoryEntry,
                        bubbleSides[item] == .incoming ||
                         (footerLayout?.showsUsage == true && i > 0 && bubbleSides[newItems[i - 1]] == .incoming) {
-                        layout.insertTurnSpacingAfter(i)
+                        turnsAfter.insert(i)
                     }
 
                     guard layout.cachedHeight(at: i) == nil else { continue }
@@ -669,7 +694,6 @@ extension CollectionViewMessageListV3.Coordinator {
                     // [T-stream-precalc-freeze] A row of a still-growing message
                     // keeps only an estimate (set below) and is measured live;
                     // drop any precalc an earlier snapshot left on this index.
-                    let isGrowing = Self.messageId(of: item).map { growingIds.contains($0) } ?? false
                     if isGrowing { layout.clearPrecalcHeight(at: i) }
 
                     // Re-entry seed: if we have a real measured height for this
@@ -729,7 +753,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     case .assistantBlock(let msgId, let blockId):
                         guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { continue }
                         let msg = messages[msgIdx]
-                        guard let block = msg.blocks.first(where: { $0.id == blockId }) else { continue }
+                        guard let block = indexedBlock(blockId, in: msg) else { continue }
 
                         switch block.kind {
                         case .text:
@@ -868,7 +892,7 @@ extension CollectionViewMessageListV3.Coordinator {
                                     let feats = "cjk=\(cjk ? 1 : 0)|nl=\(c.filter { $0 == "\n" }.count)|n=\(c.count)|att=\(msg.attachments.count)|inAtt=\(msg.inputAttachments.count)|tag=\(c.contains("<user-attached-files>") ? 1 : 0)"
                                     ScrollMetricsRecorder.shared.record(
                                         kind: "seed", idx: i, a: h,
-                                        key: Self.contentKey(for: item, messages: messages, messageIndex: messageIndex),
+                                        key: contentKey,
                                         src: "bubble", note: feats,
                                         tag: Self.stableCellTag(for: item, messages: messages, messageIndex: messageIndex))
                                 }
@@ -886,6 +910,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                 }
 
+                layout.setRowSpacing(joinedAfter: joinedAfter, turnsAfter: turnsAfter)
                 #if DEBUG
                 // [T-ios-listsessions-perf] One line per snapshot pass. This is
                 // the evidence the on-device run reads to confirm (or refute)
@@ -906,10 +931,14 @@ extension CollectionViewMessageListV3.Coordinator {
                 #endif
             }
 
-            // Rebuild item→index lookup
-            itemToIndex.removeAll(keepingCapacity: true)
-            for (i, item) in newItems.enumerated() {
-                itemToIndex[item] = i
+            if !sameItems {
+                itemToIndex = Dictionary(minimumCapacity: newItems.count)
+                for (i, item) in newItems.enumerated() {
+                    itemToIndex[item] = i
+                }
+                for item in previousSnapshotIds where itemToIndex[item] == nil {
+                    stableHeightKeyCache.removeValue(forKey: item)
+                }
             }
 
             // Track streaming cell ranges so layout doesn't adjust offset for
@@ -921,23 +950,6 @@ extension CollectionViewMessageListV3.Coordinator {
             // offset adjustment, or browse-mode hovering over it gets dragged
             // down by each flush's growth delta.
             if vm.isProcessing {
-                // [T-ios-earlier-stream-seed-freeze] Shared with the seed/memo
-                // exclusion in configureCell — these two had drifted (that one
-                // still tested only `messages.last`), which is what let a
-                // growing earlier message be frozen at a stale height. One
-                // rule, one implementation.
-                let streamingIds = Array(Self.liveAssistantMessageIds(messages: messages,
-                                                                     isProcessing: true))
-                var ranges: [Range<Int>] = []
-                for id in streamingIds {
-                    guard let start = newItems.firstIndex(where: { Self.item($0, belongsTo: id) }) else { continue }
-                    var end = start + 1
-                    while end < newItems.count, Self.item(newItems[end], belongsTo: id) {
-                        end += 1
-                    }
-                    ranges.append(start..<end)
-                }
-
                 // [T-ios-compacting-row-vanishes-on-scroll] The live
                 // "Compacting conversation… (N chars)" row counts as streaming
                 // too, even though it is a `systemInfo` row rather than an
@@ -961,13 +973,15 @@ extension CollectionViewMessageListV3.Coordinator {
                 // skip measuring. Scoped to rows still marked
                 // `isCompactLoading`, so a finished/failed/cancelled status row
                 // settles back to the cheap path immediately.
-                for msg in messages where msg.role == .systemInfo && msg.isCompactLoading {
-                    if let idx = newItems.firstIndex(of: .wholeMessage(msg.id)) {
-                        ranges.append(idx..<(idx + 1))
+                for item in compactLoadingItems {
+                    if let idx = itemToIndex[item] {
+                        streamingRanges.append(idx..<(idx + 1))
                     }
                 }
-                ranges.sort { $0.lowerBound < $1.lowerBound }
-                viewController?.messageListLayout?.streamingCellRanges = ranges
+                if !compactLoadingItems.isEmpty {
+                    streamingRanges.sort { $0.lowerBound < $1.lowerBound }
+                }
+                viewController?.messageListLayout?.streamingCellRanges = streamingRanges
             } else {
                 viewController?.messageListLayout?.streamingCellRanges = []
             }
@@ -989,7 +1003,7 @@ extension CollectionViewMessageListV3.Coordinator {
             defer { navigateToHistoryMessage() }
             // Skip diffable-data-source apply when items haven't changed —
             // avoids expensive UIKit cell creation/layout on redundant snapshots.
-            if newItems == previousSnapshotIds {
+            if sameItems {
                 // [T-fold-tool-notes] Same items, but a run's count or time may
                 // have changed under its row. Group rows have a fixed height,
                 // so a plain reconfigure is enough — no height invalidation.
@@ -1058,8 +1072,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 return
             }
-            let oldSet = Set(previousSnapshotIds)
-            let inserted = newItems.filter { !oldSet.contains($0) }
+            let inserted = newItems.filter { previousIndices[$0] == nil }
             previousSnapshotIds = newItems
 
             // Per-block dump of the last assistant message. `debug` rather than
@@ -1088,7 +1101,7 @@ extension CollectionViewMessageListV3.Coordinator {
             snapshot.appendSections([.main])
             snapshot.appendItems(newItems, toSection: .main)
             // [T-fold-tool-notes] Rows kept across this apply whose run changed.
-            let regroupedRows = (changedToolGroupItems + changedBubbles).filter { oldSet.contains($0) && snapshot.indexOfItem($0) != nil }
+            let regroupedRows = (changedToolGroupItems + changedBubbles).filter { previousIndices[$0] != nil && snapshot.indexOfItem($0) != nil }
             if !regroupedRows.isEmpty { snapshot.reconfigureItems(regroupedRows) }
             changedToolGroupItems = []
             // Suppress contentOffsetAdjustment during snapshot application so that
@@ -1142,7 +1155,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     if case .assistantBlock(let msgId, let blockId) = item,
                        let msgIdx = messageIndex[msgId],
                        msgIdx < messages.count,
-                       let block = messages[msgIdx].blocks.first(where: { $0.id == blockId }),
+                       let block = indexedBlock(blockId, in: messages[msgIdx]),
                        block.toolUseId != nil {
                         let toolName: String = switch block.kind {
                         case .shellTool: "shell_execute"

@@ -105,23 +105,27 @@ extension AIChatViewModel {
         }
     }
 
-    /// Recover original file content for a file_write tool from persisted ToolUse input.
-    static func recoverFileWriteContent(for toolUseId: String, in messages: [RawMessage]) -> String? {
-        for msg in messages {
-            for part in msg.parts {
-                if case .toolUse(let tu) = part, tu.toolUseId == toolUseId, tu.name == "file_write" {
-                    guard let data = tu.input.data(using: .utf8),
-                          let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          let content = dict["content"] as? String else { return nil }
-                    return content
-                }
-            }
+    /// Old file_write records contain the file in the call's input. Only
+    /// the first 200 lines are shown, even for multi-megabyte files.
+    static func fileWritePreview(input: String) -> String? {
+        guard let dict = try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any],
+              let content = dict["content"] as? String, !content.isEmpty else { return nil }
+        let bytes = content.utf8
+        var lines = 0
+        for index in bytes.indices where bytes[index] == 0x0A {
+            lines += 1
+            if lines == 200 { return String(decoding: bytes[..<index], as: UTF8.self) }
         }
-        return nil
+        return content
     }
 
     /// Apply tool results from a tool-result RawMessage onto an assistant ChatMessage's tool blocks.
-    static func applyToolResults(from raw: RawMessage, to assistant: ChatMessage, mediaResolver: (MediaRef) -> URL) {
+    /// The merge loop only appends blocks. Earlier, terminal calls cannot
+    /// consume another result, so the next row can resume at the cursor.
+    static func applyToolResults(
+        from raw: RawMessage, to assistant: ChatMessage,
+        mediaResolver: (MediaRef) -> URL, startingAt start: Int
+    ) -> Int {
         let toolResults: [ToolResult] = raw.parts.compactMap {
             if case .toolResult(let tr) = $0 { return tr }
             return nil
@@ -129,8 +133,10 @@ extension AIChatViewModel {
 
         // Find unapplied tool blocks (those still showing placeholder content)
         var resultIdx = 0
-        for block in assistant.blocks {
-            guard resultIdx < toolResults.count else { break }
+        var cursor = start
+        while resultIdx < toolResults.count && cursor < assistant.blocks.count {
+            let block = assistant.blocks[cursor]
+            cursor += 1
 
             let isToolBlock: Bool
             switch block.kind {
@@ -197,6 +203,7 @@ extension AIChatViewModel {
                 block.toolDuration = dur
             }
         }
+        return cursor
     }
 
 }

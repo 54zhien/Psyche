@@ -151,21 +151,18 @@ extension AIChatView {
     /// http(s)://) off the main thread. Caches in the shared
     /// `NativeMediaImageCache` using a fingerprint-derived key so
     /// in-place rewrites of local files are picked up on the next render.
-    private static func loadMarkdownImage(source: String, fingerprintKey: String) async -> UIImage? {
+    nonisolated private static func loadMarkdownImage(source: String, fingerprintKey: String) async -> UIImage? {
         let cacheKey = "gallery:\(fingerprintKey)"
         if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
             return cached
         }
         guard let url = URL(string: source) else { return nil }
-        let img: UIImage?
         if url.scheme == "psyche" {
-            guard let fileURL = resolvePsycheFileURLCached(url: url),
-                  let data = try? Data(contentsOf: fileURL) else { return nil }
-            img = downsampleImageData(data, maxPixelSize: 2048)
-        } else {
-            guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-            img = downsampleImageData(data, maxPixelSize: 2048)
+            guard let fileURL = resolvePsycheFileURLCached(url: url) else { return nil }
+            return await loadLocalPreview(fileURL, cacheKey: cacheKey)
         }
+        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        let img = downsampleImageData(data, maxPixelSize: 2048)
         if let img { NativeMediaImageCache.shared.set(img, for: cacheKey) }
         return img
     }

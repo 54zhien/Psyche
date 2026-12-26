@@ -106,7 +106,9 @@ extension AIChatViewModel {
     /// Runs from `loadSession` before the empty-session early return, so a
     /// fresh segment and a restored conversation use the same defaults.
     func hydrateBotContext(for sessionId: String) async {
+        let revision = sessionLoadRevision
         let session = await ChatStore.shared.getSession(sessionId)
+        guard sessionLoadRevision == revision, self.sessionId == sessionId, !Task.isCancelled else { return }
         cachedSessionModelId = session?.modelId ?? ""
         if session?.title != nil { titleGenAttempts = 3 }
         if let source = session?.source {
@@ -130,6 +132,7 @@ extension AIChatViewModel {
         var bot = BotStore.shared.bot(id: botId)
         if bot == nil {
             bot = await ChatStore.shared.getBot(botId)
+            guard sessionLoadRevision == revision, self.sessionId == sessionId, !Task.isCancelled else { return }
         }
         activeBotId = botId
         activeBotProfile = bot

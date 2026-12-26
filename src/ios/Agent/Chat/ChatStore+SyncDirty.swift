@@ -845,8 +845,8 @@ extension ChatStore {
                 if let session = getSession(sessionId), session.updatedAt >= date(record, "updatedAt") { break }
                 missing += 1
             case "MessageV2":
-                if let message = loadSingleMessage(id: record.id.id), message.sessionId == sessionId,
-                   messageUpdatedAt(id: record.id.id) >= date(record, "updatedAt") { break }
+                if let revision = messageRevision(id: record.id.id, sessionId: sessionId),
+                   revision >= date(record, "updatedAt") { break }
                 missing += 1
             case "CompactMarkerV2":
                 if let marker = getCompactMarker(id: record.id.id), marker.sessionId == sessionId { break }

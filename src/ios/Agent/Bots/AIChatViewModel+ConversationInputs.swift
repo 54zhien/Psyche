@@ -31,12 +31,10 @@ extension AIChatViewModel {
             var stored: [String: [ContentPart]] = [:]
             if !files.isEmpty {
                 let directory = Self.psycheUploadsDir(for: sid)
-                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let mounted = processAttachments(files, uploadsDir: directory,
-                    nowStr: ISO8601DateFormatter().string(from: bubble.timestamp)) { name in
-                    bubble.error = AppLocalized("Attachment unavailable") + " · " + name
-                }
-                guard mounted.metas.count == files.count else { return nil }
+                guard let mounted = await processAttachments(
+                    files, uploadsDir: directory, submittedAt: bubble.timestamp,
+                    onFailure: { bubble.error = AppLocalized("Attachment unavailable") + " · " + $0 }
+                ) else { return nil }
                 parts += mounted.parts
                 bubble.attachments = mounted.metas + pasted.metas
             }

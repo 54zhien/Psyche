@@ -346,15 +346,8 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
     /// orientations 5–8 are 90°-rotated, so displayed width/height swap.
     private static func probePixelSize(at url: URL) -> CGSize? {
         let opts = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, opts),
-              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, opts) as? [CFString: Any],
-              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
-              let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
-              w > 0, h > 0 else { return nil }
-        if let o = (props[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value, (5...8).contains(o) {
-            return CGSize(width: h, height: w)
-        }
-        return CGSize(width: w, height: h)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, opts) else { return nil }
+        return displayedImageSize(source)
     }
 
     /// [T-ios-image-squish-probe] Record a header-probed size and kick the
@@ -369,6 +362,11 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
     private static func probeAndPublishSize(at url: URL, canonicalSrc: String) {
         guard NativeMediaImageCache.shared.size(forSource: canonicalSrc) == nil else { return }
         guard let size = probePixelSize(at: url) else { return }
+        publishHeaderSize(size, canonicalSrc: canonicalSrc)
+    }
+
+    private static func publishHeaderSize(_ size: CGSize, canonicalSrc: String) {
+        guard NativeMediaImageCache.shared.size(forSource: canonicalSrc) == nil else { return }
         NativeMediaImageCache.shared.recordSize(size, forSource: canonicalSrc)
         imgLogger.info("[PsycheImage][Probe] header size=\(Int(size.width))x\(Int(size.height)) src=\(Self.shortSrc(canonicalSrc)) — publishing before full decode")
         DispatchQueue.main.async {
@@ -392,7 +390,7 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
         loadedFingerprint = fingerprint
         isLoading = false
         fileNotFound = false
-        imgLogger.info("[PsycheImage][Adopt] via=\(via) src=\(Self.shortSrc(canonicalSrc)) size=\(Int(image.size.width))x\(Int(image.size.height))")
+        imgLogger.verbose("[PsycheImage][Adopt] via=\(via) src=\(Self.shortSrc(canonicalSrc)) size=\(Int(image.size.width))x\(Int(image.size.height))")
         onLoad?()
         // Adoption grows the cell: placeholder bounds → image bounds. The
         // cell must re-measure even on the synchronous cache-hit path.
@@ -407,7 +405,7 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
         // `![img](foo.png)` or `![img](subdir/foo.png)` land here.
         let canonicalSrc = Self.canonicalizeMarkdownImageSource(source)
         if canonicalSrc != source {
-            imgLogger.info("[PsycheImage][Load] canonicalized src=\(Self.shortSrc(self.source)) → \(Self.shortSrc(canonicalSrc))")
+            imgLogger.verbose("[PsycheImage][Load] canonicalized src=\(Self.shortSrc(self.source)) → \(Self.shortSrc(canonicalSrc))")
         }
 
         // [T-ios-image-single-writer] Cache first, flags second — the shared
@@ -425,7 +423,7 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
         }
 
         guard loadedImage == nil, !isLoading else {
-            imgLogger.info("[PsycheImage][Load] skip src=\(Self.shortSrc(self.source)) alreadyLoaded=\(self.loadedImage != nil) isLoading=\(self.isLoading) — the in-flight completion or the next render's cache check will adopt")
+            imgLogger.verbose("[PsycheImage][Load] skip src=\(Self.shortSrc(self.source)) alreadyLoaded=\(self.loadedImage != nil) isLoading=\(self.isLoading) — the in-flight completion or the next render's cache check will adopt")
             return
         }
         // Reset fileNotFound so we don't spin; it will be set again if still missing.
@@ -457,7 +455,7 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
             fileNotFound = true
             return
         }
-        imgLogger.info("[PsycheImage][Load] dispatching async load src=\(Self.shortSrc(src)) isPsycheURL=\(isPsycheURL)")
+        imgLogger.verbose("[PsycheImage][Load] dispatching async load src=\(Self.shortSrc(src)) isPsycheURL=\(isPsycheURL)")
         // [T-ios-image-single-writer] Captured on the caller's (main) thread;
         // `displayTargetPixels` needs it off-main where UIScreen is off-limits.
         let screenScale = UIScreen.main.scale
@@ -465,27 +463,17 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
             var fileURL: URL?
             let img: UIImage?
             if let url = URL(string: src), url.scheme == "psyche" {
-                imgLogger.info("[PsycheImage][Load] resolving psyche:// URL src=\(Self.shortSrc(src)) host=\(url.host ?? "nil") path=\(url.path)")
+                imgLogger.verbose("[PsycheImage][Load] resolving psyche:// URL src=\(Self.shortSrc(src)) host=\(url.host ?? "nil") path=\(url.path)")
                 if let resolved = resolvePsycheFileURLForNativeText(url: url) {
-                    imgLogger.info("[PsycheImage][Load] psyche:// resolved to localPath=\(resolved.path)")
+                    imgLogger.verbose("[PsycheImage][Load] psyche:// resolved to localPath=\(resolved.path)")
                     fileURL = resolved
                     // [T-ios-image-squish-probe] Publish the true aspect ratio
                     // from the file header before paying for the full decode.
-                    Self.probeAndPublishSize(at: resolved, canonicalSrc: src)
-                    if let data = try? Data(contentsOf: resolved) {
-                        imgLogger.info("[PsycheImage][Load] read \(data.count) bytes from localPath=\(resolved.path)")
-                        // [T-ios-image-single-writer] Decode straight to display
-                        // size — the one and only decode this image gets.
-                        let downsampled = downsampleImageData(data, maxPixelSize: displayTargetPixels(for: data, screenScale: screenScale))
-                        if let downsampled {
-                            imgLogger.info("[PsycheImage][Load] downsample OK src=\(Self.shortSrc(src)) resultSize=\(downsampled.size.width)x\(downsampled.size.height)")
-                        } else {
-                            imgLogger.error("[PsycheImage][Load] downsample FAILED src=\(Self.shortSrc(src)) dataSize=\(data.count)")
-                        }
-                        img = downsampled
-                    } else {
-                        imgLogger.error("[PsycheImage][Load] Data(contentsOf:) FAILED localPath=\(resolved.path)")
-                        img = nil
+                    img = downsampleInlineImage(at: resolved, screenScale: screenScale) { size in
+                        Self.publishHeaderSize(size, canonicalSrc: src)
+                    }
+                    if img == nil {
+                        imgLogger.error("[PsycheImage][Load] local decode FAILED src=\(Self.shortSrc(src))")
                     }
                 } else {
                     imgLogger.warning("[PsycheImage][Load] resolvePsycheFileURLForNativeText returned nil src=\(Self.shortSrc(src))")
@@ -495,20 +483,22 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
                 img = try? await ChatImageLoader.load(url, inlineScale: screenScale)
             } else if let url = URL(string: src) {
                 // file URL or relative
-                imgLogger.info("[PsycheImage][Load] trying file/relative URL scheme=\(url.scheme ?? "nil") path=\(url.path)")
+                imgLogger.verbose("[PsycheImage][Load] trying file/relative URL scheme=\(url.scheme ?? "nil") path=\(url.path)")
                 fileURL = url
                 // [T-ios-image-squish-probe] Same early header probe as the
                 // psyche:// branch. HTTP(S) is deliberately NOT probed — a
                 // range-request header fetch isn't worth the complexity; the
                 // full download records the size as before.
-                Self.probeAndPublishSize(at: url, canonicalSrc: src)
-                if let data = try? Data(contentsOf: url) {
-                    imgLogger.info("[PsycheImage][Load] file loaded \(data.count) bytes src=\(Self.shortSrc(src))")
-                    img = downsampleImageData(data, maxPixelSize: displayTargetPixels(for: data, screenScale: screenScale))
+                if url.isFileURL {
+                    img = downsampleInlineImage(at: url, screenScale: screenScale) { size in
+                        Self.publishHeaderSize(size, canonicalSrc: src)
+                    }
+                } else if let data = try? Data(contentsOf: url) {
+                    img = downsampleInlineImage(data, screenScale: screenScale)
                 } else {
-                    imgLogger.warning("[PsycheImage][Load] file load FAILED src=\(Self.shortSrc(src))")
                     img = nil
                 }
+                if img == nil { imgLogger.warning("[PsycheImage][Load] file load FAILED src=\(Self.shortSrc(src))") }
             } else {
                 imgLogger.error("[PsycheImage][Load] cannot parse URL src=\(Self.shortSrc(src))")
                 img = nil
@@ -588,10 +578,10 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
         // updateAttachmentViews reuse path.
         AppLogger(category: "AttachHotPath").info("[IMG][MAKEVIEW] #\(self.makeViewCallCount) src=\(Self.shortSrc(self.source)) ptr=\(ObjectIdentifier(self).hashValue & 0xFFFFFF) hasImg=\(self.loadedImage != nil) width=\(String(format: "%.0f", width))")
         if let img = loadedImage {
-            imgLogger.info("[PsycheImage][MakeView] rendering LOADED image src=\(Self.shortSrc(self.source)) imgSize=\(img.size.width)x\(img.size.height) containerWidth=\(width)")
+            imgLogger.verbose("[PsycheImage][MakeView] rendering LOADED image src=\(Self.shortSrc(self.source)) imgSize=\(img.size.width)x\(img.size.height) containerWidth=\(width)")
             return makeImageView(img, width: width)
         } else {
-            imgLogger.info("[PsycheImage][MakeView] rendering PLACEHOLDER src=\(Self.shortSrc(self.source)) containerWidth=\(width) fileNotFound=\(self.fileNotFound) retriesRemaining=\(self.retriesRemaining)")
+            imgLogger.verbose("[PsycheImage][MakeView] rendering PLACEHOLDER src=\(Self.shortSrc(self.source)) containerWidth=\(width) fileNotFound=\(self.fileNotFound) retriesRemaining=\(self.retriesRemaining)")
             return makePlaceholderView(width: width)
         }
     }
@@ -606,7 +596,7 @@ final class ImageAttachment: NSTextAttachment, @unchecked Sendable {
         let aspect = img.size.height / max(img.size.width, 1)
         let maxH = UIScreen.main.bounds.height / 2
         let h = min(imgWidth * aspect, maxH)
-        imgLogger.info("[PsycheImage][MakeView] layout src=\(Self.shortSrc(self.source)) displayWidth=\(imgWidth) displayHeight=\(h) aspect=\(aspect) maxImageWidth=\(Self.maxImageWidth)")
+        imgLogger.verbose("[PsycheImage][MakeView] layout src=\(Self.shortSrc(self.source)) displayWidth=\(imgWidth) displayHeight=\(h) aspect=\(aspect) maxImageWidth=\(Self.maxImageWidth)")
 
         let shadowInset: CGFloat = Self.imageShadowInset
         // Container == the attachment box (image + shadow room on all sides).

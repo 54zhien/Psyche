@@ -165,20 +165,19 @@ extension AIChatViewModel {
 
     /// Stage the whole group before consuming a paste or publishing any
     /// attached files. A partial group must never reach a model.
-    private func stageQueueFiles(_ queued: [QueuedPrompt], in directory: URL, stamp: String)
-        -> [UUID: (parts: [AgentContentPart], metas: [AttachmentMeta])]? {
-        var staged: [UUID: (parts: [AgentContentPart], metas: [AttachmentMeta])] = [:]
+    private func stageQueueFiles(_ queued: [QueuedPrompt], in directory: URL) async -> [UUID: StagedAttachments]? {
+        let owner = sessionId
+        let stamp = Date()
+        var staged: [UUID: StagedAttachments] = [:]
         for prompt in queued where !prompt.attachments.isEmpty {
             var failed = ""
-            let files = processAttachments(prompt.attachments, uploadsDir: directory, nowStr: stamp) { failed = $0 }
-            guard files.metas.count == prompt.attachments.count else {
-                for existing in staged.values {
-                    for meta in existing.metas {
-                        let name = (meta.path as NSString).lastPathComponent
-                        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
-                    }
+            guard let files = await processAttachments(
+                prompt.attachments, uploadsDir: directory, submittedAt: stamp, onFailure: { failed = $0 }
+            ) else {
+                for existing in staged.values { existing.discard() }
+                if sessionId == owner {
+                    rejectQueuedBatch(queued, pastes: [], reason: AppLocalized("Attachment unavailable") + " · " + failed)
                 }
-                rejectQueuedBatch(queued, pastes: [], reason: AppLocalized("Attachment unavailable") + " · " + failed)
                 return nil
             }
             staged[prompt.id] = files
@@ -274,20 +273,15 @@ extension AIChatViewModel {
 
                 let sid = self.sessionId ?? "unknown"
                 let uploadsDir = Self.psycheUploadsDir(for: sid)
-                let isoFmt = ISO8601DateFormatter()
-                isoFmt.formatOptions = [.withInternetDateTime]
-                let nowStr = isoFmt.string(from: Date())
-                try? FileManager.default.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
-
-                guard let staged = self.stageQueueFiles(queued, in: uploadsDir, stamp: nowStr) else { break }
+                guard let staged = await self.stageQueueFiles(queued, in: uploadsDir) else { break }
                 var combinedParts: [AgentContentPart] = []
                 let originalPastes = self.pastedTexts
                 var drainPastedParts: [String: [ContentPart]] = [:]
                 for prompt in queued {
-                    if let (attParts, attMetas) = staged[prompt.id] {
-                        combinedParts.append(contentsOf: attParts)
+                    if let files = staged[prompt.id] {
+                        combinedParts.append(contentsOf: files.parts)
                         if let chatMsg = self.messages.first(where: { $0.queuedPromptId == prompt.id }) {
-                            chatMsg.attachments = attMetas
+                            chatMsg.attachments = files.metas
                             chatMsg.inputAttachments = []
                             // [T-ios-user-attach-mount-invalidate #182-followup] The
                             // mount above is an in-place +70pt/row content change on
@@ -455,21 +449,16 @@ extension AIChatViewModel {
         // Build combined parts from all queued prompts (text + attachments)
         let qSid = sessionId ?? "unknown"
         let qUploadsDir = Self.psycheUploadsDir(for: qSid)
-        let qIsoFormatter = ISO8601DateFormatter()
-        qIsoFormatter.formatOptions = [.withInternetDateTime]
-        let qNowStr = qIsoFormatter.string(from: Date())
-        try? FileManager.default.createDirectory(at: qUploadsDir, withIntermediateDirectories: true)
-
-        guard let staged = stageQueueFiles(queued, in: qUploadsDir, stamp: qNowStr) else { return .none }
+        guard let staged = await stageQueueFiles(queued, in: qUploadsDir) else { return .none }
         var qCombinedParts: [AgentContentPart] = []
         let originalPastes = pastedTexts
         var qPastedParts: [String: [ContentPart]] = [:]
         for prompt in queued {
-            if let (attParts, attMetas) = staged[prompt.id] {
-                qCombinedParts.append(contentsOf: attParts)
+            if let files = staged[prompt.id] {
+                qCombinedParts.append(contentsOf: files.parts)
                 // Update the corresponding ChatMessage so attachment thumbnails appear in the UI
                 if let chatMsg = messages.first(where: { $0.queuedPromptId == prompt.id }) {
-                    chatMsg.attachments = attMetas
+                    chatMsg.attachments = files.metas
                     chatMsg.inputAttachments = []
                     // [T-ios-user-attach-mount-invalidate] See the sibling drain site.
                     NotificationCenter.default.post(name: .psycheUserAttachmentsMounted, object: chatMsg.id)
@@ -543,11 +532,8 @@ extension AIChatViewModel {
         }
         // Cache markdown on the completed assistant message before starting a new one
         if msgIdx < messages.count {
-            for i in messages[msgIdx].blocks.indices {
-                if case .text = messages[msgIdx].blocks[i].kind, !messages[msgIdx].blocks[i].content.isEmpty {
-                    messages[msgIdx].blocks[i].cachedMarkdown = MarkdownContent(prepareMarkdownForRender(messages[msgIdx].blocks[i].content))
-                    cacheAttributedString(for: messages[msgIdx].blocks[i])
-                }
+            for block in messages[msgIdx].blocks where block.kind == .text {
+                cacheAttributedString(for: block)
             }
             // Clear "thinking" indicator + store usage on the just-finished assistant message
             messages[msgIdx].isAwaitingModelResponse = false

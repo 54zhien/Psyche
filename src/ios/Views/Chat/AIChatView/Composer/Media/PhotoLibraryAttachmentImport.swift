@@ -3,7 +3,7 @@
 //  Psyche - feeds assets picked in the floating photo library into the chat composer
 //
 //  Mirrors the old PhotosPicker placeholder pipeline: insert one `.loading`
-//  placeholder per selected asset in selection order, load all assets
+//  placeholder per selected asset in selection order, load a bounded batch
 //  concurrently off the main actor, and resolve each placeholder in place as
 //  its bytes arrive (success -> ready, failure -> failed). Send stays gated on
 //  `hasLoadingAttachments` until every asset settles.
@@ -15,9 +15,8 @@ import Photos
 extension AIChatViewModel {
     /// Imports the ordered selection from `PhotoLibraryFloatingSheet` into the
     /// composer. Images keep their original encoded bytes (HEIC/PNG/EXIF
-    /// preserved); videos are exported to a temporary file, copied into the
-    /// attachment cache by `finalizeVideoPlaceholder`, then the temp file is
-    /// removed. iCloud assets download on demand via `PhotoLibraryAssetLoader`.
+    /// preserved). Videos move from an app-owned export into the cache.
+    /// iCloud assets download on demand via `PhotoLibraryAssetLoader`.
     func importPhotoLibraryAssets(_ assets: [PHAsset]) {
         guard !assets.isEmpty else { return }
         struct PhotoImportJob {
@@ -38,40 +37,40 @@ extension AIChatViewModel {
                 originalDate: asset.creationDate
             )
         }
-        // Local capture so the concurrent loaders only touch the main actor
-        // through `MainActor.run` (same contract as the old PhotosPicker path).
         let vm = self
-
         Task {
             await withTaskGroup(of: Void.self) { group in
+                // Bound the number of original payloads waiting for disk I/O.
+                // Each completion admits one more asset, even if another is
+                // still downloading from iCloud.
+                let maxConcurrentImports = 3
+                var inFlight = 0
                 for job in jobs {
+                    if inFlight == maxConcurrentImports {
+                        _ = await group.next()
+                        inFlight -= 1
+                    }
+                    guard vm.attachments.contains(where: { $0.id == job.placeholderID }) else { continue }
+                    inFlight += 1
                     group.addTask {
                         if job.isVideo {
                             guard let url = await PhotoLibraryAssetLoader.exportVideo(for: job.asset) else {
-                                await MainActor.run { vm.markPlaceholderFailed(id: job.placeholderID) }
+                                await vm.markPlaceholderFailed(id: job.placeholderID)
                                 return
                             }
                             defer { try? FileManager.default.removeItem(at: url) }
-                            await MainActor.run {
-                                vm.finalizeVideoPlaceholder(
-                                    id: job.placeholderID,
-                                    from: url,
-                                    originalDate: job.originalDate
-                                )
-                            }
+                            await vm.finalizePickedAttachment(
+                                id: job.placeholderID, source: .videoExport(url), originalDate: job.originalDate
+                            )
                         } else {
                             guard let payload = await PhotoLibraryAssetLoader.loadImagePayload(for: job.asset) else {
-                                await MainActor.run { vm.markPlaceholderFailed(id: job.placeholderID) }
+                                await vm.markPlaceholderFailed(id: job.placeholderID)
                                 return
                             }
-                            await MainActor.run {
-                                vm.finalizeImagePlaceholder(
-                                    id: job.placeholderID,
-                                    data: payload.data,
-                                    fileExtension: payload.fileExtension,
-                                    originalDate: job.originalDate
-                                )
-                            }
+                            await vm.finalizePickedAttachment(
+                                id: job.placeholderID, source: .image(payload.data, fileExtension: payload.fileExtension),
+                                originalDate: job.originalDate
+                            )
                         }
                     }
                 }

@@ -761,7 +761,14 @@ struct HelperThumbnailView: View {
 // Used both for a delegate_task block reached inside ToolLiveSheet and for
 // a tapped agent callback cell (synthetic block, see AgentCallbackDetailTarget).
 struct HelperDetailCard: View {
+    private struct FactsKey: Equatable {
+        let childID: String?
+        let running: Bool
+        let active: Bool
+    }
+
     @ObservedObject var block: AssistantBlock
+    @Environment(\.scenePhase) private var scenePhase
     @State private var latestImagePath: String?
     /// [T-subagent-detail-rich] What the child's session shows of the run;
     /// nil until that session has been read (and when there is none).
@@ -821,13 +828,17 @@ struct HelperDetailCard: View {
                     SubAgentToolTimelineCard(digest: digest)
                 }
 
-                if let path = latestImagePath, let img = UIImage(contentsOfFile: path) {
-                    AgentDetailCard(title: AppLocalized("Latest screenshot"), icon: "photo") {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                if let path = latestImagePath {
+                    ToolFilePreview(url: URL(fileURLWithPath: path), read: ToolPreviewFile.image) { image in
+                        if let image {
+                            AgentDetailCard(title: AppLocalized("Latest screenshot"), icon: "photo") {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                            }
+                        }
                     }
                 }
 
@@ -912,18 +923,17 @@ struct HelperDetailCard: View {
         // fire - seen on a device as a timeline frozen at the moment the card
         // was opened while "Current tool" moved on. The task belongs to the
         // view's identity and survives the rebuilds.
-        .task(id: childId) {
+        // Restart once at completion for the final digest and on foregrounding.
+        .task(id: FactsKey(childID: childId, running: info.isRunning, active: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
             await loadChildFacts()
+            guard info.isRunning else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                if Task.isCancelled { break }
-                if HelperBlockInfo.parse(block).isRunning { await loadChildFacts() }
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+                catch { break }
+                guard !Task.isCancelled else { break }
+                await loadChildFacts()
             }
-        }
-        // The run ending is a change of the block, not of the timer: read the
-        // final figures once more so the chips and the timeline are complete.
-        .onChange(of: info.isRunning) { running in
-            if !running { Task { await loadChildFacts() } }
         }
     }
 
@@ -1182,6 +1192,7 @@ struct HelperDetailCard: View {
         // thumbnail must not move it into the user's own budget.
         let (vm, fresh) = ViewModelCache.shared.getOrCreate(for: childId, kind: .child)
         if fresh || vm.messages.isEmpty { await vm.loadSession() }
+        guard !Task.isCancelled else { return }
         let read = SubAgentRunDigest.make(child: vm)
         if read != digest { digest = read }
         for msg in vm.messages.reversed() where msg.role == .assistant {

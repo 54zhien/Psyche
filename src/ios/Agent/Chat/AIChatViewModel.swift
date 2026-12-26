@@ -88,7 +88,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// context sent to the model. Older images are replaced with a text
     /// placeholder (containing dimensions + byte size + persisted path) so
     /// they can be re-viewed via the `read_image` tool.
-    static let kImageContextKeepCount = 20
+    nonisolated static let kImageContextKeepCount = 20
 
     // MARK: - Image byte budgets (T-imgsize-13b7d81c, T-image-budget-base64)
     //
@@ -145,7 +145,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// on every request-budget pass, for a number this returns exactly.
     ///
     /// Mirrors Android's `ImageBudget.estimatedBase64Length`.
-    static func estimatedBase64Length(_ rawBytes: Int) -> Int {
+    nonisolated static func estimatedBase64Length(_ rawBytes: Int) -> Int {
         guard rawBytes > 0 else { return 0 }
         return ((rawBytes + 2) / 3) * 4
     }
@@ -161,7 +161,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// boundary through here.
     ///
     /// Mirrors Android's `ImageBudget.rawBytesForBase64Budget`.
-    static func rawBytesForBase64Budget(_ base64Budget: Int) -> Int {
+    nonisolated static func rawBytesForBase64Budget(_ base64Budget: Int) -> Int {
         guard base64Budget > 0 else { return 0 }
         return (base64Budget / 4) * 3
     }
@@ -170,12 +170,12 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// bytes (see `estimatedBase64Length`). 5 MB of wire payload is ~3.75 MB
     /// of decoded image, still comfortably above what the compressor ladder
     /// targets for a readable photo.
-    static let kPerImageMaxBytes = 5 * 1024 * 1024
+    nonisolated static let kPerImageMaxBytes = 5 * 1024 * 1024
 
     /// Hard ceiling across all inlined images in one user message.
     /// 5 MB under Anthropic's 30 MB request cap, leaving headroom for
     /// tool results and prior-turn attachments still in context.
-    static let kMessageImageMaxBytes = 25 * 1024 * 1024
+    nonisolated static let kMessageImageMaxBytes = 25 * 1024 * 1024
 
     /// Hard ceiling on cumulative inline-image bytes across the FULL
     /// request body (all messages, all tool results). When a long
@@ -1148,6 +1148,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// was nearly pinned on claude-haiku-4-5 — a model the session never used.
     @Published var selectedModel: LLMModel = .claudeHaiku45
     @Published var isLoadingSession = false
+    // A foreground open and a sync refresh may overlap during media reads.
+    var sessionLoadRevision: UInt = 0
     /// False until the FIRST loadSession() for this vm completes. Lets the view
     /// distinguish "entering the session, nothing rendered yet" (show the soft
     /// centered loading card) from every later reload — iCloud sync, compaction,

@@ -136,7 +136,8 @@ extension OpenAIAgentProvider {
                 var emittedTextStart = false
                 var hasToolCalls = false
                 // Track parallel tool calls by index: [index: (id, name, accumulatedJSON)]
-                var toolCallAccum: [Int: (id: String, name: String, json: String)] = [:]
+                var toolCallAccum: [Int: (id: String, name: String, json: String, occurrence: Int)] = [:]
+                var startsByID: [String: Int] = [:]
                 // Accumulate reasoning_content from thinking models (Kimi, DeepSeek, QwQ, etc.)
                 var reasoningContent = ""
                 // True once we've seen ANY reasoning field on the wire — even an empty
@@ -401,16 +402,19 @@ extension OpenAIAgentProvider {
                                     // New tool call start
                                     emittedTextStart = false
                                     hasToolCalls = true
-                                    toolCallAccum[index] = (id: id, name: name, json: "")
+                                    let occurrence = (startsByID[id] ?? 0) + 1
+                                    startsByID[id] = occurrence
+                                    toolCallAccum[index] = (id: id, name: name, json: "", occurrence: occurrence)
                                     continuation.yield(.contentBlockStart(.toolUse(id: id, name: name)))
                                     diagYieldedAnyContent = true
                                 }
 
-                                if let argDelta = fn["arguments"] as? String,
-                                   var entry = toolCallAccum[index] {
-                                    entry.json += argDelta
-                                    toolCallAccum[index] = entry
-                                    continuation.yield(.toolInputDelta(name: entry.name, accumulated: entry.json))
+                                if let argDelta = fn["arguments"] as? String {
+                                    toolCallAccum[index]?.json.append(argDelta)
+                                    if let entry = toolCallAccum[index] {
+                                        continuation.yield(.toolInputDelta(id: entry.id, name: entry.name,
+                                                                           fragment: argDelta, occurrence: entry.occurrence))
+                                    }
                                 }
                             }
                         }

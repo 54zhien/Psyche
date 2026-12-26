@@ -374,12 +374,11 @@ extension AIChatViewModel {
     /// AVSpeechSynthesizer automatically queues multiple speak() calls; the cloud
     /// player keeps its own ordered queue + synthesize pipeline.
     func speakQueued(_ rawText: String) {
-        // Strip emoji / non-speakable glyphs before TTS.
+        // Skip normalization of tool titles and long tails when playback
+        // is disabled, muted, or temporarily blocked by recording.
+        guard canSpeakNow else { return }
         let text = VoiceTextSanitizer.sanitize(rawText)
-        guard canSpeakNow, !text.isEmpty else {
-            VoiceLog.log("speakQueued SKIP — speakEnabled=\(speakEnabled) isCapturing=\(AudioSessionCoordinator.shared.isCapturing) empty=\(text.isEmpty)")
-            return
-        }
+        guard !text.isEmpty else { return }
         enqueueSpeech(text)
     }
 

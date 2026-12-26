@@ -260,8 +260,13 @@ extension CloudSyncEngine {
                     if let record = await self.buildCKRecord(type: dirty.recordType, id: dirty.recordId) {
                         records.append(record)
                     } else {
-                        // For Skills, nil may mean "not stable yet" — keep dirty for retry.
+                        // Messages with a failed payload and unstable Skills must remain dirty.
                         // For other types, nil means the record no longer exists — clear it.
+                        if dirty.recordType == "Message",
+                           await ChatStore.shared.sessionIdForMessage(dirty.recordId) != nil {
+                            logger.warning("[CloudSync] Message asset preparation failed; keeping dirty revision")
+                            continue
+                        }
                         if dirty.recordType == "Skill" {
                             let localExists = await MainActor.run { SkillStore.shared.skills.contains { $0.id == dirty.recordId } }
                             if localExists {

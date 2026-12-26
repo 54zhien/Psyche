@@ -344,14 +344,18 @@ struct AttachmentChip: View {
         .fixedSize()
     }
 
-    /// [T-ios-photo-pick-placeholder] Loading placeholder shown while the picked
-    /// photo's bytes load concurrently. No remove button — it resolves shortly.
+    /// A Files import can outlive the picker. Let the user drop a pending
+    /// document without waiting for the rest of a multi-selection to finish.
     private var loadingChip: some View {
-        ProgressView()
-            .controlSize(.small)
-            .frame(width: PsycheSpacing.s64, height: PsycheSpacing.s64)
-            .modifier(ComposerAttachmentTileSurface())
-            .accessibilityLabel(Text("Loading attachment: \(attachment.fileName)"))
+        ZStack(alignment: .topTrailing) {
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: PsycheSpacing.s64, height: PsycheSpacing.s64)
+                .modifier(ComposerAttachmentTileSurface())
+                .accessibilityLabel(Text("Loading attachment: \(attachment.fileName)"))
+            if attachment.kind == .document { removeButton }
+        }
+        .fixedSize()
     }
 
     /// [T-ios-photo-pick-placeholder] Error chip for a photo that failed to load.
@@ -436,6 +440,7 @@ struct AttachmentChip: View {
     }
 
     private func loadThumbnailIfNeeded() {
+        guard attachment.kind != .document else { return }
         let key = attachment.cacheURL.path
         if let cached = PsycheMediaCache.shared.thumbnail(for: key) {
             cachedImage = cached
@@ -811,12 +816,8 @@ struct UserAttachmentList: View {
                         return cached
                     }
                     guard let url = URL(string: meta.psycheURL),
-                          let fileURL = resolvePsycheFileURLCached(url: url),
-                          let data = try? Data(contentsOf: fileURL),
-                          let img = downsampleImageData(data, maxPixelSize: 2048)
-                    else { return nil }
-                    NativeMediaImageCache.shared.set(img, for: cacheKey)
-                    return img
+                          let fileURL = resolvePsycheFileURLCached(url: url) else { return nil }
+                    return await loadLocalPreview(fileURL, cacheKey: cacheKey)
                 },
                 // [T-image-save-original] Save / Copy / Share read the file itself.
                 source: .markdown(meta.psycheURL)

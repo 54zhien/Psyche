@@ -281,7 +281,9 @@ struct SelectableMarkdownView: UIViewRepresentable {
             context.coordinator.lastRenderedContentHash = nil
             context.coordinator.lastMarkdown = ""
         }
+        #if DEBUG
         let updateStart = CFAbsoluteTimeGetCurrent()
+        #endif
         context.coordinator.openURL = openURL
         textView.onTapBlank = onTapBlank
         textView.blankTapEligible = blankTapEligible
@@ -306,11 +308,11 @@ struct SelectableMarkdownView: UIViewRepresentable {
         // trigger the streaming + image re-layout problem). Skips noise from
         // pure-text blocks.
         let imgCacheN = context.coordinator.renderer.imageAttachmentCache.count
-        if imgCacheN > 0 {
+        if imgCacheN > 0, AppLogger.isVerboseEnabled {
             let prevLen = context.coordinator.lastMarkdown.count
             let curLen = markdown.count
             let isAppend = curLen > prevLen && markdown.hasPrefix(context.coordinator.lastMarkdown)
-            AppLogger(category: "AttachHotPath").info("[UPD] entry imgCache=\(imgCacheN) prevLen=\(prevLen) curLen=\(curLen) Δ\(curLen - prevLen) appendOnly=\(isAppend ? 1 : 0) fontChanged=\(fontChanged ? 1 : 0)")
+            AppLogger(category: "AttachHotPath").verbose("[UPD] entry imgCache=\(imgCacheN) prevLen=\(prevLen) curLen=\(curLen) Δ\(curLen - prevLen) appendOnly=\(isAppend ? 1 : 0) fontChanged=\(fontChanged ? 1 : 0)")
         }
 
         // [RotationTableFix] Detect (markdown unchanged + width changed) — the
@@ -501,19 +503,8 @@ struct SelectableMarkdownView: UIViewRepresentable {
             // ObjectIdentifier changes, and updateAttachmentViews rebuilds
             // every UIImageView. This is the smoking gun if it appears in
             // the streaming log stream.
-            let imgN = context.coordinator.renderer.imageAttachmentCache.count
-            let vidN = context.coordinator.renderer.videoAttachmentCache.count
-            let audN = context.coordinator.renderer.audioAttachmentCache.count
-            let codeN = context.coordinator.renderer.codeBlockAttachmentCache.count
-            let tailOld = String(oldMarkdown.suffix(40)).replacingOccurrences(of: "\n", with: "⏎")
-            let headNew = String(markdown.prefix(40)).replacingOccurrences(of: "\n", with: "⏎")
-            // [T-ios-reuse-cachewipe] `sameId=true` is the invariant this
-            // branch now guarantees: a wipe may only happen for content that
-            // kept its identity. A cross-message oldLen/newLen jump here
-            // means the identity check regressed.
-            let idStr = contentId?.uuidString.prefix(8) ?? "nil"
-            AppLogger(category: "AttachHotPath").info("[CACHE-WIPE] contentRewrite id=\(idStr) sameId=true — clearing img=\(imgN) vid=\(vidN) aud=\(audN) code=\(codeN) oldLen=\(oldMarkdown.count) newLen=\(markdown.count) oldTail=\"\(tailOld)\" newHead=\"\(headNew)\"")
             let renderer = context.coordinator.renderer
+            AppLogger(category: "AttachHotPath").verbose("[CACHE-WIPE] contentRewrite id=\(contentId?.uuidString.prefix(8) ?? "nil") sameId=true — clearing img=\(renderer.imageAttachmentCache.count) vid=\(renderer.videoAttachmentCache.count) aud=\(renderer.audioAttachmentCache.count) code=\(renderer.codeBlockAttachmentCache.count) oldLen=\(oldMarkdown.count) newLen=\(markdown.count)")
             renderer.imageAttachmentCache.removeAll()
             renderer.videoAttachmentCache.removeAll()
             renderer.audioAttachmentCache.removeAll()
@@ -530,7 +521,6 @@ struct SelectableMarkdownView: UIViewRepresentable {
             textView.clearAllAttachmentViews()
         }
 
-        let prepStart = CFAbsoluteTimeGetCurrent()
         // REPRO-FIX(2026-05-16): split off in-flight table tail before
         // markdown parsing. The plain suffix is appended below after
         // markdown rendering completes; it bypasses cmark entirely so no
@@ -546,33 +536,21 @@ struct SelectableMarkdownView: UIViewRepresentable {
         // rendered as a real table row.
         let _splitForUpdate = isFinalizedContent ? (prefix: markdown, plainSuffix: "") : splitStreamingTableTail(markdown)
         let _hasPlainSuffix = !_splitForUpdate.plainSuffix.isEmpty
-        let prepared = prepareMarkdownForRender(_splitForUpdate.prefix)
-        // If we split off a suffix, the prebuilt cache (which was rendered
-        // from the full markdown) no longer matches what we'll render —
-        // force a fresh MarkdownContent parse and skip cachedContent.
-        let content = (_hasPlainSuffix ? nil : cachedContent) ?? MarkdownContent(prepared)
-        let prepElapsed = (CFAbsoluteTimeGetCurrent() - prepStart) * 1000
-        // Image-related diagnostics — only walk the parsed block tree when
-        // the raw markdown actually contains image syntax. The block walk
-        // is O(N) over every node in every block, which on long messages
-        // becomes a measurable chunk of every updateUIView pass (and
-        // updateUIView runs on each SwiftUI body re-evaluation, so it
-        // multiplies during streaming and self-sizing measurement loops).
-        let imageMatches = markdown.ranges(of: /!\[([^\]]*)\]\(([^)]+)\)/)
-        if !imageMatches.isEmpty {
-            for match in imageMatches {
-                let matchStr = String(markdown[match])
-                imgLogger.info("[PsycheImage][StreamParse] image markdown found: \(matchStr)")
-            }
-            let imageBlockCount = content.blocks.flatMap { Self.collectImageNodes(from: $0) }.count
-            if imageBlockCount > 0 {
-                imgLogger.info("[PsycheImage][StreamParse] parsed \(imageBlockCount) image node(s) from \(content.blocks.count) block(s), markdownLen=\(markdown.count)")
+        // Cached parses and pre-rendered attributed strings already contain
+        // the prepared text. Only a cache miss needs regex passes and cmark.
+        lazy var content = (_hasPlainSuffix ? nil : cachedContent)
+            ?? MarkdownContent(prepareMarkdownForRender(_splitForUpdate.prefix))
+        if AppLogger.isVerboseEnabled, markdown.contains("![") {
+            let matches = markdown.ranges(of: /!\[([^\]]*)\]\(([^)]+)\)/)
+            if !matches.isEmpty {
+                let count = content.blocks.reduce(0) { $0 + Self.collectImageNodes(from: $1).count }
+                imgLogger.verbose("[PsycheImage][StreamParse] syntax=\(matches.count) images=\(count) blocks=\(content.blocks.count)")
             }
         }
 
         var hasher = Hasher()
         hasher.combine(cachedContent != nil ? cachedContent!.blocks.hashValue : markdown.hashValue)
-        hasher.combine(FontSettings.shared.scaledMessage(16.5))
+        hasher.combine(currentFontSize)
         let contentHash: Int = hasher.finalize()
         if contentHash == context.coordinator.lastRenderedContentHash {
             // [DIAG-RENDER-3] Content hash matches — skip re-render.
@@ -600,10 +578,8 @@ struct SelectableMarkdownView: UIViewRepresentable {
         #endif
         context.coordinator.lastRenderedContentHash = contentHash
 
-        let renderStart = CFAbsoluteTimeGetCurrent()
         let renderer = context.coordinator.renderer
         let attributed: NSAttributedString
-        let usedCache: Bool
         // [TablePathFix] When the prebuilt attributed string contains a
         // TableAttachment we must NOT use it — the cached path comes from
         // `AIChatViewModel.cacheAttributedString(for:)` which uses a fresh
@@ -617,24 +593,13 @@ struct SelectableMarkdownView: UIViewRepresentable {
         // [TableDiag]. Falling through to `coord.renderer.render` preserves
         // TableAttachment object identity across renders, so `update()`
         // works as intended and the layout manager sees the correct bounds.
-        let prebuiltHasTable: Bool = {
-            guard let prebuilt = cachedAttributedString, prebuilt.length > 0 else { return false }
-            var found = false
-            prebuilt.enumerateAttribute(.attachment, in: NSRange(location: 0, length: prebuilt.length), options: []) { value, _, stop in
-                if value is TableAttachment {
-                    found = true
-                    stop.pointee = true
-                }
-            }
-            return found
-        }()
         // REPRO-FIX(2026-05-16): when we split off an in-flight plain
         // suffix above, the prebuilt cache covers the wrong content —
         // bypass it and re-render so the appended suffix lives in the
         // current view's storage (the prebuilt was for the full markdown).
+        lazy var prebuiltHasTable = cachedAttributedString.map { Self.containsTable($0) } ?? false
         if let prebuilt = cachedAttributedString, !fontChanged, !prebuiltHasTable, !_hasPlainSuffix {
             attributed = prebuilt
-            usedCache = true
         } else {
             renderer.messageId = messageId
             renderer.blockId = blockId
@@ -652,7 +617,6 @@ struct SelectableMarkdownView: UIViewRepresentable {
             } else {
                 attributed = roomMentions?.decorate(renderedBody) ?? renderedBody
             }
-            usedCache = false
         }
         // Walk every inline image attachment so we can:
         //   1. patch `messageId` (the cached path via renderMarkdownBlocks
@@ -674,9 +638,7 @@ struct SelectableMarkdownView: UIViewRepresentable {
                 }
             }
         }
-        let renderElapsed = (CFAbsoluteTimeGetCurrent() - renderStart) * 1000
 
-        let assignStart = CFAbsoluteTimeGetCurrent()
         // [AttachHotPath] Append-only fast path: when the new attributed string
         // is a strict extension of what's already in textStorage, only replace
         // the tail. The prefix's glyphs / line fragments / attachment bounds
@@ -707,7 +669,7 @@ struct SelectableMarkdownView: UIViewRepresentable {
         }
 
         var fastPathTaken = false
-        var newAttachInTail = 0
+        var hasNewAttachment = false
         if let oldStorage = textView.textStorage as? NSTextStorage,
            oldStorage.length > 0,
            attributed.length > oldStorage.length {
@@ -724,8 +686,11 @@ struct SelectableMarkdownView: UIViewRepresentable {
             if Self.prefixesEqualIgnoringFontSubstitution(newPrefix, _oldPrefix) {
                 let tailRange = NSRange(location: prefixLen, length: 0)
                 let tail = attributed.attributedSubstring(from: NSRange(location: prefixLen, length: attributed.length - prefixLen))
-                tail.enumerateAttribute(.attachment, in: NSRange(location: 0, length: tail.length), options: []) { v, _, _ in
-                    if v != nil { newAttachInTail += 1 }
+                tail.enumerateAttribute(.attachment, in: NSRange(location: 0, length: tail.length), options: []) { v, _, stop in
+                    if v != nil {
+                        hasNewAttachment = true
+                        stop.pointee = true
+                    }
                 }
                 oldStorage.beginEditing()
                 oldStorage.replaceCharacters(in: tailRange, with: tail)
@@ -746,7 +711,6 @@ struct SelectableMarkdownView: UIViewRepresentable {
             context.coordinator.fadeTextView = textView
             context.coordinator.fadeAnimator.scheduleAnimation(for: revealRange, in: liveStorage)
         }
-        let assignElapsed = (CFAbsoluteTimeGetCurrent() - assignStart) * 1000
         textView.rawMarkdown = markdown
         textView.resetAttachmentRecoveryState()
         // [HangRepro] Record the full markdown just assigned to this
@@ -779,8 +743,6 @@ struct SelectableMarkdownView: UIViewRepresentable {
             }
         }
 
-        let layoutStart = CFAbsoluteTimeGetCurrent()
-        var ensureLayoutMs: Double = 0
         if fastPathTaken {
             // Prefix is already laid out. Don't ensureLayout the whole range —
             // TextKit will lay out the appended tail on demand. setNeedsLayout
@@ -793,7 +755,6 @@ struct SelectableMarkdownView: UIViewRepresentable {
             // even when the fast path is missed (e.g. a new attachment
             // appeared in the prefix), we no longer pay O(N) layout cost
             // synchronously on the main thread for the entire message.
-            let tEnsure = CFAbsoluteTimeGetCurrent()
             let containerSize = textView.textContainer.size
             let visibleRect: CGRect
             if textView.bounds.width > 1, textView.bounds.height > 1 {
@@ -808,26 +769,19 @@ struct SelectableMarkdownView: UIViewRepresentable {
             } else {
                 textView.setNeedsLayout()
             }
-            ensureLayoutMs = (CFAbsoluteTimeGetCurrent() - tEnsure) * 1000
         } else {
             textView.setNeedsLayout()
         }
         textView.invalidateIntrinsicContentSize()
         textView.setNeedsDisplay()
         textView.invalidateCellSizeIfNeeded()
-        let layoutElapsed = (CFAbsoluteTimeGetCurrent() - layoutStart) * 1000
-        // [WATCHDOG-DIAG] Log when updateUIView's ensureLayout runs long — this
-        // is the other hot site that can burn main-thread wall-clock time.
-        if ensureLayoutMs >= 50 || attributed.length >= 10_000 {
-        }
 
-        let attachStart = CFAbsoluteTimeGetCurrent()
         // When fast path was taken AND no new attachment was introduced in the
         // appended tail, existing attachment views' character indices are
         // unchanged, their boundingRects are stable, and we can skip the full
         // updateAttachmentViews enumeration. If a new attachment did appear
         // (rare during text streaming after an image), fall through to refresh.
-        let skipAttachUpdate = fastPathTaken && newAttachInTail == 0
+        let skipAttachUpdate = fastPathTaken && !hasNewAttachment
         if skipAttachUpdate {
             // No-op. Existing attachment views remain correctly placed.
         } else if textView.textContainer.size.width > 1 {
@@ -842,9 +796,8 @@ struct SelectableMarkdownView: UIViewRepresentable {
                 textView.invalidateCellSizeIfNeeded()
             }
         }
-        _ = (CFAbsoluteTimeGetCurrent() - attachStart) * 1000
-        let updateElapsed = (CFAbsoluteTimeGetCurrent() - updateStart) * 1000
         #if DEBUG
+        let updateElapsed = (CFAbsoluteTimeGetCurrent() - updateStart) * 1000
         // [T-scroll-jitter-fold-diag] Slow markdown updates (attributed text
         // swap, TextKit layout) — a candidate for scroll-time stalls.
         if updateElapsed >= 2, ScrollMetricsRecorder.shared.isEnabled {

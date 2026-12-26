@@ -556,15 +556,17 @@ final class UserAskCenter: ObservableObject {
     }
 
     static func toolResultExists(sessionId: String, toolUseId: String) async -> Bool {
-        await ChatStore.shared.loadMessages(sessionId: sessionId).contains { m in
-            m.parts.contains { if case .toolResult(let tr) = $0 { return tr.toolUseId == toolUseId }; return false }
-        }
+        let rows = await ChatStore.shared.storedToolRows(
+            sessionId: sessionId, matching: .result(toolUseId), selection: .latest
+        )
+        return !rows.isEmpty
     }
 
     private static func toolUseExists(sessionId: String, toolUseId: String) async -> Bool {
-        await ChatStore.shared.loadMessages(sessionId: sessionId).contains { m in
-            m.parts.contains { if case .toolUse(let tu) = $0 { return tu.toolUseId == toolUseId }; return false }
-        }
+        let rows = await ChatStore.shared.storedToolRows(
+            sessionId: sessionId, matching: .use(toolUseId), selection: .latest
+        )
+        return !rows.isEmpty
     }
 
     /// Write the saved assistant row (with the user_ask tool_use) so a
@@ -688,17 +690,7 @@ extension UserAskCenter {
 
     /// The stored tool_result of `toolUseId`, replaced by `output`.
     static func replaceToolResult(sessionId: String, toolUseId: String, output: String) async {
-        let messages = await ChatStore.shared.loadMessages(sessionId: sessionId)
-        guard let m = messages.first(where: { m in
-            m.parts.contains { if case .toolResult(let tr) = $0 { return tr.toolUseId == toolUseId }; return false }
-        }) else { return }
-        let parts: [ContentPart] = m.parts.map { part in
-            guard case .toolResult(let tr) = part, tr.toolUseId == toolUseId else { return part }
-            return .toolResult(ToolResult(toolUseId: tr.toolUseId, output: output, success: tr.success,
-                                          mediaRef: tr.mediaRef, snapshot: tr.snapshot, pageURL: tr.pageURL,
-                                          status: tr.status))
-        }
-        await ChatStore.shared.updateMessageParts(messageId: m.id, parts: parts)
+        await ChatStore.shared.replaceStoredToolResult(sessionId: sessionId, toolUseId: toolUseId, output: output)
     }
 }
 

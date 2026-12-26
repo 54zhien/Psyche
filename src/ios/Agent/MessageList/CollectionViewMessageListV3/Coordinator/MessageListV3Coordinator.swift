@@ -103,6 +103,7 @@ extension CollectionViewMessageListV3 {
 
         // === O(1) Lookup Indices ===
         var messageIndex: [UUID: Int] = [:]
+        var blockIndex: [UUID: Int] = [:]
         var itemToIndex: [MessageListItem: Int] = [:]
 
         // === Snapshot State ===
@@ -169,22 +170,9 @@ extension CollectionViewMessageListV3 {
         /// the near-O(n^2) sizeThatFits path, so there is no evidence it matters.
         var userBubbleHeightCache: [String: CGFloat] = [:]
 
-        /// [T-ios-earlier-stream-seed-freeze] Memo for
-        /// `liveAssistantIds(in:isProcessing:)`. `configureCell` runs per cell
-        /// and the underlying rule walks every message's blocks, so without
-        /// this the seed path would go O(cells x messages x blocks) on exactly
-        /// the busiest frames (mid-stream, many visible cells). Keyed by the
-        /// cheap (identity of last message, message count, isProcessing) tuple
-        /// — every transition that can change the answer moves at least one of
-        /// them, because a message becoming/ceasing to be live is always
-        /// accompanied by `isProcessing` flipping or the block set changing
-        /// within the same streaming generation, which `streamGeneration`
-        /// tracks.
-        var liveIdsMemo: (key: String, ids: Set<UUID>)?
-
-        /// Bumped whenever block content/status changes in a way that can flip
-        /// which messages are live, so `liveIdsMemo` recomputes.
-        var streamGeneration: Int = 0
+        /// Refreshed on every snapshot, including tool status changes with
+        /// unchanged item IDs. Cells in that snapshot share one live-set walk.
+        var liveIdsMemo: (last: UUID?, count: Int, ids: Set<UUID>)?
 
         // === Thinking Block Toggle ===
         var answerToggleSub: AnyCancellable?
@@ -316,14 +304,13 @@ extension CollectionViewMessageListV3 {
         // Declared here because extensions cannot hold stored properties. The
         // code these sat next to is in MessageListV3Coordinator+HeightEstimation.swift.
 
-        /// [T-scroll-estimate-fidelity] Content-hash key of a row for the
-        /// cross-load height memo, or nil for rows it does not cover. Only rows
-        /// whose height follows from their content alone: user messages
-        /// (text + attachment count), text blocks, thinking blocks (with their
-        /// expanded state). Tool cards and footers also depend on runtime state.
-        /// The hash is cached per row and redone only when the length changes,
-        /// so a streaming block does not rehash on every snapshot.
-        var stableHeightKeyCache: [MessageListItem: (signature: Int, key: String)] = [:]
+        /// Row IDs live for one load. Reuse the cross-load hash and the
+        /// interactive-layout decision until an input to either changes.
+        enum HeightSignature: Equatable {
+            case user(revision: Int, attachments: String, queued: Bool)
+            case reply(revision: Int, interactive: Bool)
+        }
+        var stableHeightKeyCache: [MessageListItem: (signature: HeightSignature, key: String?)] = [:]
 
         // MARK: Stored state of +Scroll  [split seam]
         // Declared here because extensions cannot hold stored properties. The

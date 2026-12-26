@@ -2,6 +2,16 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
+// Registration is process-wide. Swift initializes this immutable list
+// once, including when a history load and an SSE parser start together.
+// Each document still owns its parser and nodes.
+private let markdownExtensionNames: [String] = {
+    cmark_gfm_core_extensions_ensure_registered()
+    var names = ["autolink", "strikethrough", "tagfilter", "tasklist"]
+    if #available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *) { names.append("table") }
+    return names
+}()
+
 // MARK: - Block & Inline Node types (inlined from swift-markdown-ui)
 
 enum BlockNode: Hashable {
@@ -137,8 +147,14 @@ enum MarkdownMathExtractor {
     /// Extract math expressions, replacing them with placeholders.
     /// Returns the cleaned markdown and the list of extracted spans.
     static func extract(from markdown: String) -> (String, [MathSpan]) {
+        // Every supported math delimiter starts with '$' or '\'. Most replies
+        // need neither a Character array nor a per-character code mask.
+        guard markdown.utf8.contains(0x24) || markdown.utf8.contains(0x5C) else {
+            return (markdown, [])
+        }
         var spans: [MathSpan] = []
         var result = ""
+        result.reserveCapacity(markdown.utf8.count)
         let chars = Array(markdown)
         let count = chars.count
         var i = 0
@@ -870,7 +886,7 @@ extension UnsafeNode {
         _ markdown: String,
         body: (UnsafeNode) throws -> ResultType
     ) rethrows -> ResultType? {
-        cmark_gfm_core_extensions_ensure_registered()
+        let extensionNames = markdownExtensionNames
 
         // [T-strikethrough-syntax] Require a DOUBLE tilde for strikethrough.
         // cmark-gfm's strikethrough extension accepts a SINGLE `~` as a
@@ -880,14 +896,6 @@ extension UnsafeNode {
         // trigger strikethrough; a lone `~` stays literal — matching GFM.
         let parser = cmark_parser_new(CMARK_OPT_DEFAULT | CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE)
         defer { cmark_parser_free(parser) }
-
-        let extensionNames: Set<String>
-
-        if #available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *) {
-            extensionNames = ["autolink", "strikethrough", "tagfilter", "tasklist", "table"]
-        } else {
-            extensionNames = ["autolink", "strikethrough", "tagfilter", "tasklist"]
-        }
 
         for extensionName in extensionNames {
             guard let syntaxExtension = cmark_find_syntax_extension(extensionName) else {

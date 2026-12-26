@@ -1104,9 +1104,9 @@ final class ViewModelCache {
     /// just fetched; the child-session filter is applied here so every writer
     /// cannot forget it (child sessions are never move targets).
     static func noteSessionsLoaded(_ sessions: [ChatSession]) {
-        let visible = sessions.filter { !$0.isChild }
+        let visible = Array(sessions.lazy.filter { !$0.isChild }.prefix(MoveToSeedLimit))
         guard !visible.isEmpty else { return }   // never replace a good seed with nothing
-        recentSessionsSeed = Array(visible.prefix(MoveToSeedLimit))
+        recentSessionsSeed = visible
     }
 
     /// Cap on the stored seed. Matches the sheet's own `recentLimit`: holding

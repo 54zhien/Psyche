@@ -41,17 +41,18 @@ extension ChatStore {
     /// rows the old SQL's part_flags filter excluded.
     @discardableResult
     func updateStoredPreview(
-        sessionId: String, parts: [ContentPart], partsJSON: String,
+        sessionId: String, parts: [ContentPart], flags: Int,
         role: MessageRole, sortOrder: Int
     ) -> Bool {
-        let flags = Self.partFlags(for: parts)
         // Assistant rows qualify on text OR tool_use; user rows on text only.
         let qualifies = role == .assistant
             ? (flags & (Self.partFlagHasText | Self.partFlagHasToolUse)) != 0
             : (flags & Self.partFlagHasText) != 0
         guard qualifies else { return true }
-        if role == .user && (peerPreviewSessions.contains(sessionId)
-            || partsJSON.contains("psyche-peer-assignment") || partsJSON.contains("[From @")) {
+        if role == .user && (peerPreviewSessions.contains(sessionId) || parts.contains(where: { part in
+            guard case .text(let text) = part else { return false }
+            return text.contains("psyche-peer-assignment") || text.contains("[From @")
+        })) {
             for case .text(let text) in parts where !text.isEmpty {
                 let visible = RawMessage.stripSystemReminders(text).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !visible.isEmpty, !RawMessage.isInternalUserNudgeText(visible) else { continue }
@@ -65,9 +66,8 @@ extension ChatStore {
         }
         guard !peerPreviewSessions.contains(sessionId) else { return true }
 
-        // `partsJSON` is the string the caller just bound into the INSERT —
-        // reuse it rather than encoding `parts` a second time per message.
-        guard let preview = extractTextFromPartsJSON(partsJSON) else { return true }
+        // Avoid decoding the message we just encoded for the INSERT.
+        guard let preview = previewText(from: parts) else { return true }
 
         // `>=` for an assistant row (it wins ties), `>` for a user row (it must
         // be strictly newer to displace the assistant).

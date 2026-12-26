@@ -50,13 +50,12 @@ extension AIChatViewModel {
         }
         if let files = replacementAttachments, !files.isEmpty {
             let uploadsDir = Self.psycheUploadsDir(for: sid)
-            try? FileManager.default.createDirectory(at: uploadsDir, withIntermediateDirectories: true)
-            let staged = processAttachments(files, uploadsDir: uploadsDir, nowStr: ISO8601DateFormatter().string(from: Date())) { name in
-                self.errorMessage = AppLocalized("Attachment unavailable") + " · " + name
-            }
-            guard staged.metas.count == files.count else { return false }
-            prepared = staged
-            stagedURLs = staged.metas.map { uploadsDir.appendingPathComponent($0.fileName) }
+            guard let staged = await processAttachments(
+                files, uploadsDir: uploadsDir, submittedAt: Date(),
+                onFailure: { self.errorMessage = AppLocalized("Attachment unavailable") + " · " + $0 }
+            ) else { return false }
+            prepared = (staged.parts, staged.metas)
+            stagedURLs = staged.copied
             guard let first = tail.first, let source = await ChatStore.shared.loadSingleMessage(id: first),
                   source.sessionId == sid, source.role == .user, !source.parts.isEmpty else { return false }
             let newParts = await Self.storedParts(for: AgentMessage(role: .user, parts: staged.parts), sessionId: sid)

@@ -695,6 +695,8 @@ extension AIChatViewModel {
     /// The loop suspends here until the user dismisses the browser sheet.
     func waitIfBrowserTakeover() async {
         guard browserTakeoverActive else { return }
+        let owner = sessionId
+        let turn = botHandoffTurnId
         logger.info("[Takeover] Agent loop pausing for browser takeover")
         // [ContinuationDiag] (#181) This continuation has no timeout — if it is
         // never resumed the agent loop parks here forever and the user sees a
@@ -708,18 +710,17 @@ extension AIChatViewModel {
         logger.info("[ContinuationDiag] resumed browserTakeover after \(Int(Date().timeIntervalSince(diagStart) * 1000))ms")
         logger.info("[Takeover] Agent loop resumed from browser takeover")
 
+        guard !Task.isCancelled, owner == sessionId, turn == botHandoffTurnId else { return }
         // Take a screenshot so the agent sees what the user did during takeover
         let screenshotInput = BrowserActionInput(
             action: .screenshot, url: nil, selector: nil, text: nil,
             coordinateX: nil, coordinateY: nil, direction: nil, amount: nil,
             script: nil, userAgent: nil, maxDepth: nil, tabId: nil
         )
-        if let result = try? await browserTabPool.execute(action: screenshotInput, owner: sessionId),
-           let b64 = result.base64Image,
-           let data = Data(base64Encoded: b64) {
-            // [T-image-real-seams] File write + message: takeoverScreenshotMessage.
-            let timestamp = Int(Date().timeIntervalSince1970)
-            let msg = Self.takeoverScreenshotMessage(data, sessionId: sessionId, timestamp: timestamp)
+        if let result = try? await browserTabPool.execute(action: screenshotInput, owner: owner),
+           let b64 = result.base64Image, owner == sessionId, turn == botHandoffTurnId,
+           let msg = await ModelImagePreparation.shared.takeover(b64, sessionId: owner),
+           !Task.isCancelled, owner == sessionId, turn == botHandoffTurnId {
             // [T-image-gate #412] Stored like the loop's other app-injected
             // rows, so after a restart the model still has the screenshot it
             // was shown (the stored image is the gate's output, so the bytes
@@ -727,7 +728,8 @@ extension AIChatViewModel {
             // <system-reminder> and the image is not a picked attachment.
             let idx = agentHistory.count
             agentHistory.append(msg)
-            if let pid = await persistAgentMessage(msg), idx < agentHistory.count {
+            if let pid = await persistAgentMessage(msg), idx < agentHistory.count,
+               agentHistory[idx].anchorId == msg.anchorId {
                 agentHistory[idx].dbMessageId = pid
             }
         }
@@ -886,6 +888,12 @@ extension AIChatViewModel {
     }
 
     func clearChat() {
+        // A suspended history load must not repopulate the cleared transcript.
+        if isLoadingSession {
+            sessionLoadRevision &+= 1
+            hasCompletedInitialLoad = true
+            isLoadingSession = false
+        }
         messages.removeAll()
         agentHistory.removeAll()
         toolSnapshots.removeAll()
@@ -908,6 +916,18 @@ extension AIChatViewModel {
 
 // MARK: - Browser takeover screenshot [T-image-real-seams]
 
+extension ModelImagePreparation {
+    func takeover(_ base64: String, sessionId: String?) -> AgentMessage? {
+        guard !Task.isCancelled else { return nil }
+        return autoreleasepool {
+            guard let data = Data(base64Encoded: base64) else { return nil }
+            return AIChatViewModel.takeoverScreenshotMessage(
+                data, sessionId: sessionId, timestamp: Int(Date().timeIntervalSince1970)
+            )
+        }
+    }
+}
+
 // BEGIN TakeoverScreenshotMessage
 extension AIChatViewModel {
     /// The user message injected after a browser takeover: the screenshot is
@@ -917,7 +937,7 @@ extension AIChatViewModel {
     /// used to go out at full size). The caller stores the message (P-i4), so
     /// the note is a <system-reminder>: the stored row renders nothing on
     /// reload, as `isUserBubbleEntry` already treats it.
-    static func takeoverScreenshotMessage(_ data: Data, sessionId: String?, timestamp: Int) -> AgentMessage {
+    nonisolated static func takeoverScreenshotMessage(_ data: Data, sessionId: String?, timestamp: Int) -> AgentMessage {
         // Persist the takeover screenshot the same way browser_use
         // does so request-level budget elision can point the model
         // back at it via read_image.

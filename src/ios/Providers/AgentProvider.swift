@@ -302,9 +302,11 @@ enum AgentStreamEvent: @unchecked Sendable {
     case contentBlockStart(AgentBlockStart)
     /// Incremental text delta.
     case textDelta(String)
-    /// Tool input update (for streaming JSON preview).
-    /// `accumulated` is the full JSON so far, `name` is the tool name.
-    case toolInputDelta(name: String, accumulated: String)
+    /// Only the bytes since the previous update for this call. Sending the
+    /// whole prefix through AsyncThrowingStream would retain every version.
+    /// A provider multiplexing calls by index can distinguish simultaneous
+    /// calls with a repeated id by their one-based start occurrence.
+    case toolInputDelta(id: String, name: String, fragment: String, occurrence: Int? = nil)
     /// Tool call completed with final parsed arguments.
     case toolCallComplete(id: String, name: String, args: [String: Any], metadata: ToolCallMetadata?)
     /// Usage stats.

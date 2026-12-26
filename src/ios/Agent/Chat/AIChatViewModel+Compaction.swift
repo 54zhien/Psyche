@@ -1104,12 +1104,14 @@ extension AIChatViewModel {
         // When includesBoundary=true (compactAll), we don't need a real fkmId for
         // the marker, but we still need to locate the boundary in agentHistory to
         // size the compacted range.
-        let allRaw = await ChatStore.shared.loadMessages(sessionId: sessionId)
-        var firstKeptMessageId: String? = nil
-        if let bso = boundaryUIMsg.sourceSortOrder,
-           let rawMsg = allRaw.first(where: { $0.sortOrder == bso }) {
-            firstKeptMessageId = rawMsg.id
+        guard let order = await ChatStore.shared.compactionOrder(
+            sessionId: sessionId, boundary: boundaryUIMsg.sourceSortOrder
+        ) else {
+            appendSystemInfo("Cannot compact: message order unavailable.", icon: "arrow.down.right.and.arrow.up.left")
+            return
         }
+        guard self.sessionId == sessionId else { return }
+        var firstKeptMessageId = order.boundaryID
 
         // Fallback for in-session messages without sourceSortOrder: map UI →
         // agentHistory by scanning agentHistory in order for an entry whose role
@@ -1385,7 +1387,7 @@ extension AIChatViewModel {
             }
             while i >= 0 {
                 if let id = agentHistory[i].dbMessageId,
-                   allRaw.contains(where: { $0.id == id }) {
+                   order.orderByID[id] != nil {
                     lcmIdResolved = id
                     lcmHistoryIdx = i
                     break
@@ -1408,7 +1410,7 @@ extension AIChatViewModel {
         // see boundary fallbacks pointing past the live tail (= "everything
         // compacted, nothing kept" — graceful degradation, never overlap).
         // New builds (v2) ignore these and use lastCompactedMessageId only.
-        let legacyPastEndSortOrder = (allRaw.last?.sortOrder ?? 0) + 1
+        let legacyPastEndSortOrder = (order.last ?? 0) + 1
 
         let marker = CompactMarker(
             id: UUID().uuidString,
@@ -1455,8 +1457,8 @@ extension AIChatViewModel {
         // anchor row + everything before it become grayed history; everything
         // below stays active.
         let dividerInsertIdx: Int
-        if let lcmRaw = allRaw.first(where: { $0.id == lastCompactedMessageId }),
-           let uiIdx = messages.firstIndex(where: { $0.sourceSortOrder == lcmRaw.sortOrder }) {
+        if let anchorOrder = order.orderByID[lastCompactedMessageId],
+           let uiIdx = messages.firstIndex(where: { $0.sourceSortOrder == anchorOrder }) {
             dividerInsertIdx = uiIdx + 1
         } else if let bIdx = messages.firstIndex(where: { $0.id == chatMessageId }) {
             // Anchor's UI row not yet present (in-session messages without

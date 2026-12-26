@@ -789,6 +789,20 @@ extension ToolLiveSheet {
     }
 
     var browserContent: some View {
+        let blockID = block.id
+        let snapshot = browserSnapshot.flatMap { $0.blockID == blockID ? $0.image : nil }
+        let file = snapshot == nil ? block.imageFilePath.map { URL(fileURLWithPath: $0) } : nil
+        let active = scenePhase == .active && activeSheet == nil
+        return ToolFilePreview(url: file, read: ToolPreviewFile.image) { stored in
+            browserContent(image: snapshot ?? stored, original: file)
+        }
+        .task(id: active ? blockID : nil) {
+            guard active else { return }
+            await refreshBrowserSnapshots(for: blockID)
+        }
+    }
+
+    private func browserContent(image: UIImage?, original: URL?) -> some View {
         let action: String = {
             if case .browserTool(let a) = block.kind { return a }
             return ""
@@ -797,7 +811,7 @@ extension ToolLiveSheet {
         let script: String? = browserScriptFromArgs()
 
         return VStack(spacing: 0) {
-            if let img = browserSnapshot ?? block.imageFilePath.flatMap({ UIImage(contentsOfFile: $0) }) {
+            if let img = image {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         // Action + URL capsules
@@ -839,7 +853,15 @@ extension ToolLiveSheet {
                                 .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                             .contextMenu {
-                                Button { UIPasteboard.general.image = img } label: {
+                                Button {
+                                    if let original {
+                                        Task { @MainActor in
+                                            UIPasteboard.general.image = await loadOriginalImageFile(original) ?? img
+                                        }
+                                    } else {
+                                        UIPasteboard.general.image = img
+                                    }
+                                } label: {
                                     PsycheLabel("Copy Image", icon: .copy)
                                 }
                             }
@@ -884,11 +906,6 @@ extension ToolLiveSheet {
                     }
                     Spacer()
                 }
-            }
-        }
-        .onChange(of: block.imageFilePath) { path in
-            if let path, let img = UIImage(contentsOfFile: path) {
-                browserSnapshot = img
             }
         }
     }

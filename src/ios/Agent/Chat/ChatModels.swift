@@ -61,7 +61,12 @@ struct AttachmentMeta: Identifiable, Equatable {
 final class ChatMessage: Identifiable, ObservableObject {
     let id = UUID()
     let role: ChatMessageRole
-    @Published var content: String
+    // Runtime row keys only need to know that the text changed. Counting
+    // graphemes here would rescan every old message on each list snapshot.
+    private(set) var contentRevision = 0
+    @Published var content: String {
+        didSet { contentRevision &+= 1 }
+    }
     /// For assistant turns: ordered list of content blocks (text + tool calls)
     @Published var blocks: [AssistantBlock] = []
     /// Error that terminated this assistant turn (nil = no error).
@@ -600,7 +605,12 @@ final class AssistantBlock: Identifiable, ObservableObject {
     /// Keep the source row's clock even when history joins their blocks.
     let transcriptDate: Date
     @Published var kind: AssistantBlockKind
-    @Published var content: String
+    // Runtime row keys only need to know that the text changed. Counting
+    // graphemes here would rescan every old message on each list snapshot.
+    private(set) var contentRevision = 0
+    @Published var content: String {
+        didSet { contentRevision &+= 1 }
+    }
 
     @Published var toolStatus: ToolBlockStatus?
     /// Local file path for an image (e.g. browser screenshot).
@@ -662,6 +672,18 @@ final class AssistantBlock: Identifiable, ObservableObject {
         self.content = content
         self.toolStatus = toolStatus
         self.toolUseId = toolUseId
+    }
+
+    /// All text updates go through here so a previous revision's rendered
+    /// attributes cannot survive a changed tail, including same-length edits.
+    func setReplyText(_ text: String, parsed: MarkdownContent?) {
+        if content.utf8.count != text.utf8.count || !content.utf8.elementsEqual(text.utf8) {
+            if cachedAttributedString != nil { cachedAttributedString = nil }
+            content = text
+            cachedMarkdown = parsed
+        } else if cachedMarkdown == nil, let parsed {
+            cachedMarkdown = parsed
+        }
     }
 
     /// Concise one-line description for compact tool card display.

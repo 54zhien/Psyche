@@ -342,8 +342,8 @@ struct ToolLiveSheet: View {
         return false
     }
 
-    @State var browserSnapshot: UIImage?
-    @State var snapshotTimer: Timer?
+    @Environment(\.scenePhase) var scenePhase
+    @State var browserSnapshot: (blockID: UUID, image: UIImage)?
     @AppStorage(TerminalEntry.unlockedKey) var terminalUnlocked = false
     @State var showTerminal = false
 
@@ -485,12 +485,10 @@ struct ToolLiveSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(UIColor.systemGroupedBackground))
         .onAppear {
-            startBrowserTimer()
             if isLive && isCurrentShell { resourceMonitor.start() }
             PsycheOpenURLBroker.shared.toolSheetVisible = true
         }
         .onDisappear {
-            stopBrowserTimer()
             resourceMonitor.stop()
             PsycheOpenURLBroker.shared.toolSheetVisible = false
         }
@@ -568,5 +566,49 @@ struct ToolLiveSheet: View {
     private var isCurrentShell: Bool {
         if case .shellTool = block.kind { return true }
         return false
+    }
+}
+
+/// Tool updates and elapsed-time ticks can rebuild a sheet repeatedly.
+/// Read once for the current URL, and never show the previous step's data.
+struct ToolFilePreview<Value, Content: View>: View {
+    let url: URL?
+    let read: (URL) async -> Value?
+    @ViewBuilder let content: (Value?) -> Content
+    @State private var loaded: (url: URL, value: Value?)?
+
+    var body: some View {
+        Group {
+            if let url {
+                if let loaded, loaded.url == url {
+                    content(loaded.value)
+                } else {
+                    ProgressView()
+                }
+            } else {
+                content(nil)
+            }
+        }
+        .task(id: url) {
+            guard let url else { loaded = nil; return }
+            guard loaded?.url != url else { return }
+            let value = await read(url)
+            guard !Task.isCancelled else { return }
+            loaded = (url, value)
+        }
+    }
+}
+
+// Nonisolated async reads run off the UI actor. Only an explicit Copy
+// action needs a full-resolution bitmap.
+enum ToolPreviewFile {
+    static func image(_ url: URL) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        return downsampleImageFile(url)
+    }
+
+    static func text(_ url: URL) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
     }
 }

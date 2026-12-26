@@ -105,6 +105,9 @@ actor VoiceCorrectionDB {
         exec(db: handle, "PRAGMA synchronous = NORMAL")
 
         try runMigrations(db: handle)
+        // Cover existing v1 stores as well as new ones. A failed optional
+        // index must not prevent the dictionary from opening.
+        exec(db: handle, "CREATE INDEX IF NOT EXISTS idx_vocab_term_locale ON typed_vocabulary(term, locale)")
         return handle
     }
 
@@ -597,11 +600,18 @@ actor VoiceCorrectionDB {
         }
     }
 
+    // Shared by the builder and the store. Configure once, then only read it.
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
     static func dayKey(from timestamp: Double) -> String {
         guard timestamp > 0 else { return "" }
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date(timeIntervalSince1970: timestamp))
+        return dayFormatter.string(from: Date(timeIntervalSince1970: timestamp))
     }
 
     static func todayKey() -> String { dayKey(from: Date().timeIntervalSince1970) }

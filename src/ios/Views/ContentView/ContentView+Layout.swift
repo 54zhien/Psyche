@@ -66,7 +66,7 @@ extension ContentView {
         .overlay {
             HomeInboxPresentation(
                 isPresented: showHomeInbox,
-                sessions: sessions,
+                sessionIndex: homeSessions,
                 onDismiss: { showHomeInbox = false },
                 onOpenBot: { botId in
                     guard let bot = botStore.bot(id: botId) else { return }

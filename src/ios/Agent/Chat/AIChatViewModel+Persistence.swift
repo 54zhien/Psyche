@@ -44,7 +44,7 @@ extension AIChatViewModel {
     /// without going through reloadMessagesFromDB. Without one shared
     /// implementation, the two writers can disagree and the reorder
     /// detector trips on every iCloud fetch after a send.
-    static func computeOrderHash(of messages: [RawMessage]) -> Int {
+    nonisolated static func computeOrderHash(of messages: [RawMessage]) -> Int {
         var hasher = Hasher()
         for m in messages {
             hasher.combine(m.id)
@@ -113,9 +113,12 @@ extension AIChatViewModel {
             logger.info("[ReloadTrace] DEFER reason=\(reason) sid=\(sessionId.prefix(8)) — canResume with unpersisted candidate (blocks=\(candidate.blocks.count) > committed=\(self.committedBlockCount)); not overwriting in-memory interrupted content")
             return
         }
-        let dbMessages = await ChatStore.shared.loadMessages(sessionId: sessionId)
+        // The reload decision only depends on row identity and ordering.
+        // Leave parts, tool JSON and reasoning in the database until a reload.
+        guard let baseline = await ChatStore.shared.messageOrderBaseline(sessionId: sessionId),
+              self.sessionId == sessionId else { return }
         // [T-stream-empty-banner-trace race fix] Re-check after the
-        // `await loadMessages` suspension: a `send()` invocation
+        // baseline query: a `send()` invocation
         // queued just behind us on the main thread can have flipped
         // `isProcessing` to true and appended a placeholder assistant
         // message while we were waiting on disk I/O. If we proceed
@@ -127,20 +130,20 @@ extension AIChatViewModel {
         // assistant to attach the error to, so it falls back to
         // `vm.errorMessage`). Punt to the idle-drain path which will
         // pick this up after `isProcessing` returns to false.
-        if isProcessing || isCompacting {
+        if isProcessing || isCompacting || isTruncatingForRetry {
             self.pendingSyncReloadOnIdle = true
-            logger.info("[ReloadTrace] DEFER-AFTER-AWAIT reason=\(reason) sid=\(sessionId.prefix(8)) isProcessing=\(self.isProcessing) isCompacting=\(self.isCompacting) — race detected after loadMessages await, will reload on idle")
+            logger.info("[ReloadTrace] DEFER-AFTER-AWAIT reason=\(reason) sid=\(sessionId.prefix(8)) isProcessing=\(self.isProcessing) isCompacting=\(self.isCompacting) — race detected after baseline query, will reload on idle")
             return
         }
-        let lastDbSortOrder = dbMessages.last?.sortOrder ?? 0
-        let dbCount = dbMessages.count
+        let lastDbSortOrder = baseline.last ?? 0
+        let dbCount = baseline.count
         // Reload when new messages exist beyond our baseline. The second condition
         // handles synced sessions that were initially empty (lastKnownDbSortOrder == 0)
         // — messages arriving via iCloud should trigger a reload in that case too.
         // Also reload when messages were removed (e.g. retry deletion propagated from
         // another device) — detected by DB count being less than the known baseline.
         let hasNewMessages = lastDbSortOrder > lastKnownDbSortOrder
-        let wasEmptyNowHasMessages = lastKnownDbSortOrder == 0 && !dbMessages.isEmpty && messages.count <= 1
+        let wasEmptyNowHasMessages = lastKnownDbSortOrder == 0 && dbCount > 0 && messages.count <= 1
         let hasRemovedMessages = dbCount < lastKnownDbCount
         // Detect a silent sort_order rewrite by another sync path (e.g.
         // iCloud HEAL when LWW skipped the message but sort_order
@@ -148,7 +151,7 @@ extension AIChatViewModel {
         // in-memory ChatMessage array stays in the old order forever
         // because lastDbSortOrder is unchanged. Hash the sequence of
         // (id, sortOrder) pairs and compare against the last seen.
-        let hash = Self.computeOrderHash(of: dbMessages)
+        let hash = baseline.hash
         let hasReorderedMessages = hash != lastKnownDbOrderHash && lastKnownDbOrderHash != 0
         if hasNewMessages || wasEmptyNowHasMessages || hasRemovedMessages || hasReorderedMessages {
             let branch: String
@@ -157,9 +160,7 @@ extension AIChatViewModel {
             else if wasEmptyNowHasMessages { branch = "wasEmptyNowHasMessages" }
             else { branch = "hasNewMessages" }
             logger.info("[ReloadTrace] LOAD reason=\(reason) branch=\(branch) sid=\(sessionId.prefix(8)) dbCount=\(dbCount) knownCount=\(self.lastKnownDbCount) lastDB=\(lastDbSortOrder) lastKnown=\(self.lastKnownDbSortOrder) uiMsgs=\(self.messages.count) hashDiff=\(hash != self.lastKnownDbOrderHash)")
-            lastKnownDbSortOrder = lastDbSortOrder
-            lastKnownDbCount = dbCount
-            lastKnownDbOrderHash = hash
+            // Only a completed restore can publish the new baseline.
             await loadSession()
         } else {
             logger.info("[ReloadTrace] SKIP-LOAD reason=\(reason) sid=\(sessionId.prefix(8)) dbCount=\(dbCount) lastDB=\(lastDbSortOrder) hashSame=\(hash == self.lastKnownDbOrderHash)")

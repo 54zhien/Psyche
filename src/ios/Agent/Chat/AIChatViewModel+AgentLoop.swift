@@ -117,9 +117,12 @@ extension AIChatViewModel {
         // triggered by a new user message send or a retry.
         let _diagRound = Self.bumpDiagRound()
         AppLogger(category: "RoundMarker").warning("══════════════ ROUND BEGIN \(_diagRound) ══════════════ vm=\(self.vmInstanceId) session=\(self.sessionId ?? "nil") history=\(self.agentHistory.count) resuming=\(existingMsgIdx != nil)")
-        defer { AppLogger(category: "RoundMarker").warning("══════════════ ROUND END \(_diagRound) ════════════════ vm=\(self.vmInstanceId) session=\(self.sessionId ?? "nil") history=\(self.agentHistory.count) estimated ~\(self.estimateContextTokens()) tokens") }
         logger.info("🔄SESSION [vm=\(self.vmInstanceId)] runAgentLoop START session=\(self.sessionId ?? "nil") history=\(self.agentHistory.count) resuming=\(existingMsgIdx != nil)")
-        defer { logger.info("🔄SESSION [vm=\(self.vmInstanceId)] runAgentLoop END session=\(self.sessionId ?? "nil") history=\(self.agentHistory.count) estimated ~\(self.estimateContextTokens()) tokens") }
+        defer {
+            let estimate = contextEstimateForLog()
+            logger.info("🔄SESSION [vm=\(self.vmInstanceId)] runAgentLoop END session=\(self.sessionId ?? "nil") history=\(self.agentHistory.count)\(estimate)")
+            AppLogger(category: "RoundMarker").warning("══════════════ ROUND END \(_diagRound) ════════════════ vm=\(self.vmInstanceId) session=\(self.sessionId ?? "nil") history=\(self.agentHistory.count)\(estimate)")
+        }
         // [WP-4] A turn in a Bot's active segment bumps that Bot to the top of
         // the roster (ChatStore orders by updated_at after Main/pinned).
         if let botId = activeBotId {
@@ -338,8 +341,7 @@ extension AIChatViewModel {
         var turnUsage = TokenUsage()
 
         // Log context baseline for offload diagnostics
-        let estimatedTokens = estimateContextTokens()
-        logger.info("📐 Context baseline: agentHistory=\(self.agentHistory.count) msgs, estimated ~\(estimatedTokens) tokens, turnUsage.latestContextTokens=\(turnUsage.latestContextTokens) (model window: \(ProviderConfigStore.shared.entry(for: entry.id)?.model.contextWindowTokens ?? 0))")
+        logger.info("📐 Context baseline: agentHistory=\(self.agentHistory.count) msgs\(contextEstimateForLog()), turnUsage.latestContextTokens=\(turnUsage.latestContextTokens) (model window: \(ProviderConfigStore.shared.entry(for: entry.id)?.model.contextWindowTokens ?? 0))")
 
         // Safety: scan the entire agentHistory for assistant messages with tool_use
         // that lack corresponding tool_result messages. This can happen when:
@@ -1013,9 +1015,7 @@ extension AIChatViewModel {
                 turnCount -= 1
                 continue loopLabel
             }
-            let dispatchInputTokens = recordContextDispatch(history: contextHistory, model: activeModel)
-            logger.info("[CtxMeter] dispatch model=\(activeModel.id) estimate=\(self.lastDispatchEstimate) ratio=\(String(format: "%.3f", self.lastDispatchRatio)) predicted=\(dispatchInputTokens) maxTokens=\(self.dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: dispatchInputTokens))")
-            contextHistory = applyRequestImageBudget(contextHistory)
+            let requestHistory = try await applyRequestImageBudget(contextHistory)
             // [T-msgidx-oob] Re-resync before subscripting. The loop-top resync
             // (~line 4698) is not sufficient for this site: the in-loop
             // compaction guard above runs `await compactBefore(...)` in between,
@@ -1032,6 +1032,13 @@ extension AIChatViewModel {
                 logger.warning("🔀STREAM round-start: msgIdx resynced → \(resynced) (count=\(messages.count))")
                 msgIdx = resynced
             }
+            if conversationInputs.hasNewInput && messages[msgIdx].isUnanswered {
+                turnCount -= 1
+                continue loopLabel
+            }
+            let dispatchInputTokens = recordContextDispatch(history: contextHistory, model: activeModel)
+            logger.info("[CtxMeter] dispatch model=\(activeModel.id) estimate=\(self.lastDispatchEstimate) ratio=\(String(format: "%.3f", self.lastDispatchRatio)) predicted=\(dispatchInputTokens) maxTokens=\(self.dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: dispatchInputTokens))")
+            contextHistory = requestHistory
             // [T-fold-at-request-end] The blocks already there before this
             // request; whatever is new at its end is what it produced (each
             // request starts a fresh text block, so its text never lands in
@@ -1167,6 +1174,9 @@ extension AIChatViewModel {
                         model: retryLogModelLabel(entryId: activeEntryId)
                     ), key: retryLogKey)
                     logger.error("🔁STREAM empty after \(tailIsToolResult ? "tool result" : "agent callback") — injecting <system-reminder> and retrying one round")
+                    let reminderHistory = try await applyRequestImageBudget(
+                        tailIsToolResult ? historyWithEmptyToolResultReminder() : historyWithEmptyCallbackReminder()
+                    )
                     // [T-msgidx-oob] Re-resync before subscripting: the stream
                     // we just consumed is a suspension point, so `messages` may
                     // have been mutated meanwhile (iCloud inbound rebuild,
@@ -1185,7 +1195,6 @@ extension AIChatViewModel {
                         logger.warning("🔁STREAM empty-reminder: msgIdx resynced → \(resynced) (count=\(messages.count))")
                         msgIdx = resynced
                     }
-                    let reminderHistory = applyRequestImageBudget(tailIsToolResult ? historyWithEmptyToolResultReminder() : historyWithEmptyCallbackReminder())
                     let reminderStream: AsyncThrowingStream<AgentStreamEvent, Error>
                         reminderStream = try await streamWithAutoRetry(
                             provider: provider,
@@ -1263,8 +1272,9 @@ extension AIChatViewModel {
                     reason: Self.retryLogReason(streamError),
                     model: retryLogModelLabel(entryId: activeEntryId)
                 ), key: retryLogKey)
-                    // Re-resync after the MainActor.run above before the next
-                    // messages[msgIdx] read in the retry call.
+                    let retryHistory = try await applyRequestImageBudget(effectiveAgentHistory())
+                    // The image stage may suspend. Re-resolve the bubble before
+                    // reading messages[msgIdx] for the retry.
                     guard let resynced = messages.firstIndex(where: { $0.id == runMsgId }) else {
                         logger.error("🔁STREAM autoRetry path: assistant message id=\(runMsgId) vanished post-await (count=\(messages.count)) — aborting retry")
                         throw streamError
@@ -1272,7 +1282,7 @@ extension AIChatViewModel {
                     msgIdx = resynced
                         let retryStream = try await streamWithAutoRetry(
                             provider: provider,
-                            messages: applyRequestImageBudget(effectiveAgentHistory()),
+                            messages: retryHistory,
                             systemPrompt: userSystemPrompt,
                             tools: tools,
                             maxTokens: dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: dispatchInputTokens),
@@ -1305,6 +1315,11 @@ extension AIChatViewModel {
             let bridgeEchoRemainder = RawMessage.strippingInternalBridgeEcho(streamResult.assistantText)
             let droppedBridgeEcho = bridgeEchoRemainder != nil
             let assistantText = bridgeEchoRemainder ?? streamResult.assistantText
+            // The stream parsed its exact tail off-main. A stripped bridge
+            // echo is different source text and needs its own parse.
+            let finalMarkdown: MarkdownContent? = droppedBridgeEcho
+                ? (assistantText.isEmpty ? nil : MarkdownContent(prepareMarkdownForRender(assistantText)))
+                : streamResult.parsedAssistantText
             if droppedBridgeEcho {
                 logger.warning("[Bridge] model echoed a bridge text (\(streamResult.assistantText.count) chars) — dropped, kept \(assistantText.count) chars after it")
             }
@@ -1367,7 +1382,7 @@ extension AIChatViewModel {
                     msgIdx: msgIdx,
                     blockIdx: textBlockIdx,
                     text: assistantText,
-                    parsedMarkdown: MarkdownContent(prepareMarkdownForRender(assistantText)),
+                    parsedMarkdown: finalMarkdown,
                     cacheAttributedString: true,
                     requestScroll: true
                 )
@@ -1431,7 +1446,7 @@ extension AIChatViewModel {
                         msgIdx: msgIdx,
                         blockIdx: echoIdx,
                         text: assistantText,
-                        parsedMarkdown: MarkdownContent(prepareMarkdownForRender(assistantText)),
+                        parsedMarkdown: finalMarkdown,
                         cacheAttributedString: true,
                         requestScroll: false
                     )
@@ -1451,22 +1466,16 @@ extension AIChatViewModel {
             // Build assistant content for agentHistory — only new blocks from this iteration
             var assistantParts: [AgentContentPart] = []
             let allBlocks = messages[msgIdx].blocks
-            for i in min(committedBlockCount, allBlocks.count)..<allBlocks.count {
-                let block = allBlocks[i]
-                if case .text = block.kind {
-                    // Prefer the fully-accumulated assistantText over block.content for the
-                    // LAST text block — block.content may be stale due to throttled UI updates.
-                    let isLastTextBlock = !allBlocks[(i+1)..<allBlocks.count].contains(where: { $0.kind == .text })
-                    let content = (isLastTextBlock && assistantText.count > block.content.count)
-                        ? assistantText : block.content
-                    if !content.isEmpty {
-                        assistantParts.append(.text(content))
-                        // Also fix up the block so UI and persistence stay in sync
-                        if content.count > block.content.count {
-                            block.content = content
-                        }
-                    }
+            let newBlocks = allBlocks[min(committedBlockCount, allBlocks.count)...]
+            let lastTextIndex = newBlocks.lastIndex(where: { $0.kind == .text })
+            for i in newBlocks.indices {
+                let block = newBlocks[i]
+                guard case .text = block.kind else { continue }
+                if i == lastTextIndex, block.content != assistantText,
+                   assistantText.count > block.content.count {
+                    block.setReplyText(assistantText, parsed: finalMarkdown)
                 }
+                if !block.content.isEmpty { assistantParts.append(.text(block.content)) }
             }
             for tu in toolEntries {
                 assistantParts.append(.toolUse(id: tu.id, name: tu.name, input: tu.args))
@@ -1592,15 +1601,6 @@ extension AIChatViewModel {
                     canResume = true
                 }
 
-                // Flush any remaining unspoken text (streaming TTS already spoke most sentences)
-                let remainingSpeak: String
-                if streamResult.spokenTextOffset < streamResult.assistantText.count {
-                    let startIdx = streamResult.assistantText.index(streamResult.assistantText.startIndex, offsetBy: streamResult.spokenTextOffset)
-                    remainingSpeak = String(streamResult.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                } else {
-                    remainingSpeak = ""
-                }
-                if !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
                 let interruptCount = await MainActor.run { messages[msgIdx].streamInterruptCount }
                 let uiBlockCount = await MainActor.run { msgIdx < messages.count ? messages[msgIdx].blocks.count : -1 }
                 logger.info("[BlocksLost] PERSIST final (no-tool) sid=\(sessionId?.prefix(8) ?? "nil") agentParts=\(assistantMessage.parts.count) uiBlocks=\(uiBlockCount)")
@@ -1772,17 +1772,6 @@ extension AIChatViewModel {
             // we defer the actual appendMessages to batch with the tool results below,
             // the id is deterministic and compact lookups rely on it.
             guard deferredAssistantRaw != nil else { throw MessageCommitError() }
-
-            do {
-                let remainingSpeak: String
-                if streamResult.spokenTextOffset < streamResult.assistantText.count {
-                    let startIdx = streamResult.assistantText.index(streamResult.assistantText.startIndex, offsetBy: streamResult.spokenTextOffset)
-                    remainingSpeak = String(streamResult.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                } else {
-                    remainingSpeak = ""
-                }
-                if !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
-            }
 
             // Execute each tool use and collect results
             var toolResultParts: [AgentContentPart] = []
@@ -2136,11 +2125,8 @@ extension AIChatViewModel {
 
         // Cache parsed MarkdownContent and NSAttributedString on completed text blocks
         // to avoid re-parsing and re-rendering on cell recycling / SwiftUI refreshes.
-        for i in messages[msgIdx].blocks.indices {
-            if case .text = messages[msgIdx].blocks[i].kind, !messages[msgIdx].blocks[i].content.isEmpty {
-                messages[msgIdx].blocks[i].cachedMarkdown = MarkdownContent(prepareMarkdownForRender(messages[msgIdx].blocks[i].content))
-                cacheAttributedString(for: messages[msgIdx].blocks[i])
-            }
+        for block in messages[msgIdx].blocks where block.kind == .text {
+            cacheAttributedString(for: block)
         }
 
     }

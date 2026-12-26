@@ -189,7 +189,7 @@ extension AIChatViewModel {
 
     /// Resize image so its longest edge is at most `maxLongEdge` pixels.
     /// Returns nil if the image is already within bounds.
-    static func resizedImageData(_ data: Data, maxLongEdge: CGFloat = 2000) -> Data? {
+    nonisolated static func resizedImageData(_ data: Data, maxLongEdge: CGFloat = 2000) -> Data? {
         guard let image = UIImage(data: data), image.cgImage != nil else { return nil }
         let pixelW = image.size.width * image.scale
         let pixelH = image.size.height * image.scale
@@ -211,7 +211,7 @@ extension AIChatViewModel {
     /// When even the most aggressive pass still exceeds target, returns the
     /// best (smallest) encoding we managed — caller decides whether to drop
     /// the image or send it anyway. T-imgsize-13b7d81c.
-    static func compressedImageDataUnderBudget(
+    nonisolated static func compressedImageDataUnderBudget(
         _ data: Data,
         targetMaxBytes: Int
     ) -> (data: Data, didCompress: Bool) {
@@ -229,7 +229,7 @@ extension AIChatViewModel {
         ]
         var best: Data = data
         for (edge, q) in passes {
-            guard let encoded = jpegEncode(data, maxLongEdge: edge, quality: q) else { continue }
+            guard let encoded = autoreleasepool(invoking: { jpegEncode(data, maxLongEdge: edge, quality: q) }) else { continue }
             if encoded.count < best.count { best = encoded }
             if encoded.count <= targetMaxBytes { return (encoded, true) }
         }

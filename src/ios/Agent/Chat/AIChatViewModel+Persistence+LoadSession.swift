@@ -3,16 +3,69 @@ import Foundation
 private let logger = AppLogger(category: "AIChatVM")
 
 extension AIChatViewModel {
+    private struct RestoredHistory {
+        var messages: [AgentMessage] = []
+        var pasteSizes: RawMessage.PasteSizes = [:]
+        var assistantTurns = 0
+        var usage = TokenUsage()
+        var orderHash = 0
+    }
+
+    // Keep filesystem I/O, JSON parsing and paste counts off the main actor.
+    // UI filtering happens later. Every raw row needs a matching context entry,
+    // including hidden bridges, tool results and interrupted turns.
+    nonisolated private static func restoreAgentHistory(
+        _ rows: [RawMessage], resolver: @Sendable (MediaRef) -> URL
+    ) async -> RestoredHistory? {
+        var result = RestoredHistory()
+        result.messages.reserveCapacity(rows.count)
+        for raw in rows {
+            guard !Task.isCancelled else { return nil }
+            var entry = autoreleasepool {
+                raw.toAgentMessage(mediaResolver: resolver) { ref, bytes, characters in
+                    result.pasteSizes[ref] = (bytes, characters)
+                }
+            }
+            entry.dbMessageId = raw.id
+            result.messages.append(entry)
+            // Bill every stored iteration, including those merged into the
+            // same UI bubble. Publish totals once when the restore commits.
+            if raw.role == .assistant {
+                result.assistantTurns += 1
+                if let usage = raw.tokenUsage {
+                    result.usage.inputTokens += usage.inputTokens
+                    result.usage.outputTokens += usage.outputTokens
+                    result.usage.cacheReadTokens += usage.cacheReadTokens
+                    result.usage.cacheCreationTokens += usage.cacheCreationTokens
+                }
+            }
+        }
+        result.orderHash = computeOrderHash(of: rows)
+        return result
+    }
+
+    /// Only immutable strings cross actors. Constructing fonts, colors and
+    /// text attachments remains on the main actor with the message objects.
+    nonisolated private static func parseHistoryMarkdown(_ texts: [String]) async -> [MarkdownContent] {
+        var parsed: [MarkdownContent] = []
+        parsed.reserveCapacity(texts.count)
+        for text in texts {
+            if Task.isCancelled { break }
+            parsed.append(autoreleasepool { MarkdownContent(prepareMarkdownForRender(text)) })
+        }
+        return parsed
+    }
+
     /// For UI, we merge consecutive assistant + tool-result turns into a single ChatMessage,
     /// matching how they appeared during the live session.
     func loadSession() async {
+        guard !Task.isCancelled else { return }
         // [T-offload-scan-cache] Per-session caches belong to the session they
         // were computed for; drop them up front (including before the empty-
         // session early return) so switching sessions never retains stale state.
         offloadScanCache.removeAll()
         warmUpDropByMarker.removeAll()
         trimOffloadPaths.removeAll()
-        pendingThoughtSignatures.removeAll()
         guard let sessionId else { return }
 
         let sinceAppear = (CFAbsoluteTimeGetCurrent() - Self.onAppearTimestamp) * 1000
@@ -44,8 +97,7 @@ extension AIChatViewModel {
         // enough to disambiguate whether the spinner came from a sync
         // inbound, AIChatView.onAppear, force-pull, or some unrelated
         // SwiftUI body re-evaluation.
-        let stack = Thread.callStackSymbols.prefix(10).joined(separator: " | ")
-        logger.info("[ReloadTrace] loadSession() → spinner ON sid=\(sessionId.prefix(8)) callerStack=\(stack)")
+        logger.verbose("[ReloadTrace] loadSession() → spinner ON sid=\(sessionId.prefix(8)) callerStack=\(Thread.callStackSymbols.prefix(10).joined(separator: " | "))")
 
         // [T-psycheurl-wrong-active-session] Deliberately NOT setting
         // Self.activeSessionId here: loadSession also runs for sessions the
@@ -65,13 +117,33 @@ extension AIChatViewModel {
         // badge is driven by `canResume` (AIChatViewModel's canResume didSet) —
         // the interrupted-loop detection later in this method sets canResume,
         // which raises/keeps the badge; resolving (Resume / new turn) clears it.
+        sessionLoadRevision &+= 1
+        let revision = sessionLoadRevision
+        let startedWhileIdle = !isProcessing && !isTruncatingForRetry
+        // This ID changes at the start of every turn. A short turn could both
+        // start and finish while media is being read.
+        let initialTurn = botHandoffTurnId
+        func canPublish() -> Bool {
+            guard self.sessionId == sessionId, sessionLoadRevision == revision,
+                  !Task.isCancelled else { return false }
+            if initialTurn != botHandoffTurnId || (startedWhileIdle && (isProcessing || isTruncatingForRetry)) {
+                if isProcessing || isTruncatingForRetry { pendingSyncReloadOnIdle = true }
+                return false
+            }
+            return true
+        }
+        var completed = false
         isLoadingSession = true
         defer {
-            isLoadingSession = false
-            hasCompletedInitialLoad = true
-            if pendingHistoryMessageId != nil {
-                historyNavigationReady = true
-                historyNavigationSignal.send()
+            // An older load must not dismiss the spinner or signal a search
+            // jump while a newer load is still assembling its messages.
+            if sessionLoadRevision == revision {
+                if completed { hasCompletedInitialLoad = true }
+                isLoadingSession = false
+                if completed, pendingHistoryMessageId != nil {
+                    historyNavigationReady = true
+                    historyNavigationSignal.send()
+                }
             }
         }
 
@@ -79,7 +151,9 @@ extension AIChatViewModel {
         toolLoopDetector.reset()
 
         // Load persisted memory-write toggle
-        memoryEnabled = await ChatStore.shared.getMemoryEnabled(sessionId: sessionId)
+        let storedMemory = await ChatStore.shared.getMemoryEnabled(sessionId: sessionId)
+        guard canPublish() else { return }
+        memoryEnabled = storedMemory
         // [T-memory-enabled-new-session-bug DIAG] confirm loadSession set
         // vm.memoryEnabled from the DB/global default, and which session.
         AppLogger(category: "MemDiag").info("[MemDiag] loadSession sid=\(sessionId.prefix(8)) → vm.memoryEnabled=\(self.memoryEnabled)")
@@ -89,6 +163,7 @@ extension AIChatViewModel {
         // messages yet, and still needs its persona, filesystem isolation and
         // seeded model/thinking config ready before the user's first send.
         await hydrateBotContext(for: sessionId)
+        guard canPublish() else { return }
 
         // Clear stale compact/pending state from previous lifecycle.
         // Await the cancelled compaction task so any in-flight DB write /
@@ -99,6 +174,7 @@ extension AIChatViewModel {
             compactTask = nil
             oldCompact?.cancel()
             await oldCompact?.value
+            guard canPublish() else { return }
             isCompacting = false
         }
         if showCompactBeforeSendPrompt {
@@ -122,25 +198,17 @@ extension AIChatViewModel {
             rawMessages = await ChatStore.shared.loadMessages(sessionId: sessionId)
         }
         let dbElapsed = (CFAbsoluteTimeGetCurrent() - dbStart) * 1000
-        // Track the highest sortOrder and count so iCloud sync reload triggers for new or removed messages.
-        lastKnownDbSortOrder = rawMessages.last?.sortOrder ?? 0
-        lastKnownDbCount = rawMessages.count
-        // ...and the order hash, from the same rows. Left at its old value (0 on
-        // a fresh view model), the first reload after a load could not tell a
-        // reorder from "no baseline yet" (hasReorderedMessages requires != 0).
-        lastKnownDbOrderHash = Self.computeOrderHash(of: rawMessages)
-        // [T-ios-token-usage-reload-per-iteration] Zero the session token
-        // accumulators BEFORE the empty-session early return below, so switching
-        // this vm from a non-empty session to an empty one doesn't leave the old
-        // session's totals stranded in the sheet. Rebuilt from rawMessages further
-        // down for non-empty sessions. loadSession can run repeatedly for one vm
-        // (reopen, sync catch-up), and these are never zeroed elsewhere — without
-        // this a reopened session would double-count on each reload.
-        sessionInputTokens = 0
-        sessionOutputTokens = 0
-        sessionCacheReadTokens = 0
-        sessionCacheWriteTokens = 0
+        guard canPublish() else { return }
         guard !rawMessages.isEmpty else {
+            pendingThoughtSignatures.removeAll()
+            completed = true
+            lastKnownDbSortOrder = 0
+            lastKnownDbCount = 0
+            lastKnownDbOrderHash = Self.computeOrderHash(of: rawMessages)
+            sessionInputTokens = 0
+            sessionOutputTokens = 0
+            sessionCacheReadTokens = 0
+            sessionCacheWriteTokens = 0
             logger.info("[SessionLoad] \(sessionId) — empty session, DB query took \(String(format: "%.1f", dbElapsed))ms")
             // Still mount psyche even for empty sessions so /var/psyche works in terminal
             logger.info("🔍MOUNT loadSession empty-session fallback, still mounting for \(sessionId)")
@@ -149,25 +217,22 @@ extension AIChatViewModel {
         }
 
         let resolver = await ChatStore.shared.mediaFileURLResolver()
+        guard canPublish() else { return }
         logger.info("[SessionLoad] \(sessionId) — Phase 1 DB load: \(String(format: "%.1f", dbElapsed))ms (\(rawMessages.count) messages)")
 
         // Phase 2: Build UI messages and agent history
         let buildStart = CFAbsoluteTimeGetCurrent()
         let phase2aStart = CFAbsoluteTimeGetCurrent()
+        guard let restored = await Self.restoreAgentHistory(rawMessages, resolver: resolver),
+              canPublish() else { return }
+        let loadedHistory = restored.messages
         var loadedUIMessages: [ChatMessage] = []
-        var loadedHistory: [AgentMessage] = []
 
         // The current merged assistant ChatMessage (accumulates blocks across loop iterations)
         var currentAssistant: ChatMessage? = nil
+        var nextToolBlock = 0
 
-        for raw in rawMessages {
-            // Always rebuild agent history (every message matters for API context).
-            // Phase B: stamp the DB row id into dbMessageId so compact can resolve
-            // boundaries by id after restore.
-            var agentMsg = raw.toAgentMessage(mediaResolver: resolver)
-            agentMsg.dbMessageId = raw.id
-            loadedHistory.append(agentMsg)
-
+        for (raw, agentMsg) in zip(rawMessages, loadedHistory) {
             // [T-bridge-message-ui-leak] The #579 role-alternation bridge is
             // LLM-context-only: it stays in loadedHistory (appended above, so
             // the …user(tool_result) → assistant(bridge) → user(queued)…
@@ -184,7 +249,9 @@ extension AIChatViewModel {
             if raw.role == .user && raw.isToolResultOnly {
                 // Tool-result user messages: apply results to the current assistant's tool blocks
                 if let assistant = currentAssistant {
-                    Self.applyToolResults(from: raw, to: assistant, mediaResolver: resolver)
+                    nextToolBlock = Self.applyToolResults(
+                        from: raw, to: assistant, mediaResolver: resolver, startingAt: nextToolBlock
+                    )
                 }
                 // Don't create a UI message for tool results
                 continue
@@ -197,7 +264,8 @@ extension AIChatViewModel {
                     // existing assistant message AND extend the source-sort
                     // range so compact-marker resolution can map raw[i] back
                     // to this merged UI row even when i is mid-stream.
-                    let continuation = raw.toChatMessage(mediaResolver: resolver)
+                    let continuation = raw.toChatMessage(mediaResolver: resolver, restored: agentMsg, pasteSizes: restored.pasteSizes)
+                    #if DEBUG
                     let textParts = raw.parts.compactMap { if case .text(let s) = $0 { return s }; return nil }
                     let textBlockSummary = continuation.blocks.enumerated().compactMap { (i, b) -> String? in
                         guard b.kind == .text else { return nil }
@@ -206,9 +274,8 @@ extension AIChatViewModel {
                     // [T-log-noise-privacy 2026-07-18] info → debug: fires once
                     // per raw assistant row on EVERY session load.
                     logger.debug("[BlocksLost] RAW-MERGE so=\(raw.sortOrder) id=\(raw.id.prefix(8)) partsCount=\(raw.parts.count) textParts=\(textParts.count) rawTextLens=[\(textParts.map { "\($0.count)" }.joined(separator: ","))] blocks=\(continuation.blocks.count) textBlocks=[\(textBlockSummary)]")
-                    for block in continuation.blocks {
-                        assistant.blocks.append(block)
-                    }
+                    #endif
+                    assistant.blocks.append(contentsOf: continuation.blocks)
                     if let usage = continuation.usage {
                         assistant.usage = usage
                         // [T-usage-capsule-time] Carry the completion clock with
@@ -252,11 +319,12 @@ extension AIChatViewModel {
                     assistant.lastSourceSortOrder = raw.sortOrder
                 } else {
                     // First assistant message in this turn
-                    let msg = raw.toChatMessage(mediaResolver: resolver)
+                    let msg = raw.toChatMessage(mediaResolver: resolver, restored: agentMsg, pasteSizes: restored.pasteSizes)
                     msg.historySourceIds.insert(raw.id)
                     msg.sourceSortOrder = raw.sortOrder
                     msg.lastSourceSortOrder = raw.sortOrder
                     currentAssistant = msg
+                    nextToolBlock = 0
                     loadedUIMessages.append(msg)
                 }
                 continue
@@ -278,23 +346,23 @@ extension AIChatViewModel {
             // agent loop) is not `isToolResultOnly`, so it lands here, and its
             // results used to reach no card: every call it answered reloaded
             // as "cancelled" with no output.
-            let msg = raw.toChatMessage(mediaResolver: resolver)
+            let msg = raw.toChatMessage(mediaResolver: resolver, restored: agentMsg, pasteSizes: restored.pasteSizes)
             if msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                msg.attachments.isEmpty,
                msg.blocks.isEmpty {
                 if let assistant = currentAssistant {
-                    Self.applyToolResults(from: raw, to: assistant, mediaResolver: resolver)
+                    nextToolBlock = Self.applyToolResults(
+                        from: raw, to: assistant, mediaResolver: resolver, startingAt: nextToolBlock
+                    )
                 }
                 continue
             }
 
             // Real user message — finalize any pending assistant and start fresh
-            if currentAssistant != nil {
-                let chainBreakBlocks = currentAssistant!.blocks.count
+            if let assistant = currentAssistant {
                 // [T-log-noise-privacy 2026-07-18] Log the tail LENGTH, not the
                 // tail text — message content must not land in log files.
-                let lastTextLen = currentAssistant!.blocks.last(where: { $0.kind == .text })?.content.count ?? -1
-                logger.info("[BlocksLost] MERGE-CHAIN-BREAK at so=\(raw.sortOrder) userParts=\(raw.parts.count) isToolResultOnly=\(raw.isToolResultOnly) prevAssistantBlocks=\(chainBreakBlocks) prevLastTextLen=\(lastTextLen) sid=\(sessionId.prefix(8))")
+                logger.verbose("[BlocksLost] MERGE-CHAIN-BREAK at so=\(raw.sortOrder) userParts=\(raw.parts.count) isToolResultOnly=\(raw.isToolResultOnly) prevAssistantBlocks=\(assistant.blocks.count) prevLastTextLen=\(assistant.blocks.last(where: { $0.kind == .text })?.content.count ?? -1) sid=\(sessionId.prefix(8))")
             }
             currentAssistant = nil
             msg.historySourceIds.insert(raw.id)
@@ -307,30 +375,33 @@ extension AIChatViewModel {
 
         // [T-user-ask-notsent-merge] Not-sent user_ask runs, now that every
         // tool result has set its block's status.
-        for msg in loadedUIMessages where msg.role == .assistant {
+        let assistantMessages = loadedUIMessages.filter { $0.role == .assistant }
+        for msg in assistantMessages {
             UserAskNotSentGrouping.annotate(msg.blocks)
         }
 
         // [BlocksLost] MERGE TRACE — log every text block of the last assistant
         // message so we can confirm whether the final 839-char (or whatever)
         // block actually made it through the merge.
-        let assistantMsgCount = loadedUIMessages.filter { $0.role == .assistant }.count
-        logger.info("[BlocksLost] MERGE totalUIMessages=\(loadedUIMessages.count) assistantMessages=\(assistantMsgCount) sid=\(sessionId.prefix(8))")
+        logger.info("[BlocksLost] MERGE totalUIMessages=\(loadedUIMessages.count) assistantMessages=\(assistantMessages.count) sid=\(sessionId.prefix(8))")
+        #if DEBUG
         // [T-log-noise-privacy 2026-07-18] Per-assistant / per-block trace rows
         // demoted to debug (they fire for EVERY assistant message on EVERY
         // session load — hundreds of info lines for a long session), and the
         // block descriptors carry lengths only: the old head/tail excerpts put
         // 40 chars of message content per block into the log files.
+        let lastAssistantIndex = loadedUIMessages.lastIndex(where: { $0.role == .assistant })
         for (aIdx, aMsg) in loadedUIMessages.enumerated() where aMsg.role == .assistant {
             let textBlocks = aMsg.blocks.enumerated().compactMap { (i, b) -> String? in
                 guard b.kind == .text else { return nil }
                 return "[\(i)] len=\(b.content.count)"
             }
             let toolBlocks = aMsg.blocks.filter { $0.kind != .text && $0.kind != .thinking }.count
-            let isLast = aIdx == loadedUIMessages.lastIndex(where: { $0.role == .assistant })
+            let isLast = aIdx == lastAssistantIndex
             logger.debug("[BlocksLost] MERGE assistant[\(aIdx)] totalBlocks=\(aMsg.blocks.count) textBlocks=\(textBlocks.count) toolBlocks=\(toolBlocks) isLast=\(isLast) srcSO=\(aMsg.sourceSortOrder ?? -1)...\(aMsg.lastSourceSortOrder ?? -1) blocks=[\(textBlocks.joined(separator: " "))]")
         }
 
+        #endif
         // Finalize any tool blocks still seeded as .running / .streaming — these
         // are orphaned tool_uses whose tool_result user message was never
         // persisted (app killed / run cancelled mid-flight). Mark them .cancelled
@@ -349,6 +420,21 @@ extension AIChatViewModel {
 
         let phase2aElapsed = (CFAbsoluteTimeGetCurrent() - phase2aStart) * 1000
 
+        // Parse the same suffix we render below alongside the marker read.
+        // These local blocks are not published until phase 3 has finished.
+        let precacheTail = Self.coldLoadPrecacheTailMessages
+        let precacheTargets = assistantMessages.suffix(precacheTail)
+        var precacheBlocks: [AssistantBlock] = []
+        if helperConfig == nil || ViewModelCache.shared.isOnScreen(sessionId) {
+            for message in precacheTargets {
+                for block in message.blocks where block.kind == .text && !block.content.isEmpty {
+                    precacheBlocks.append(block)
+                }
+            }
+        }
+        let texts = precacheBlocks.map(\.content)
+        async let parsedTail = Self.parseHistoryMarkdown(texts)
+
         // Phase 2.5 (Phase B): Apply compact marker if present.
         //
         // New model: marker.firstKeptMessageId is the authoritative boundary. agentHistory
@@ -360,7 +446,12 @@ extension AIChatViewModel {
         // Fallback chain for legacy markers (no firstKeptMessageId):
         //   firstKeptMessageId → boundaryMessageId → firstKeptSortOrder
         let compactMarker = remoteDeviceId == nil ? await ChatStore.shared.latestCompactMarker(sessionId: sessionId) : nil
-        self.cachedLatestMarker = compactMarker
+        let parsed = await parsedTail
+        guard canPublish() else { return }
+        for (block, markdown) in zip(precacheBlocks, parsed) {
+            block.cachedMarkdown = markdown
+        }
+        var markerToPublish = compactMarker
         if let marker = compactMarker {
             logger.info("[Compact] ━━━ Phase 2.5: restore (Phase B id-first) ━━━")
             logger.info("[Compact] marker: id=\(marker.id.prefix(8)) fkmId=\(marker.firstKeptMessageId?.prefix(8) ?? "nil") bmId=\(marker.boundaryMessageId?.prefix(8) ?? "nil") lcmId=\(marker.lastCompactedMessageId?.prefix(8) ?? "nil") fkSO=\(marker.firstKeptSortOrder) compactedCount=\(marker.compactedCount) summary=\(marker.summary.count)chars createdAt=\(marker.createdAt)")
@@ -457,7 +548,7 @@ extension AIChatViewModel {
                         logger.warning("[Compact] Phase2.5 v2 self-heal: orphaned lcmId=\(marker.lastCompactedMessageId?.prefix(8) ?? "nil") → newAnchor=\(healAnchor.id.prefix(8)) (sortOrder=\(healAnchor.sortOrder)) → UIIdx=\(healUIIdx) insertIdx=\(insertIdx)")
                         let healed = Self.rewriteMarkerForHeal(marker, newAnchor: healAnchor, lastRaw: rawMessages.last)
                         await ChatStore.shared.updateCompactMarker(healed)
-                        self.cachedLatestMarker = healed
+                        markerToPublish = healed
                         logger.info("[Compact] Phase2.5 v2 self-heal: marker rewritten id=\(marker.id.prefix(8)) lcmId=\(marker.lastCompactedMessageId?.prefix(8) ?? "nil")→\(healAnchor.id.prefix(8)) version=\(marker.version)→2")
                     } else {
                         // createdAt fallback failed (no qualifying raw predates
@@ -529,7 +620,7 @@ extension AIChatViewModel {
                         logger.warning("[Compact] Phase2.5 compactAll self-heal: orphaned lcmId → newAnchor=\(healAnchor.id.prefix(8)) (sortOrder=\(healAnchor.sortOrder)) → UIIdx=\(healUIIdx) insertIdx=\(insertIdx)")
                         let healed = Self.rewriteMarkerForHeal(marker, newAnchor: healAnchor, lastRaw: rawMessages.last)
                         await ChatStore.shared.updateCompactMarker(healed)
-                        self.cachedLatestMarker = healed
+                        markerToPublish = healed
                         logger.info("[Compact] Phase2.5 compactAll self-heal: marker rewritten id=\(marker.id.prefix(8)) lcmId=\(marker.lastCompactedMessageId?.prefix(8) ?? "nil")→\(healAnchor.id.prefix(8)) version=\(marker.version)→2")
                     } else {
                         // createdAt fallback also failed — walk back N user
@@ -574,6 +665,13 @@ extension AIChatViewModel {
 
         // Defer assigning messages until after Phase 3 (tool snapshots) so the
         // UI never sees messages without their corresponding snapshot data.
+        // A send or retry may have started during media reads or marker
+        // recovery. Never replace its new bubble with the earlier DB snapshot.
+        guard canPublish() else { return }
+        cachedLatestMarker = markerToPublish
+        lastKnownDbSortOrder = rawMessages.last?.sortOrder ?? 0
+        lastKnownDbCount = rawMessages.count
+        lastKnownDbOrderHash = restored.orderHash
         agentHistory = loadedHistory
 
         // [T-ios-unread-dot-reappears] Opening the session means the user has
@@ -581,16 +679,21 @@ extension AIChatViewModel {
         // badge baseline to the current assistant-turn count. Without this, a
         // late/duplicate endBackgroundProcessing() after read (baseline still
         // at its -1 init) would see turns > -1 and re-badge with no new content.
-        lastBadgedAssistantTurnCount = loadedHistory.reduce(0) { $0 + ($1.role == .assistant ? 1 : 0) }
+        lastBadgedAssistantTurnCount = restored.assistantTurns
 
         let phase25Elapsed = (CFAbsoluteTimeGetCurrent() - phase2aStart) * 1000 - phase2aElapsed
         let phase2sigStart = CFAbsoluteTimeGetCurrent()
 
         // Restore Gemini thought signatures from persisted tool calls
         pendingThoughtSignatures = [:]
+        // History replay uses the first call for a duplicate id. A tool
+        // signature, in contrast, is updated by each subsequent occurrence.
+        var toolsById: [String: ToolUse] = [:]
         for raw in rawMessages {
             for part in raw.parts {
-                if case .toolUse(let tu) = part, let sig = tu.thoughtSignature {
+                guard case .toolUse(let tu) = part else { continue }
+                if toolsById[tu.toolUseId] == nil { toolsById[tu.toolUseId] = tu }
+                if let sig = tu.thoughtSignature {
                     pendingThoughtSignatures[tu.toolUseId] = ToolCallMetadata(thoughtSignature: sig)
                 }
             }
@@ -598,92 +701,37 @@ extension AIChatViewModel {
 
         let phase2sigElapsed = (CFAbsoluteTimeGetCurrent() - phase2sigStart) * 1000
 
-        // Phase 2b: Pre-cache NSAttributedString for completed text blocks.
-        // This ensures the first sizeThatFits call returns the correct height,
-        // eliminating the estimated→actual contentSize oscillation that causes
-        // scroll jitter when cells first enter the viewport.
-        //
-        // [T-ios-longsession-coldload #278] Pre-caching is a MAIN-ACTOR cmark
-        // parse + UIKit render (UIFont/UIColor/NSTextAttachment) per block, so
-        // its cost scales with the session's total text volume, not its message
-        // count. A 547-message agent session measured ~4.2 MB of block text;
-        // rendering all of it before `messages` is even assigned is what makes
-        // the session appear to hang behind a spinner with no way out.
-        //
-        // The render path already handles a nil cache — it falls through to the
-        // same on-demand render the streaming path uses
-        // (SelectableMarkdownView, `if let prebuilt = cachedAttributedString …
-        // else { renderer.render(…) }`) — so skipping it costs a first-scroll
-        // render, not correctness.
-        //
-        // Only the TAIL is pre-cached, because that is what the user actually
-        // lands on (the list opens scrolled to the bottom). Everything above is
-        // rendered lazily by LazyVStack when scrolled to, which is what that
-        // container is for. Deliberately NOT dropped entirely: the prebuilt
-        // string is what lets a recycled cell present a correct first frame
-        // (T-ios-reuse-cachewipe / bea0ecfcf), so the visible region keeps it.
-        //
-        // The tail size is a two-sided trade — a block outside it lays out from
-        // the coarse estimate and visibly settles when first measured. See
-        // `coldLoadPrecacheTailMessages` for why 80 and why prewarming further
-        // ahead is the wrong lever here.
-        //
-        // Sessions at or below the threshold take the identical code path as
-        // before — same blocks, same order, same work — so short and medium
-        // sessions cannot regress.
-        let precacheTail = Self.coldLoadPrecacheTailMessages
-        let assistantMessages = loadedUIMessages.filter { $0.role == .assistant }
-        let precacheTargets = assistantMessages.count > precacheTail
-            ? Array(assistantMessages.suffix(precacheTail))
-            : assistantMessages
-        for msg in precacheTargets {
-            for block in msg.blocks where block.kind == .text && !block.content.isEmpty {
-                cacheAttributedString(for: block)
-            }
+        // [T-ios-longsession-coldload #278] Render the prepared tail only.
+        // Keeping the prebuilt attributed strings around the landing point
+        // prevents the estimated-to-actual height jump on cell reuse. Older
+        // rows and off-screen helpers use the normal lazy rendering path.
+        if !Task.isCancelled {
+            for block in precacheBlocks { cacheAttributedString(for: block) }
         }
         if assistantMessages.count > precacheTail {
-            logger.info("[SessionLoad] Phase 2b tail-limited: pre-cached \(precacheTargets.count)/\(assistantMessages.count) assistant messages (older ones render lazily on scroll)")
+            logger.info("[SessionLoad] Phase 2b tail limit: \(precacheTargets.count)/\(assistantMessages.count) assistant messages, \(parsed.count) text blocks prepared")
         }
 
         let phase2bElapsed = (CFAbsoluteTimeGetCurrent() - buildStart) * 1000 - phase2aElapsed - phase25Elapsed - phase2sigElapsed
         let buildElapsed = (CFAbsoluteTimeGetCurrent() - buildStart) * 1000
-        let restoredEstimate = estimateContextTokens()
-        logger.info("[SessionLoad] \(sessionId) — Phase 2 build messages: \(String(format: "%.1f", buildElapsed))ms (\(loadedUIMessages.count) UI messages, \(loadedHistory.count) history entries, estimated ~\(restoredEstimate) context tokens)")
-        logger.info("[SessionLoad] \(sessionId) — Phase 2 breakdown: [2a iterate: \(String(format: "%.1f", phase2aElapsed)) | 2.5 compact: \(String(format: "%.1f", phase25Elapsed)) | 2sig thoughts: \(String(format: "%.1f", phase2sigElapsed)) | 2b attrStr: \(String(format: "%.1f", phase2bElapsed))]ms")
+        logger.info("[SessionLoad] \(sessionId) — Phase 2 build messages: \(String(format: "%.1f", buildElapsed))ms (\(loadedUIMessages.count) UI messages, \(loadedHistory.count) history entries\(contextEstimateForLog()))")
+        logger.info("[SessionLoad] \(sessionId) — Phase 2 breakdown: [2a iterate: \(String(format: "%.1f", phase2aElapsed)) | 2.5 compact+parse: \(String(format: "%.1f", phase25Elapsed)) | 2sig thoughts: \(String(format: "%.1f", phase2sigElapsed)) | 2b attrStr: \(String(format: "%.1f", phase2bElapsed))]ms")
 
         // Phase 3: Extract tool snapshots
         let snapshotStart = CFAbsoluteTimeGetCurrent()
         var loadedSnapshots: [ToolSnapshotItem] = []
-        // [T-ios-longsession-coldload #278] Index toolUseId → name ONCE instead
-        // of calling findToolName() per tool result, which rescanned every
-        // message and every part each time — O(n²) on exactly the tool-heavy
-        // sessions this issue is about (547 messages ≈ 447 rescans).
-        //
-        // Semantics are identical to the old linear scan: it returned the FIRST
-        // match in message order, so the index keeps the first write for a
-        // duplicate id (`if index[id] == nil`) rather than letting a later one
-        // win. Unmatched ids still fall back to "tool" below.
-        var toolNameById: [String: String] = [:]
-        for raw in rawMessages {
-            for part in raw.parts {
-                if case .toolUse(let tu) = part, toolNameById[tu.toolUseId] == nil {
-                    toolNameById[tu.toolUseId] = tu.name
-                }
-            }
-        }
         for raw in rawMessages {
             for part in raw.parts {
                 if case .toolResult(let tr) = part, let snap = tr.snapshot {
-                    let toolName = toolNameById[tr.toolUseId] ?? "tool"
+                    let tool = toolsById[tr.toolUseId]
+                    let toolName = tool?.name ?? "tool"
                     // For file_write: ensure snapshot contains file content, not just tool result
                     let finalSnap: ToolSnapshot
                     if toolName == "file_write",
                        let text = snap.text, text.hasPrefix("Wrote to ") || text.hasPrefix("Appended to ") {
-                        // Old-format snapshot — recover file content from ToolUse input or disk
-                        let fileContent = Self.recoverFileWriteContent(for: tr.toolUseId, in: rawMessages)
-                        if let fileContent, !fileContent.isEmpty {
-                            let lines = fileContent.components(separatedBy: "\n")
-                            let preview = lines.prefix(200).joined(separator: "\n")
+                        // The matching input is already indexed. Avoid scanning
+                        // the entire transcript again for each legacy snapshot.
+                        if let input = tool?.input, let preview = Self.fileWritePreview(input: input) {
                             finalSnap = ToolSnapshot(type: .text, text: preview, mediaRef: nil, duration: snap.duration)
                         } else {
                             finalSnap = snap
@@ -701,6 +749,7 @@ extension AIChatViewModel {
         // complete data — prevents tables/images from rendering without snapshots.
         toolSnapshots = loadedSnapshots
         messages = loadedUIMessages
+        completed = true
         markLostQueuedDelegations()
         // [T-user-ask-notsent-retry] Offer Retry on the last not-sent run.
         if loadedUIMessages.contains(where: { m in m.blocks.contains { b in
@@ -708,56 +757,23 @@ extension AIChatViewModel {
             trackUserAskRetry()
         }
 
-        // [T-ios-scroll-suspend-leak] UI/DB consistency snapshot. `rawMessages` is
-        // the source of truth (one row per persisted turn/iteration); `messages`
-        // is the merged UI view (tool-result rows fold into their assistant turn,
-        // so UI count is normally ≤ raw count). Log both plus the last UI message's
-        // preview so a "UI shows old content but DB is fresh" report can be pinned
-        // to whether loadSession itself under-loaded, vs the snapshot never flushing.
-        // [T-log-noise-privacy 2026-07-18] Length instead of a 40-char content
-        // preview — the consistency check only needs "is the last message the
-        // fresh one", which the length + counts answer without putting user
-        // text into the log files.
-        let lastTextLen = loadedUIMessages.last.map { m in
-            m.blocks.compactMap { b -> String? in
-                if case .text = b.kind { return b.content }; return nil
-            }.joined(separator: " ").count
-        } ?? -1
-        logger.info("[SessionLoad] DB raw=\(rawMessages.count) → VM messages=\(loadedUIMessages.count) suspended=\(self.streamingUIUpdatesSuspended) lastTextLen=\(lastTextLen)")
-
-        if let lastAssistant = loadedUIMessages.last(where: { $0.role == .assistant }) {
+        // [T-ios-scroll-suspend-leak] Record counts on every load. Only
+        // walk long replies for the more detailed UI/DB comparison on request.
+        logger.info("[SessionLoad] DB raw=\(rawMessages.count) → VM messages=\(loadedUIMessages.count) suspended=\(self.streamingUIUpdatesSuspended)")
+        if AppLogger.isVerboseEnabled, let lastAssistant = assistantMessages.last {
             let lastTextBlock = lastAssistant.blocks.last(where: { $0.kind == .text })
-            let lastRawSO = rawMessages.last(where: { $0.role == .assistant })?.sortOrder ?? -1
-            let lastRawTextLen = rawMessages.last(where: { $0.role == .assistant })?.parts.compactMap {
-                if case .text(let s) = $0 { return s }; return nil
-            }.joined().count ?? 0
-            // [T-log-noise-privacy 2026-07-18] Tail excerpt dropped — the
-            // UI-vs-raw length pair already answers "did the final block
-            // survive the merge" without logging message content.
-            logger.info("[BlocksLost] POST-ASSIGN lastAssistant totalBlocks=\(lastAssistant.blocks.count) lastTextLen=\(lastTextBlock?.content.count ?? -1) lastRawSO=\(lastRawSO) lastRawTextLen=\(lastRawTextLen) sid=\(sessionId.prefix(8))")
+            let lastRaw = rawMessages.last(where: { $0.role == .assistant })
+            let lastRawTextLen = lastRaw?.parts.reduce(0) { total, part in
+                if case .text(let text) = part { return total + text.count }
+                return total
+            } ?? 0
+            logger.verbose("[BlocksLost] POST-ASSIGN lastAssistant totalBlocks=\(lastAssistant.blocks.count) lastTextLen=\(lastTextBlock?.content.count ?? -1) lastRawSO=\(lastRaw?.sortOrder ?? -1) lastRawTextLen=\(lastRawTextLen) sid=\(sessionId.prefix(8))")
         }
 
-        // [T-ios-token-usage-reload-per-iteration] Rebuild the session token
-        // accumulators from EVERY persisted assistant turn (rawMessages), not
-        // the merged UI messages. One agent loop persists a separate assistant
-        // row per iteration (each with its own tokenUsage), but the UI build
-        // above MERGES those iterations into a single ChatMessage and OVERWRITES
-        // `.usage` with only the last iteration's value (see the merge at
-        // `assistant.usage = usage`). Summing loadedUIMessages therefore counted
-        // just the final iteration of each turn — e.g. a 30-iteration session
-        // whose per-turn cache_read is ~46k reported only ~tens of k instead of
-        // the billed cumulative total. The Token Usage sheet uses billing
-        // semantics (every iteration is charged), so sum the raw per-iteration
-        // usage. Runtime totals were already correct via the per-iteration `+=`.
-        // (Accumulators were already zeroed above, before the empty-session guard.)
-        for raw in rawMessages where raw.role == .assistant {
-            if let u = raw.tokenUsage {
-                sessionInputTokens += u.inputTokens
-                sessionOutputTokens += u.outputTokens
-                sessionCacheReadTokens += u.cacheReadTokens
-                sessionCacheWriteTokens += u.cacheCreationTokens
-            }
-        }
+        sessionInputTokens = restored.usage.inputTokens
+        sessionOutputTokens = restored.usage.outputTokens
+        sessionCacheReadTokens = restored.usage.cacheReadTokens
+        sessionCacheWriteTokens = restored.usage.cacheCreationTokens
 
         let snapshotElapsed = (CFAbsoluteTimeGetCurrent() - snapshotStart) * 1000
         logger.info("[SessionLoad] \(sessionId) — Phase 3 tool snapshots: \(String(format: "%.1f", snapshotElapsed))ms (\(loadedSnapshots.count) snapshots)")

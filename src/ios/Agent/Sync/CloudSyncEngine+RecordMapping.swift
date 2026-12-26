@@ -9,6 +9,22 @@ private let logger = AppLogger(category: "CloudSync")
 extension CloudSyncEngine {
     // MARK: - CKRecord ↔ Local DB Mapping
 
+    /// Keep JSON serialization and the optional protected asset write off
+    /// the main actor. CKRecord and CKAsset stay with the sync engine.
+    nonisolated private static func prepareMessagePayload(_ message: RawMessage) async throws
+        -> (json: String?, asset: URL?, usage: String?) {
+        let encoder = JSONEncoder()
+        let data = try encoder.encode(message.parts)
+        let usage = message.tokenUsage.flatMap { try? encoder.encode($0) }
+            .flatMap { String(data: $0, encoding: .utf8) }
+        if data.count > 750_000 {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "_parts.json")
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return (nil, url, usage)
+        }
+        return (String(data: data, encoding: .utf8) ?? "[]", nil, usage)
+    }
+
     func buildCKRecord(type: String, id: String) async -> CKRecord? {
         guard !type.isEmpty, !id.isEmpty else {
             logger.warning("[CloudSync] buildCKRecord called with empty type or id")
@@ -89,33 +105,25 @@ extension CloudSyncEngine {
             }
 
         case "Message":
-            guard let msg = await ChatStore.shared.loadSingleMessage(id: id) else { return nil }
+            guard let (msg, updatedAt) = await ChatStore.shared.loadMessageWithRevision(id: id) else { return nil }
             record["messageId"] = msg.id
             record["sessionId"] = msg.sessionId
             record["role"] = msg.role.rawValue
             record["createdAt"] = msg.createdAt
 
-            // Encode parts
-            if let partsData = try? JSONEncoder().encode(msg.parts) {
-                let partsString = String(data: partsData, encoding: .utf8) ?? "[]"
-                // If >750KB, store as asset
-                if partsData.count > 750_000 {
-                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(msg.id)_parts.json")
-                    try? partsData.write(to: tempURL)
-                    record["partsAsset"] = CKAsset(fileURL: tempURL)
-                    record["partsJson"] = nil
-                } else {
-                    record["partsJson"] = partsString
-                }
-            }
-
-            if let usage = msg.tokenUsage, let usageData = try? JSONEncoder().encode(usage) {
-                record["tokenUsageJson"] = String(data: usageData, encoding: .utf8)
+            do {
+                let payload = try await Self.prepareMessagePayload(msg)
+                record["partsAsset"] = payload.asset.map { CKAsset(fileURL: $0) }
+                record["partsJson"] = payload.json
+                if let usage = payload.usage { record["tokenUsageJson"] = usage }
+            } catch {
+                logger.error("[CloudSync] Could not prepare message payload: \(error.localizedDescription)")
+                return nil
             }
             record["reasoningContent"] = msg.reasoningContent
             record["streamInterruptCount"] = msg.streamInterruptCount
-            record["sortOrder"] = await ChatStore.shared.messageSortOrder(id: id)
-            record["updatedAt"] = await ChatStore.shared.messageUpdatedAt(id: id)
+            record["sortOrder"] = msg.sortOrder
+            record["updatedAt"] = updatedAt
             if let modelId = msg.modelId { record["modelId"] = modelId }
             if let modelDisplayName = msg.modelDisplayName { record["modelDisplayName"] = modelDisplayName }
             if let providerType = msg.providerType { record["providerType"] = providerType }

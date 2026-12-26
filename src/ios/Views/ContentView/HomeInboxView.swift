@@ -23,7 +23,7 @@ struct HomeInboxPresentation: View {
     @GestureState private var dragOffset: CGFloat = 0
 
     let isPresented: Bool
-    let sessions: [ChatSession]
+    let sessionIndex: HomeSessionIndex
     let onDismiss: () -> Void
     let onOpenBot: (String) -> Void
     let onOpenRoom: (String) -> Void
@@ -59,7 +59,7 @@ struct HomeInboxPresentation: View {
         VStack(spacing: 0) {
             panelHeader
             ScrollView {
-                HomeInboxView(sessions: sessions, onOpenBot: onOpenBot,
+                HomeInboxView(sessionIndex: sessionIndex, onOpenBot: onOpenBot,
                               onOpenRoom: onOpenRoom, onOpenSession: onOpenSession)
                     .background {
                         GeometryReader { content in
@@ -124,7 +124,7 @@ struct HomeInboxPresentation: View {
 }
 
 struct HomeInboxView: View {
-    let sessions: [ChatSession]
+    let sessionIndex: HomeSessionIndex
     let onOpenBot: (String) -> Void
     let onOpenRoom: (String) -> Void
     let onOpenSession: (String) -> Void
@@ -138,7 +138,7 @@ struct HomeInboxView: View {
     private var items: [HomeInboxItem] {
         HomeInboxResolver.items(
             bots: botStore.bots,
-            sessions: sessions,
+            sessionIndex: sessionIndex,
             rooms: botRoomStore.rooms,
             pendingApprovals: approvalCenter.pending,
             pendingAsks: Array(userAskCenter.asks.values),
@@ -147,8 +147,8 @@ struct HomeInboxView: View {
     }
 
     private var errorRefreshKey: String {
-        let newest = sessions.map(\.updatedAt.timeIntervalSince1970).max() ?? 0
-        return "\(sessions.count)|\(newest)"
+        let newest = sessionIndex.newestUpdate?.timeIntervalSince1970 ?? 0
+        return "\(sessionIndex.sessions.count)|\(newest)"
     }
 
     var body: some View {

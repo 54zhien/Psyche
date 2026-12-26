@@ -72,19 +72,20 @@ struct ResponsesFunctionCallAssembler {
         return nil
     }
 
-    /// Returns the call's name and arguments so far (for `.toolInputDelta`),
-    /// or nil when the delta matches no open call.
-    mutating func delta(itemId: String?, outputIndex: Int?, delta: String) -> (name: String, accumulated: String)? {
-        guard let id = resolve(itemId: itemId, outputIndex: outputIndex), var entry = pending[id] else {
+    /// The resolved ids may differ from the event when a gateway sends only
+    /// an output index. Keep the assembled value local to the provider.
+    mutating func delta(itemId: String?, outputIndex: Int?, delta: String)
+        -> (name: String, accumulated: String, callId: String, itemId: String)? {
+        guard let id = resolve(itemId: itemId, outputIndex: outputIndex) else {
             notes.append("arguments delta for unknown item_id=\(itemId ?? "nil") output_index=\(outputIndex.map(String.init) ?? "nil") dropped (\(delta.utf8.count) bytes)")
             return nil
         }
         if id != itemId, rerouteNoted.insert(itemId ?? "nil").inserted {
             notes.append("arguments delta item_id=\(itemId ?? "nil") matches no call; routed to \(id)")
         }
-        entry.deltas += delta
-        pending[id] = entry
-        return (entry.name, entry.deltas)
+        pending[id]?.deltas.append(delta)
+        guard let entry = pending[id] else { return nil }
+        return (entry.name, entry.deltas, entry.callId, id)
     }
 
     mutating func argumentsDone(itemId: String?, outputIndex: Int?, arguments: String?) {

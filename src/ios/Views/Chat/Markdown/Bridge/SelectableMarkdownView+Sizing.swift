@@ -249,16 +249,8 @@ extension SelectableMarkdownView {
             // attachments from the coordinator's `tableAttachmentCache`
             // (which `update()` mutates with `contentGeneration` bumps
             // that the UAV dedup fingerprint relies on).
-            let preHasTable: Bool = {
-                guard let pre = cachedAttributedString, pre.length > 0 else { return false }
-                var found = false
-                pre.enumerateAttribute(.attachment, in: NSRange(location: 0, length: pre.length), options: []) { value, _, stop in
-                    if value is TableAttachment { found = true; stop.pointee = true }
-                }
-                return found
-            }()
             let pending: NSAttributedString
-            if let pre = cachedAttributedString, !preHasTable {
+            if let pre = cachedAttributedString, !Self.containsTable(pre) {
                 pending = pre
             } else {
                 // REPRO-FIX(2026-05-16): split off any in-flight (`|`-row
@@ -277,11 +269,12 @@ extension SelectableMarkdownView {
                 let split = _isFinalisedSTF
                     ? (prefix: markdown, plainSuffix: "")
                     : splitStreamingTableTail(markdown)
-                let preparedPrefix = prepareMarkdownForRender(split.prefix)
-                let blocks = MarkdownContent(preparedPrefix).blocks
+                // Table attachments must use the live renderer, but its
+                // immutable parse can be shared with the display path.
+                let content = cachedContent ?? MarkdownContent(prepareMarkdownForRender(split.prefix))
                 coord.renderer.messageId = messageId
                 coord.renderer.blockId = blockId
-                let rendered = autoreleasepool { coord.renderer.render(blocks: blocks) }
+                let rendered = autoreleasepool { coord.renderer.render(blocks: content.blocks) }
                 if split.plainSuffix.isEmpty {
                     pending = roomMentions?.decorate(rendered) ?? rendered
                 } else {

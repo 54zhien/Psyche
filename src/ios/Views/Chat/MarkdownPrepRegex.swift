@@ -5,6 +5,9 @@ import Foundation
 /// Normalizes common non-standard list markers (e.g. `1)` and `•`) into
 /// CommonMark-friendly syntax so list spacing/styles apply consistently.
 func normalizeMarkdownListSyntax(_ markdown: String) -> String {
+    let hasNumberedItems = markdown.utf8.contains(0x29) // ')'
+    let hasBullets = markdown.contains("•") || markdown.contains("·") || markdown.contains("●")
+    guard hasNumberedItems || hasBullets else { return markdown }
     let orderedParenRegex = MarkdownPrepRegex.orderedParen
     let bulletGlyphRegex = MarkdownPrepRegex.bulletGlyph
 
@@ -26,16 +29,20 @@ func normalizeMarkdownListSyntax(_ markdown: String) -> String {
             continue
         }
 
-        line = orderedParenRegex.stringByReplacingMatches(
-            in: line,
-            range: NSRange(location: 0, length: (line as NSString).length),
-            withTemplate: "$1$2. "
-        )
-        line = bulletGlyphRegex.stringByReplacingMatches(
-            in: line,
-            range: NSRange(location: 0, length: (line as NSString).length),
-            withTemplate: "$1- "
-        )
+        if hasNumberedItems && line.utf8.contains(0x29) {
+            line = orderedParenRegex.stringByReplacingMatches(
+                in: line,
+                range: NSRange(location: 0, length: (line as NSString).length),
+                withTemplate: "$1$2. "
+            )
+        }
+        if hasBullets {
+            line = bulletGlyphRegex.stringByReplacingMatches(
+                in: line,
+                range: NSRange(location: 0, length: (line as NSString).length),
+                withTemplate: "$1- "
+            )
+        }
         normalized.append(line)
     }
 
@@ -441,7 +448,8 @@ func splitStreamingTableTail(_ markdown: String) -> (prefix: String, plainSuffix
 ///
 /// Skips fenced code blocks so `|` chars in code aren't affected.
 func insertBlankLineAfterTable(_ markdown: String) -> String {
-    var lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    guard markdown.utf8.contains(0x7C) else { return markdown } // '|'
+    let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     guard lines.count > 1 else { return markdown }
     var inFence = false
     var fenceMarker = ""

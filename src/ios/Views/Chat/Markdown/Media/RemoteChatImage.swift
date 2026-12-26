@@ -51,7 +51,7 @@ enum ChatImageLoader {
             switch item {
             case .image(let image): return image
             case .data(let data):
-                return downsampleImageData(data, maxPixelSize: displayTargetPixels(for: data, screenScale: scale))
+                return downsampleInlineImage(data, screenScale: scale)
             }
         }
     }

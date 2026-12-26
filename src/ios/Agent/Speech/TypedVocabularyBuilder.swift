@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 private let logger = AppLogger(category: "VoiceCorrection")
 
@@ -58,7 +59,10 @@ actor TypedVocabularyBuilder {
 
         let started = Date()
         let cursor = force ? 0 : (Double(await db.metaValue(Self.cursorKey) ?? "0") ?? 0)
-        let messages = await Self.fetchUserMessages(since: cursor)
+        guard let messages = await Self.fetchUserMessages(since: cursor) else {
+            logger.error("[VoiceCorrection][VocabBuild] message read incomplete, keeping cursor")
+            return
+        }
         guard !messages.isEmpty else {
             logger.info("[VoiceCorrection][VocabBuild] no new messages since cursor=\(cursor)")
             return
@@ -100,7 +104,7 @@ actor TypedVocabularyBuilder {
 
     // MARK: - Message source
 
-    struct SourceMessage {
+    struct SourceMessage: Sendable {
         let text: String
         let timestamp: Double
     }
@@ -112,24 +116,15 @@ actor TypedVocabularyBuilder {
     /// with filenames and tool identifiers. The `<user-attached-files>` strip mirrors
     /// `AIChatViewModel.fallbackTitle`'s rule, which the design (§6) says to reuse rather
     /// than reinvent.
-    static func fetchUserMessages(since: Double) async -> [SourceMessage] {
+    static func fetchUserMessages(since: Double) async -> [SourceMessage]? {
+        guard let ids = await ChatStore.shared.vocabularySessionIDs(since: since) else { return nil }
         var result: [SourceMessage] = []
-        // [T-child-session-leak] A child session's "user" messages are the
-        // delegating model's brief, not text the person typed — skip them.
-        let sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-        for session in sessions {
-            let raws = await ChatStore.shared.loadMessages(sessionId: session.id)
-            for raw in raws where raw.role == .user {
-                let ts = raw.createdAt.timeIntervalSince1970
-                guard ts > since else { continue }
-                var text = ""
-                for part in raw.parts {
-                    if case .text(let s) = part { text += s }
-                }
-                let cleaned = stripAttachmentMarkup(text)
-                guard !cleaned.isEmpty else { continue }
-                result.append(SourceMessage(text: cleaned, timestamp: ts))
-            }
+        // Release the store between sessions. A failed read must not advance the
+        // global cursor past a session whose messages were not read.
+        for id in ids {
+            guard let batch = await ChatStore.shared.vocabularyMessages(sessionID: id, since: since)
+            else { return nil }
+            result.append(contentsOf: batch)
         }
         return result
     }
@@ -137,7 +132,7 @@ actor TypedVocabularyBuilder {
     static func stripAttachmentMarkup(_ raw: String) -> String {
         var t = raw
         if let start = t.range(of: "<user-attached-files>"),
-           let end = t.range(of: "</user-attached-files>") {
+           let end = t.range(of: "</user-attached-files>", range: start.upperBound..<t.endIndex) {
             t.removeSubrange(start.lowerBound..<end.upperBound)
         }
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -155,6 +150,64 @@ actor TypedVocabularyBuilder {
             if reason.hasPrefix("stopword") { stopword += 1 }
             else if reason.hasPrefix("too_short") || reason.hasPrefix("too_long") || reason.hasPrefix("no_lexical") { tooShort += 1 }
             else { lowScore += 1 }
+        }
+    }
+}
+
+private extension ChatStore {
+    // Child "user" messages are model-generated briefs. Filter them before
+    // materializing text and recheck the parent when the per-session read runs.
+    func vocabularySessionIDs(since: Double) -> [String]? {
+        let sql = """
+            SELECT s.id FROM sessions s
+            WHERE s.parent_session_id IS NULL AND EXISTS (
+                SELECT 1 FROM messages m
+                WHERE m.session_id = s.id AND m.role = 'user' AND m.created_at > ?
+            )
+            ORDER BY s.updated_at DESC
+        """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_bind_double(stmt, 1, since) == SQLITE_OK else { return nil }
+        var ids: [String] = []
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW: ids.append(Self.colText(stmt, 0))
+            case SQLITE_DONE: return ids
+            default: return nil
+            }
+        }
+    }
+
+    func vocabularyMessages(sessionID: String, since: Double) -> [TypedVocabularyBuilder.SourceMessage]? {
+        let sql = """
+            SELECT m.created_at, m.parts_json
+            FROM messages m JOIN sessions s ON s.id = m.session_id
+            WHERE m.session_id = ? AND s.parent_session_id IS NULL
+              AND m.role = 'user' AND m.created_at > ?
+            ORDER BY m.sort_order, m.created_at, m.id
+        """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_bind_text(stmt, 1, sessionID, -1, Self.sqliteTransient) == SQLITE_OK,
+              sqlite3_bind_double(stmt, 2, since) == SQLITE_OK else { return nil }
+        let decoder = JSONDecoder()
+        var result: [TypedVocabularyBuilder.SourceMessage] = []
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                guard let parts = Self.decodeJSONColumn([ContentPart].self, from: stmt, at: 1, using: decoder)
+                else { continue }
+                var text = ""
+                for case .text(let value) in parts { text += value }
+                let cleaned = TypedVocabularyBuilder.stripAttachmentMarkup(text)
+                guard !cleaned.isEmpty else { continue }
+                result.append(.init(text: cleaned, timestamp: sqlite3_column_double(stmt, 0)))
+            case SQLITE_DONE: return result
+            default: return nil
+            }
         }
     }
 }

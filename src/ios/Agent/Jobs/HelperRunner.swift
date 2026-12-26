@@ -554,8 +554,7 @@ extension AIChatViewModel {
         }
         let elapsed = Date().timeIntervalSince(startedAt)
         let resultText = await AgentJobRegistry.lastAssistantText(sessionId: childId) ?? ""
-        let raws = await ChatStore.shared.loadMessages(sessionId: childId)
-        let turns = raws.filter { $0.role == .assistant }.count
+        let turns = await ChatStore.shared.messageCount(sessionId: childId, role: .assistant)
         let escalationRequested = resultText.contains("[ESCALATE]")
 
         // [T-subagent-no-deliverable-status] Reclassify a clean exit that wrote
@@ -1165,18 +1164,12 @@ extension AIChatViewModel {
         }
         guard let sid = sessionId else { return }
         Task { @MainActor in
-            let raws = await ChatStore.shared.loadMessages(sessionId: sid)
-            for raw in raws where raw.role == .user {
-                guard raw.parts.contains(where: { if case .toolResult(let tr) = $0 { return tr.toolUseId == toolUseId }; return false }) else { continue }
-                let parts: [ContentPart] = raw.parts.map { part in
-                    guard case .toolResult(let tr) = part, tr.toolUseId == toolUseId else { return part }
-                    return .toolResult(ToolResult(toolUseId: tr.toolUseId, output: content, success: success,
-                                                  mediaRef: tr.mediaRef, snapshot: tr.snapshot,
-                                                  pageURL: tr.pageURL, status: statusText))
-                }
-                await ChatStore.shared.updateMessageParts(messageId: raw.id, parts: parts)
-                await ChatStore.shared.markDirty(recordType: "Message", recordId: raw.id)
-                logger.info("[delegate_task] persisted final result into message \(raw.id.prefix(8)) tool=\(toolUseId.prefix(12))")
+            if let id = await ChatStore.shared.replaceStoredToolResult(
+                sessionId: sid, toolUseId: toolUseId, output: content,
+                userOnly: true, success: success, status: statusText
+            ) {
+                // updateMessageParts also marks this message dirty for sync.
+                logger.info("[delegate_task] persisted final result into message \(id.prefix(8)) tool=\(toolUseId.prefix(12))")
                 return
             }
             logger.warning("[delegate_task] final result NOT persisted — no stored tool_result for \(toolUseId.prefix(12))")
@@ -1281,8 +1274,10 @@ extension AIChatViewModel {
     /// Rows that merely happen to lack a name (control-call results, progress
     /// lines) are skipped, not treated as an answer — see the scan below.
     static func persistedAgentName(toolUseId: String, sessionId: String) async -> String? {
-        let raws = await ChatStore.shared.loadMessages(sessionId: sessionId)
-        for raw in raws where raw.role == .user {
+        let raws = await ChatStore.shared.storedToolRows(
+            sessionId: sessionId, matching: .result(toolUseId), userOnly: true, selection: .all
+        )
+        for raw in raws {
             for part in raw.parts {
                 guard case .toolResult(let tr) = part, tr.toolUseId == toolUseId else { continue }
                 // [T-subagent-resume-agent-name-scan] Keep LOOKING rather than

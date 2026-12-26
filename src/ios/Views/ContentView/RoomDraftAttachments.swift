@@ -28,10 +28,6 @@ enum RoomDraftAttachmentImporter {
     private static let knownImageExtensions: Set<String> = [
         "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"
     ]
-    private static let videoExtensions: Set<String> = [
-        "mp4", "mov", "m4v", "avi", "mkv"
-    ]
-
     static var draftDirectoryURL: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appendingPathComponent(draftDirectoryName, isDirectory: true)
@@ -128,45 +124,6 @@ enum RoomDraftAttachmentImporter {
             displayName: name,
             originalDate: originalDate,
             id: UUID()
-        )
-    }
-
-    /// Copies a document picked in Files into the draft cache. Starts and
-    /// stops its own security-scoped access; returns nil on any copy failure.
-    static func importFile(from url: URL) async -> InputAttachment? {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-
-        let fm = FileManager.default
-        let directory = draftDirectoryURL
-        do {
-            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            return nil
-        }
-
-        let rawName = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-        let displayName = rawName.isEmpty ? "file" : String(rawName.prefix(180))
-        let ext = (displayName as NSString).pathExtension.lowercased()
-        let safeExt = ext.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) }) ? ext : ""
-        let cacheName = safeExt.isEmpty
-            ? "file_\(UUID().uuidString.prefix(8))"
-            : "file_\(UUID().uuidString.prefix(8)).\(safeExt)"
-        let destination = directory.appendingPathComponent(cacheName, isDirectory: false)
-        do {
-            try? fm.removeItem(at: destination)
-            try fm.copyItem(at: url, to: destination)
-        } catch {
-            return nil
-        }
-
-        let kind = classifyKind(fileURL: destination, fileName: displayName)
-        return InputAttachment(
-            id: UUID(),
-            fileName: displayName,
-            cacheURL: destination,
-            kind: kind,
-            loadState: .ready
         )
     }
 
@@ -360,25 +317,6 @@ enum RoomDraftAttachmentImporter {
         return nil
     }
 
-    private static func classifyKind(fileURL: URL, fileName: String) -> InputAttachment.Kind {
-        let ext = (fileName as NSString).pathExtension.lowercased()
-        if knownImageExtensions.contains(ext) { return .image }
-        if videoExtensions.contains(ext) { return .video }
-
-        if let contentType = try? fileURL.resourceValues(forKeys: [.contentTypeKey]).contentType {
-            if contentType.conforms(to: .image) { return .image }
-            if contentType.conforms(to: .movie) || contentType.conforms(to: .video) { return .video }
-        }
-        if ext.isEmpty, let handle = try? FileHandle(forReadingFrom: fileURL) {
-            defer { try? handle.close() }
-            if let head = try? handle.read(upToCount: 16),
-               sniffedImageExtension(head) != nil {
-                return .image
-            }
-        }
-        return .document
-    }
-
     private static func roomKind(for kind: InputAttachment.Kind) -> BotRoomAttachmentKind {
         switch kind {
         case .image: return .image
@@ -498,28 +436,14 @@ final class RoomDraftAttachmentStore: ObservableObject {
         }
     }
 
-    /// Copies Files-app documents into the draft cache one at a time,
-    /// preserving picker order. The copies and security-scoped access run off
-    /// the main actor; only the `attachments` append hops back here.
+    /// The picker has already imported independent copies for this selection.
     func importFiles(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        let entries = urls.map { (UUID(), $0) }
-        attachments.append(contentsOf: entries.map { InputAttachment.loadingPlaceholder(id: $0.0, kind: .document) })
-        Task { @MainActor [weak self] in
-            for (id, url) in entries {
-                let imported = await RoomDraftAttachmentImporter.importFile(from: url)
-                guard let self, let index = self.attachments.firstIndex(where: { $0.id == id }) else {
-                    if let imported { RoomDraftAttachmentImporter.removeDraftFile(at: imported.cacheURL) }
-                    continue
-                }
-                self.attachments[index] = imported ?? RoomDraftAttachmentImporter.failedPlaceholder(
-                    id: id, kind: .document, fileName: url.lastPathComponent)
-                if imported == nil {
-                    PsycheToast.show(AppLocalized("Couldn't save attachment: \(url.lastPathComponent)"),
-                                     duration: 2.4, systemImage: "exclamationmark.triangle.fill")
-                }
-            }
+        let pending = ComposerDocumentImport.begin(urls, in: RoomDraftAttachmentImporter.draftDirectoryURL) { [weak self] item in
+            guard let self, let index = self.attachments.firstIndex(where: { $0.id == item.id }) else { return false }
+            self.attachments[index] = item
+            return true
         }
+        attachments.append(contentsOf: pending)
     }
 
     /// Downsample/encode the camera capture on the main actor (must match the

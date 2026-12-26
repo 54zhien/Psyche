@@ -52,12 +52,29 @@ enum HomeInboxResolver {
         persistedErrors: [PersistedSessionError],
         now: Date = Date()
     ) -> [HomeInboxItem] {
+        items(bots: bots, sessionIndex: HomeSessionIndex(sessions), rooms: rooms,
+              pendingApprovals: pendingApprovals, pendingAsks: pendingAsks,
+              persistedErrors: persistedErrors, now: now)
+    }
+
+    static func items(
+        bots: [BotProfile],
+        sessionIndex: HomeSessionIndex,
+        rooms: [BotRoom],
+        pendingApprovals: [BotApprovalRequest],
+        pendingAsks: [PendingAsk],
+        persistedErrors: [PersistedSessionError],
+        now: Date = Date()
+    ) -> [HomeInboxItem] {
         var items: [HomeInboxItem] = []
 
         let botById = Dictionary(uniqueKeysWithValues: bots.map { ($0.id, $0) })
-        var sessionById: [String: ChatSession] = [:]
-        for session in sessions {
-            sessionById[session.id] = session
+        let sessionById = sessionIndex.byID
+        var botByActiveSession: [String: String] = [:]
+        for bot in bots {
+            if let id = bot.activeSessionId, botByActiveSession[id] == nil {
+                botByActiveSession[id] = bot.id
+            }
         }
 
         let openAsks = pendingAsks
@@ -100,7 +117,7 @@ enum HomeInboxResolver {
             let session = sessionById[ask.sessionId]
             let botId = session?.botId
                 ?? room.flatMap { roomBotId(sessionId: ask.sessionId, room: $0) }
-                ?? bots.first(where: { $0.activeSessionId == ask.sessionId })?.id
+                ?? botByActiveSession[ask.sessionId]
             let botName = displayName(botId: botId, bots: botById, fallback: nil)
             let title = room?.name
                 ?? nonEmpty(ask.sessionTitle)
@@ -187,11 +204,9 @@ enum HomeInboxResolver {
             let session = sessionById[error.sessionId]
             if let session, session.isChild || session.isArchivedBotSegment { continue }
             let botId = session?.botId
-                ?? bots.first(where: { $0.activeSessionId == error.sessionId })?.id
+                ?? botByActiveSession[error.sessionId]
             guard let botId, let bot = botById[botId] else { continue }
-            let currentSessionId = bot.activeSessionId ?? sessions
-                .filter { $0.botId == bot.id && !$0.isChild && !$0.isArchivedBotSegment }
-                .max(by: { $0.updatedAt < $1.updatedAt })?.id
+            let currentSessionId = bot.activeSessionId ?? sessionIndex.latestIDByBot[bot.id]
             guard currentSessionId == nil || currentSessionId == error.sessionId else { continue }
             let text = error.error.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
@@ -250,8 +265,8 @@ enum HomeInboxResolver {
 
     /// Room Bot turns run in synthetic sessions named `room-<roomId>-<botId>`.
     private static func matchingRoom(for sessionId: String, in rooms: [BotRoom]) -> BotRoom? {
-        guard !sessionId.isEmpty else { return nil }
-        return rooms
+        guard sessionId.hasPrefix("room-") else { return nil }
+        return rooms.lazy
             .filter { sessionId.hasPrefix("room-\($0.id)-") }
             .max(by: { $0.id.count < $1.id.count })
     }

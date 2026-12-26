@@ -236,34 +236,19 @@ final class AnthropicAgentProvider: AgentProvider {
 
         return AsyncThrowingStream { continuation in
             let task = Task {
-                // Track current tool for accumulating partial JSON.
-                // We accumulate chunks in an array and lazy-join only when we
-                // actually yield a delta — `String += String` reallocates and
-                // copies the entire prefix on every chunk (Anthropic
-                // eager_input_streaming = ~150–200 chunks/sec for large tool
-                // payloads), turning a 50KB Edit's old_string into ~25MB of
-                // memcpy at the provider layer alone.
+                // Send only the unreported suffix at each preview tick. The
+                // final call still parses every chunk, including a trailing
+                // fragment that arrived inside the throttle interval.
                 var currentToolId: String?
                 var currentToolName: String?
                 var currentToolJsonChunks: [String] = []
-                var currentToolJsonByteCount: Int = 0
-                var lastToolJoined: String = ""
-                var lastToolJoinedAtCount: Int = 0
+                var nextPreviewChunk = 0
                 var lastToolYieldAt: Date = .distantPast
                 // Yield throttle: 80ms gives the consumer at most ~12 events/sec
                 // even when SSE chunks land at 200/sec. The consumer
                 // (AIChatViewModel.toolInputDelta) further throttles to
                 // 200ms / 1s, so dropped intermediate yields are by design.
                 let toolYieldInterval: TimeInterval = 0.08
-                func currentToolJsonJoined() -> String {
-                    if lastToolJoinedAtCount == currentToolJsonChunks.count {
-                        return lastToolJoined
-                    }
-                    let joined = currentToolJsonChunks.joined()
-                    lastToolJoined = joined
-                    lastToolJoinedAtCount = currentToolJsonChunks.count
-                    return joined
-                }
                 var isThinkingBlock = false
                 var thinkingContent = ""
 
@@ -285,9 +270,7 @@ final class AnthropicAgentProvider: AgentProvider {
                                     currentToolId = id
                                     currentToolName = name
                                     currentToolJsonChunks.removeAll(keepingCapacity: true)
-                                    currentToolJsonByteCount = 0
-                                    lastToolJoined = ""
-                                    lastToolJoinedAtCount = 0
+                                    nextPreviewChunk = 0
                                     lastToolYieldAt = .distantPast
                                     isThinkingBlock = false
                                     continuation.yield(.contentBlockStart(.toolUse(id: id, name: name)))
@@ -314,12 +297,13 @@ final class AnthropicAgentProvider: AgentProvider {
                                     continuation.yield(.textDelta(text))
                                 } else if let partialJson = delta.partialJson {
                                     currentToolJsonChunks.append(partialJson)
-                                    currentToolJsonByteCount += partialJson.utf8.count
-                                    if let name = currentToolName {
+                                    if let id = currentToolId, let name = currentToolName {
                                         let now = Date()
                                         if now.timeIntervalSince(lastToolYieldAt) >= toolYieldInterval {
                                             lastToolYieldAt = now
-                                            continuation.yield(.toolInputDelta(name: name, accumulated: currentToolJsonJoined()))
+                                            let fragment = currentToolJsonChunks[nextPreviewChunk...].joined()
+                                            nextPreviewChunk = currentToolJsonChunks.count
+                                            continuation.yield(.toolInputDelta(id: id, name: name, fragment: fragment))
                                         }
                                     }
                                 }
@@ -327,7 +311,7 @@ final class AnthropicAgentProvider: AgentProvider {
 
                         case .contentBlockStop:
                             if let toolId = currentToolId, let toolName = currentToolName {
-                                let finalJson = currentToolJsonJoined()
+                                let finalJson = currentToolJsonChunks.joined()
                                 let args = Self.parseJsonToDict(finalJson)
                                 if args.isEmpty {
                                     // [ToolArgsProbe] Diagnose Kimi/etc. empty-args bug
@@ -347,9 +331,7 @@ final class AnthropicAgentProvider: AgentProvider {
                                 currentToolId = nil
                                 currentToolName = nil
                                 currentToolJsonChunks.removeAll(keepingCapacity: true)
-                                currentToolJsonByteCount = 0
-                                lastToolJoined = ""
-                                lastToolJoinedAtCount = 0
+                                nextPreviewChunk = 0
                             }
 
                         case .messageDelta:

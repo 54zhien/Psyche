@@ -44,7 +44,7 @@ struct HomeStatusSnapshot {
         activeRoundRoomIds: Set<String> = [],
         activeSpeakerByRoom: [String: String] = [:],
         rooms: [BotRoom] = [],
-        sessions: [ChatSession] = [],
+        sessionIDsByBot: [String: Set<String>] = [:],
         bots: [BotProfile] = [],
         activityFreshness: TimeInterval = HomeStatusSnapshot.defaultActivityFreshness,
         now: Date = Date()
@@ -63,16 +63,14 @@ struct HomeStatusSnapshot {
         self.activityFreshness = activityFreshness
         self.now = now.timeIntervalSince1970
 
-        var sessionMap: [String: Set<String>] = [:]
+        // A newly opened Bot may become active before its session is
+        // persisted. Overlay those IDs without copying the common case.
+        var sessionMap = sessionIDsByBot
         for bot in bots {
-            if let sessionId = bot.activeSessionId, !sessionId.isEmpty {
+            if let sessionId = bot.activeSessionId, !sessionId.isEmpty,
+               sessionMap[bot.id]?.contains(sessionId) != true {
                 sessionMap[bot.id, default: []].insert(sessionId)
             }
-        }
-        for session in sessions {
-            guard let botId = session.botId, !botId.isEmpty else { continue }
-            if session.isChild || session.isArchivedBotSegment { continue }
-            sessionMap[botId, default: []].insert(session.id)
         }
         self.botSessionIds = sessionMap
 
@@ -91,7 +89,7 @@ struct HomeStatusSnapshot {
     @MainActor
     static func live(
         bots: [BotProfile],
-        sessions: [ChatSession],
+        sessionIndex: HomeSessionIndex,
         rooms: [BotRoom],
         tracker: SessionActivityTracker,
         approvals: BotApprovalCenter,
@@ -121,7 +119,7 @@ struct HomeStatusSnapshot {
             activeRoundRoomIds: orchestrator.activeRoundRoomIds,
             activeSpeakerByRoom: orchestrator.activeSpeakerByRoom,
             rooms: rooms,
-            sessions: sessions,
+            sessionIDsByBot: sessionIndex.sessionIDsByBot,
             bots: bots,
             now: now
         )
