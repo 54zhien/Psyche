@@ -939,10 +939,6 @@ struct InlineVoiceInputView: View {
             .padding(.horizontal, PsycheSpacing.smPlus)
             .frame(minHeight: PsycheControlHeight.compact)
             .background(Capsule(style: .continuous).fill(PsycheColors.bgUserBubble))
-            .overlay {
-                Capsule(style: .continuous).strokeBorder(PsycheColors.borderDefault, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
             .contentShape(Capsule())
         }
         .buttonStyle(PsychePressableButtonStyle())
@@ -1152,7 +1148,6 @@ struct InlineVoiceInputView: View {
             .padding(.horizontal, PsycheSpacing.smPlus)
             .padding(.vertical, PsycheSpacing.xsPlus)
             .background(Capsule().fill(PsycheColors.bgListIcon))
-            .overlay(Capsule().strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1210,22 +1205,10 @@ struct InlineVoiceInputView: View {
     }
 
     private var micDisc: some View {
-        Group {
-            if viewModel.isTranscribing {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: micDiameter, height: micDiameter)
-            } else {
-                Circle()
-                    .fill(viewModel.state == .recording ? PsycheColors.interactivePrimaryBg : PsycheColors.bgListIcon)
-                    .frame(width: micDiameter, height: micDiameter)
-                    .overlay {
-                        Circle().strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                            .allowsHitTesting(false)
-                    }
-            }
-        }
-        .shadow(color: .black.opacity(0.14), radius: expanded ? 7 : 5, y: 2)
+        let fill = viewModel.state == .recording ? PsycheColors.interactivePrimaryBg : PsycheColors.bgListIcon
+        return Circle()
+            .fill(viewModel.isTranscribing ? Color.white : fill)
+            .frame(width: micDiameter, height: micDiameter)
     }
 
     // MARK: - [T-ios-context-usage-hint] Usage line in the status row

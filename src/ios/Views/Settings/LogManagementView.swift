@@ -74,7 +74,7 @@ struct LogManagementView: View {
                 logsBody
             }
         }
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(PsycheSettingsCanvas())
         .navigationTitle("Diagnostic Logs")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -156,7 +156,7 @@ struct LogManagementView: View {
                 : "When enabled, all console output is captured to daily log files."
         ) {
             Toggle("Enable Logging", isOn: $loggingManager.isEnabled)
-                .tint(.green)
+                .settingsSwitchTint()
                 .settingsNovaControlRow()
             if loggingManager.isEnabled {
                 PsycheSettingsNovaDivider()
@@ -226,7 +226,7 @@ struct LogDetailView: View {
         .padding(.horizontal, PsycheSpacing.lg)
         .padding(.vertical, PsycheSpacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(PsycheSettingsCanvas())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -103,7 +103,7 @@ struct BrowserManagementView: View {
                 Spacer()
                 if isSelected {
                     PsycheIconView(systemName: "checkmark")
-                        .foregroundStyle(PsycheColors.textAccent)
+                        .foregroundStyle(HomeGold.accent)
                         .accessibilityHidden(true)
                 }
             }
@@ -138,7 +138,7 @@ struct BrowserManagementView: View {
                     Spacer()
                     if isSelected {
                         PsycheIconView(systemName: "checkmark")
-                            .foregroundStyle(PsycheColors.textAccent)
+                            .foregroundStyle(HomeGold.accent)
                             .accessibilityHidden(true)
                     }
                 }
@@ -225,7 +225,7 @@ struct BrowserManagementView: View {
                 Spacer()
                 if !isCustomViewportActive {
                     PsycheIconView(systemName: "checkmark")
-                        .foregroundStyle(PsycheColors.textAccent)
+                        .foregroundStyle(HomeGold.accent)
                         .accessibilityHidden(true)
                 }
             }
@@ -250,7 +250,7 @@ struct BrowserManagementView: View {
                 Spacer()
                 if isCustomViewportActive {
                     PsycheIconView(systemName: "checkmark")
-                        .foregroundStyle(PsycheColors.textAccent)
+                        .foregroundStyle(HomeGold.accent)
                         .accessibilityHidden(true)
                 }
             }
@@ -302,7 +302,7 @@ struct BrowserManagementView: View {
             .frame(width: 76, height: PsycheControlHeight.sm)
             .background(shape.fill(PsycheColors.bgSecondary))
             .overlay {
-                shape.strokeBorder(PsycheColors.borderInput, lineWidth: PsycheSpacing.px)
+                shape.strokeBorder(HomeGold.rule, lineWidth: PsycheSpacing.px)
                     .allowsHitTesting(false)
             }
             .onSubmit { commitCustomViewport() }
@@ -367,15 +367,15 @@ struct BrowserManagementView: View {
                                 Text("\(preset.width)×\(preset.height)")
                                     .font(PsycheTypography.labelSmall)
                                     .monospacedDigit()
-                                    .foregroundStyle(active ? PsycheColors.textAccent : PsycheColors.textSecondary)
+                                    .foregroundStyle(active ? HomeGold.onGlass : PsycheColors.textSecondary)
                             }
                             .padding(.horizontal, PsycheSpacing.smPlus)
                             .padding(.vertical, PsycheSpacing.xsPlus)
                             .background(
-                                active ? PsycheColors.bgProgressTrack : PsycheColors.bgSecondary,
+                                active ? HomeGold.shade : PsycheColors.bgSecondary,
                                 in: RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
                             )
-                            .foregroundStyle(active ? PsycheColors.textAccent : PsycheColors.textPrimary)
+                            .foregroundStyle(active ? HomeGold.onGlass : PsycheColors.textPrimary)
                         }
                         .buttonStyle(PsychePressableButtonStyle())
                         .accessibilityAddTraits(active ? .isSelected : [])

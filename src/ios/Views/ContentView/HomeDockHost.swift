@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// Shared across the two SwiftUI view trees on either side of HomeDockController.
 @MainActor
@@ -13,7 +14,7 @@ final class HomeListControls: ObservableObject {
 struct HomeTopFade: View {
     let height: CGFloat
     var body: some View {
-        ConversationEdgeFade(edge: .top)
+        ConversationEdgeFade(edge: .top, canvas: HomeGold.header)
             // End the fade at the bar. At rest even the first avatar is clear.
             .frame(height: height)
             .clipped()
@@ -53,7 +54,7 @@ private final class DockFadeView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let gradient = layer as? CAGradientLayer else { return }
-        let color = PsycheUIColors.bgCanvas.resolvedColor(with: traitCollection)
+        let color = HomeGold.canvasUI.resolvedColor(with: traitCollection)
         gradient.colors = [0, 0.45, 0.97, 1].map { color.withAlphaComponent($0).cgColor }
         gradient.locations = [0, 0.29, 0.56, 1]
     }
@@ -168,9 +169,19 @@ struct HomeSettingsChrome: ViewModifier {
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.action) }
-                        .accessibilityLabel(Text("Close"))
-                        .accessibilityIdentifier("settings.close")
+                    Button { dismiss() } label: {
+                        let icon = PsycheIconView(.chevronLeft, size: PsycheIconMetrics.action)
+                            .flipsForRightToLeftLayoutDirection(true)
+                            .foregroundStyle(HomeGold.ink)
+                        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
+                            icon
+                        } else {
+                            icon.frame(width: 44, height: 44)
+                                .modifier(HomeGlass(radius: 16))
+                        }
+                    }
+                    .accessibilityLabel(Text("Back"))
+                    .accessibilityIdentifier("settings.close")
                 }
             }
     }

@@ -426,7 +426,7 @@ struct ComposerSendIcon: View {
     var enabled: Bool = true
 
     var body: some View {
-        PsycheIconView(icon, size: PsycheIconMetrics.prominent)
+        PsycheIconView(icon, size: PsycheIconMetrics.menu)
             .foregroundStyle(PsycheColors.glassButtonLabel)
             .frame(width: PsycheComposerGeometry.sendSize.width,
                    height: PsycheComposerGeometry.sendSize.height)

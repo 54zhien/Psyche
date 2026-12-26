@@ -29,9 +29,9 @@ extension ContentView {
 
     /// Focus the home search field. Bound to the hardware ⌘F shortcut.
     func focusSearch() {
-        guard navigationPath.isEmpty else { return }
+        guard navigationPath.isEmpty, !showHomeInbox else { return }
         DispatchQueue.main.async {
-            guard navigationPath.isEmpty else { return }
+            guard navigationPath.isEmpty, !showHomeInbox else { return }
             searchFocused = true
         }
     }

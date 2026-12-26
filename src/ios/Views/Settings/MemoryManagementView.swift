@@ -23,7 +23,7 @@ struct MemoryManagementView: View {
         PsycheSettingsScrollPage {
             PsycheSettingsNovaSection(footer: "settings_memory_global_enabled_footer") {
                 Toggle(AppLocalized("settings_memory_global_enabled"), isOn: $memoryGlobalEnabled)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
             }
 
@@ -272,7 +272,7 @@ private struct MemoryFileEditView: View {
         // blank pane under "2026-05-21.md" nav title). Anchor the VStack
         // to the available space so the TextEditor has somewhere to live.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(PsycheSettingsCanvas())
         .navigationTitle(fileName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

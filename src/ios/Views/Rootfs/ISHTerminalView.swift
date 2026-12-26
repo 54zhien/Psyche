@@ -533,43 +533,11 @@ struct QuickCommandButton: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(minHeight: 34)
-            .modifier(QuickCommandCapsuleSurface(isActive: isActive))
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
+            .environment(\.colorScheme, .dark)
         }
         .buttonStyle(PsychePressableButtonStyle())
-    }
-}
-
-private struct QuickCommandCapsuleSurface: ViewModifier {
-    let isActive: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            content
-                .glassEffect(isActive ? .regular.tint(.blue).interactive() : .regular.interactive(), in: .capsule)
-                .contentShape(Capsule())
-        } else {
-            content
-                .background {
-                    if reduceTransparency {
-                        Capsule().fill(isActive ? Color.blue : Color(white: 0.22))
-                    } else {
-                        Capsule()
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                Capsule().fill(isActive ? Color.blue.opacity(0.65) : Color.white.opacity(0.08))
-                            }
-                    }
-                }
-                .overlay {
-                    Capsule()
-                        .strokeBorder(isActive ? Color.blue.opacity(0.75) : Color.white.opacity(0.18), lineWidth: PsycheSpacing.px)
-                        .allowsHitTesting(false)
-                }
-                .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
-                .contentShape(Capsule())
-        }
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 

@@ -1122,13 +1122,8 @@ struct ScheduledPillFace: View {
             .padding(.vertical, 7)
         }
         .padding(.trailing, Self.clockTrailing)
-        .background {
-            Capsule().fill(.regularMaterial)
-            Capsule().fill(ScheduledAccent.color.opacity(0.06))
-        }
         .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(ScheduledAccent.color.opacity(0.28), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
         // ~34 pt tall pill; the tap target reaches 44 pt.
         .contentShape(Capsule().inset(by: -5))
         // Width only moves when "+N" or the clock's format changes; ease it.
@@ -1158,8 +1153,8 @@ struct ScheduledPillFace: View {
 
 /// A small centered pill under the chat's navigation bar — glyph ringed by the
 /// elapsed wait, then a short clock ("00:48") — while the conversation has a
-/// scheduled task still to run. Same amber, glyph, material and stroke as the
-/// scheduled-task card; tapping it opens the card's task page.
+/// scheduled task still to run. The amber glyph matches the scheduled-task
+/// card. Tapping the pill opens the task page.
 ///
 /// - Compact on purpose (user feedback: the full-width card with the title
 ///   was too big). The title, the "N left" count and the run state in words

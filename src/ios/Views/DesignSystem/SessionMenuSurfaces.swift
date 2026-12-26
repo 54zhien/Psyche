@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Shared with the session's drill-down pages. Keep native list navigation,
-/// search, swipe actions, context menus and switches inside the outlined rows.
+/// search, swipe actions, context menus and switches inside the rows.
 extension View {
     func sessionMenuCanvas() -> some View {
         listStyle(.grouped)
@@ -19,7 +19,6 @@ extension View {
             .listSectionSeparator(.hidden)
             .listRowBackground(
                 shape.fill(PsycheSettingsHairline.cardFill)
-                    .overlay(shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px))
                     .padding(.vertical, 4)
                     .padding(.horizontal, 2)
                     .allowsHitTesting(false)

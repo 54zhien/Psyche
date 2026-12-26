@@ -257,7 +257,7 @@ private struct CrashDiagnosticTextView: View {
                 .padding(.horizontal, PsycheSpacing.lg)
                 .padding(.vertical, PsycheSpacing.md)
         }
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(PsycheSettingsCanvas())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task {

@@ -41,7 +41,7 @@ struct HelperSettingsView: View {
                             .foregroundStyle(PsycheColors.textSecondary)
                     }
                 }
-                .tint(.green)
+                .settingsSwitchTint()
                 .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
             }
 
@@ -320,7 +320,7 @@ struct SubAgentEditorView: View {
                     )) {
                         Text(AppLocalized("Override Reasoning"))
                     }
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
 
                     if thinkingOverride != nil {

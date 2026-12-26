@@ -121,7 +121,7 @@ extension AIChatView {
                 }
                 .buttonStyle(PsychePressableButtonStyle())
             }
-            .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
+            .padding(.horizontal, PsycheSpacing.md)
             .padding(.top, PsycheSpacing.xs)
         }
     }
@@ -201,13 +201,6 @@ extension AIChatView {
                     inputFocused = true
                 }
                 .modifier(ComposerSurface())
-                // [T-ios-context-usage-hint] Inner glow along the glass wall.
-                // An overlay ABOVE the material (so the Liquid Glass backdrop
-                // sampler never sees it) that clips itself to the same shape, so
-                // it cannot spill past the outline (see ComposerContextGlow).
-                .overlay {
-                    ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
-                }
                 // [T-ios-de-voice-toolbar] Observe the usable control row width.
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width - 2 * PsycheComposerGeometry.horizontalPadding
@@ -560,8 +553,6 @@ private struct ConversationRecoveryNotice: ViewModifier {
     let horizontalInset: CGFloat
     let editBot: () -> Void
     @ObservedObject private var tracker = SessionActivityTracker.shared
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dismissed: UUID?
     @ObservedObject private var retryLog = RetryLogStore.shared
@@ -616,16 +607,6 @@ private struct ConversationRecoveryNotice: ViewModifier {
         }
     }
 
-    private var noticeTint: Color {
-        if interrupted { return Color.orange.opacity(reduceTransparency ? 0.75 : 0.23) }
-        if reduceTransparency {
-            return scheme == .dark
-                ? Color(red: 0.29, green: 0.07, blue: 0.09)
-                : Color(red: 1, green: 0.86, blue: 0.87)
-        }
-        return Color.red.opacity(scheme == .dark ? 0.38 : 0.26)
-    }
-
     private var notice: some View {
         let peer = vm.currentTurnIsPeerAssignment
         return HStack(spacing: PsycheSpacing.sm) {
@@ -652,6 +633,7 @@ private struct ConversationRecoveryNotice: ViewModifier {
                     } label: {
                         HStack(spacing: PsycheSpacing.sm) {
                             PsycheIconView(.warning, size: 20)
+                                .foregroundStyle(PsycheColors.statusWarningText)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(verbatim: issue.message).font(.subheadline.weight(.medium))
                                 Text(provider ? AppLocalized("Settings") : AppLocalized("Select Model"))
@@ -664,9 +646,11 @@ private struct ConversationRecoveryNotice: ViewModifier {
                     }
                 } else if interrupted {
                     PsycheIconView(systemName: "pause.circle.fill", size: 20)
+                        .foregroundStyle(PsycheColors.statusWarningText)
                     Text("Interrupted — tap Resume to continue")
                 } else if let failure {
                     PsycheIconView(.warning, size: 20)
+                        .foregroundStyle(PsycheColors.statusErrorText)
                     Text(verbatim: failure)
                         .lineLimit(3)
                         .contextMenu {
@@ -716,6 +700,6 @@ private struct ConversationRecoveryNotice: ViewModifier {
         .padding(.leading, PsycheSpacing.lg)
         .padding(.trailing, PsycheSpacing.xxs)
         .frame(maxWidth: .infinity)
-        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), tint: noticeTint, interactive: false))
+        .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
     }
 }

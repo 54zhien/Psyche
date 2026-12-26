@@ -746,25 +746,12 @@ private struct ChatExportPDFPreview: UIViewRepresentable {
     }
 }
 
-/// One floating picker button's surface. iOS 26: interactive Liquid Glass, like the
-/// chat's other floating controls. Earlier: an ultra-thin material capsule with a
-/// hairline and a soft shadow — the same light, see-through weight, so the pair reads
-/// as floating over the chat rather than as two filled buttons.
+/// Shares the chat controls' native interactive capsule.
 private struct ChatShareFloatingButtonSurface: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-        } else {
-            content
-                .buttonStyle(.plain)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.10), radius: 6, y: 2)
-        }
+        content
+            .buttonStyle(.plain)
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
     }
 }
 
@@ -817,7 +804,6 @@ private struct ChatShareFormatSwitch: View {
                     if isOn {
                         Capsule()
                             .fill(PsycheColors.glassButtonGold)
-                            .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                             .matchedGeometryEffect(id: "pill", in: pill)
                     }
                 }

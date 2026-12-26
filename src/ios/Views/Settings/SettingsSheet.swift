@@ -3,7 +3,7 @@
 //  Psyche - home screen (session list, navigation, settings entry)
 //
 //  The settings screen presented from the home toolbar: its navigation
-//  destinations and the top-level cards linking to every settings page.
+//  destinations and the top-level groups linking to every settings page.
 //
 //  Map of the ContentView files: ContentView/ContentView.swift.
 //
@@ -47,7 +47,10 @@ struct SettingsSheet<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        PsycheSettingsScrollPage(showsGoldBackdrop: true) {
+        PsycheSettingsScrollPage {
+            SettingsAppearancePicker(mode: $appearanceMode)
+                .padding(.horizontal, -PsycheSpacing.xs)
+                .padding(.bottom, PsycheSpacing.xs)
             everydaySection
             modelSection
             privacySection
@@ -57,7 +60,6 @@ struct SettingsSheet<Actions: View>: View {
         .environment(\.psycheSettingsShowsLeadingIcons, true)
         .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
         .modifier(HomeSettingsChrome())
-        .modifier(SettingsNavBarChromeModifier())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -152,6 +154,9 @@ struct SettingsSheet<Actions: View>: View {
         .onChange(of: deepLink.pendingSettingsTarget) { _ in
             applyPendingDeepLink()
         }
+        .onChange(of: appearanceMode) { mode in
+            SettingsAppearance.applyToWindows(mode)
+        }
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
     }
@@ -166,17 +171,15 @@ struct SettingsSheet<Actions: View>: View {
             PsycheIconView(systemName: systemName, size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: 44, height: 44)
-                .background(PsycheSettingsHairline.cardFill, in: Circle())
-                .overlay { Circle().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
-                .contentShape(Circle())
+                .modifier(HomeGlass(radius: 16))
                 .accessibilityHidden(true)
         }
     }
 
     @ViewBuilder
     private var modelSection: some View {
-        PsycheSettingsNovaSection {
-            PsycheSettingsNovaNavRow("Manage Providers", icon: .navProviders) {
+        PsycheSettingsNovaSection("Models & Services") {
+            PsycheSettingsNovaNavRow("Model Providers", icon: .layers) {
                 value(Text(providers.instances.count, format: .number))
                     .accessibilityLabel(Text("\(providers.instances.count) providers"))
             } destination: {
@@ -195,8 +198,10 @@ struct SettingsSheet<Actions: View>: View {
 
     @ViewBuilder
     private var everydaySection: some View {
-        PsycheSettingsNovaSection {
+        PsycheSettingsNovaSection("Everyday Settings") {
             PsycheSettingsNovaNavRow("General", icon: .settings) {
+                value(Text(SettingsAppearance(mode: appearanceMode).label))
+            } destination: {
                 AppearanceSettingsView()
             }
             PsycheSettingsNovaDivider()
@@ -204,14 +209,14 @@ struct SettingsSheet<Actions: View>: View {
                 VoiceSettingsView()
             }
             PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Background & Awake", icon: .sun) {
+            PsycheSettingsNovaNavRow("Background & Awake", icon: .moon) {
                 EnhancedBackgroundSettingsView()
             }
         }
     }
 
     private var privacySection: some View {
-        PsycheSettingsNovaSection {
+        PsycheSettingsNovaSection("Privacy & Security") {
             PsycheSettingsNovaNavRow("Face ID Protection", systemImage: "faceid") {
                 FaceIDProtectionSettingsView()
             }
@@ -224,7 +229,7 @@ struct SettingsSheet<Actions: View>: View {
 
     @ViewBuilder
     private var dataSection: some View {
-        PsycheSettingsNovaSection {
+        PsycheSettingsNovaSection("Data") {
             PsycheSettingsNovaNavRow("Storage", icon: .navStorage) {
                 StorageManagementView()
             }
@@ -236,7 +241,7 @@ struct SettingsSheet<Actions: View>: View {
     }
 
     private var systemSection: some View {
-        PsycheSettingsNovaSection {
+        PsycheSettingsNovaSection("System Settings") {
             PsycheSettingsNovaNavRow("Browser Settings", systemImage: "globe.badge.gearshape") {
                 BrowserManagementView(pool: browserPool)
             }
@@ -258,8 +263,9 @@ struct SettingsSheet<Actions: View>: View {
 
     private func value(_ text: Text) -> some View {
         text
-            .font(PsycheTypography.bodyLarge)
-            .foregroundStyle(PsycheColors.textPrimary)
+            .font(PsycheTypography.bodyMedium)
+            .foregroundStyle(HomeGold.timestamp)
+            .lineLimit(2)
             .multilineTextAlignment(.trailing)
     }
 
@@ -376,7 +382,7 @@ private struct CustomSettingsView: View {
 private struct DataManagementSettingsView: View {
     var body: some View {
         PsycheSettingsScrollPage {
-            PsycheSettingsNovaSection {
+            PsycheSettingsNovaSection("Sync & Backup") {
                 if #available(iOS 17.0, *) {
                     PsycheSettingsNovaNavRow("iCloud Sync", icon: .navCloudSync, tint: .blue) {
                         CloudSyncSettingsV2View()
@@ -388,7 +394,7 @@ private struct DataManagementSettingsView: View {
                 }
             }
 
-            PsycheSettingsNovaSection {
+            PsycheSettingsNovaSection("Folders") {
                 PsycheSettingsNovaNavRow("Shared Folders", icon: .folderShared, tint: .orange) {
                     SharedFoldersSettingsView()
                 }
@@ -398,7 +404,7 @@ private struct DataManagementSettingsView: View {
                 }
             }
 
-            PsycheSettingsNovaSection {
+            PsycheSettingsNovaSection("Diagnostics") {
                 PsycheSettingsNovaNavRow("Diagnostic Logs", systemImage: "diagnostic.logs", tint: .neutral) {
                     LogManagementView()
                 }
@@ -411,13 +417,8 @@ private struct DataManagementSettingsView: View {
 }
 
 extension View {
-    /// Inset a native control or custom label inside a flat Nova settings section.
     func settingsNovaControlRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
-        self
-            .padding(.vertical, PsycheSpacing.sm)
-            .font(PsycheTypography.bodyLarge)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
-            .contentShape(Rectangle())
+        modifier(PsycheSettingsControlRow(minHeight: minHeight))
     }
 
     func settingsNovaField(_ title: LocalizedStringKey) -> some View {
@@ -425,71 +426,44 @@ extension View {
             self
                 .accessibilityLabel(Text(title))
                 .foregroundStyle(PsycheColors.textPrimary)
-                .settingsNovaCardRow()
+                .settingsNovaControlRow()
+                .modifier(PsycheSettingsRowSurface(field: true))
         }
     }
 
     func settingsNovaHeading() -> some View {
-        self
-            .font(PsycheTypography.bodyLarge)
-            .foregroundStyle(PsycheColors.textSecondary)
-            .textCase(nil)
-            .padding(.horizontal, PsycheSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
+        modifier(PsycheSettingsHeading())
     }
 
-    /// A standalone outlined control inside a settings scroll page.
     func settingsNovaCardRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
         settingsNovaControlRow(minHeight: minHeight)
-            .padding(.horizontal, PsycheSpacing.lg)
-            .psycheSettingsCapsulePill()
+            .modifier(PsycheSettingsRowSurface())
     }
 
-    /// Outlined rounded row for pages that still need SwiftUI's native List gestures.
+    /// Keep SwiftUI's native List gestures and selection.
     func settingsNovaListCardRow(minHeight: CGFloat = PsycheMetrics.Settings.rowMinHeight) -> some View {
         settingsNovaControlRow(minHeight: minHeight)
             .settingsOutlinedListRows(verticalInset: PsycheSpacing.xs)
     }
 
-    /// Apply list traits directly to sections containing native text fields,
-    /// swipe actions and navigation links. Each child keeps its own row.
+    /// Apply row traits to sections containing native fields and navigation links.
     func settingsOutlinedListRows(verticalInset: CGFloat = PsycheSpacing.lg) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
-        return self
-            .listRowInsets(EdgeInsets(top: verticalInset, leading: 2 * PsycheSpacing.lg,
-                                     bottom: verticalInset, trailing: 2 * PsycheSpacing.lg))
-            .listRowSeparator(.hidden)
-            .listRowBackground(
-                shape
-                    .fill(PsycheSettingsHairline.cardFill)
-                    .overlay {
-                        shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                    }
-                    .padding(.horizontal, PsycheSpacing.lg)
-                    .padding(.vertical, PsycheSpacing.xs)
-                    .allowsHitTesting(false)
-            )
+        modifier(SettingsListRows(verticalInset: verticalInset))
     }
 
     func settingsNovaFooter() -> some View {
-        self
-            .font(PsycheTypography.bodySmall)
-            .foregroundStyle(PsycheColors.textSecondary)
-            .padding(.horizontal, PsycheSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        modifier(PsycheSettingsNote())
     }
 
-    /// Canvas for Settings-owned List pages; row capsules come from `settingsNovaListCardRow()`.
+    /// Grouped lists keep headings in the scrolling content.
     func psycheSettingsFlatListCanvas() -> some View {
-        // Plain lists pin Section headers underneath the navigation bar.
-        // Grouped sections scroll away while the outlined rows retain their insets.
         self
             .listStyle(.grouped)
             .listSectionSeparator(.hidden)
             .modifier(SettingsListSectionSpacing())
             .scrollContentBackground(.hidden)
-            .background(PsycheColors.bgCanvas.ignoresSafeArea())
+            .background(PsycheSettingsCanvas())
+            .modifier(SettingsNavBarChromeModifier())
     }
 
     func psycheSettingsFlatRow(top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
@@ -503,21 +477,60 @@ extension View {
         psycheSettingsFlatListCanvas()
     }
 
-    /// Plain List chooses a different system inset on different devices.
-    /// Specify the outer inset explicitly and share the inner guide with ScrollView.
     func settingsSectionHeading() -> some View {
         settingsNovaHeading()
-            .listRowInsets(EdgeInsets(top: PsycheSpacing.md, leading: PsycheSpacing.lg,
-                                      bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
-            .listRowSeparator(.hidden)
+            .modifier(SettingsListNoteInsets(heading: true))
     }
 
     func settingsSectionFooter() -> some View {
         settingsNovaFooter()
-            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
-                                      bottom: PsycheSpacing.sm, trailing: PsycheSpacing.lg))
+            .modifier(SettingsListNoteInsets(heading: false))
+    }
+}
+
+private struct SettingsListNoteInsets: ViewModifier {
+    let heading: Bool
+    @Environment(\.isPsycheSettings) private var settings
+
+    func body(content: Content) -> some View {
+        let inset = settings ? PsycheMetrics.Settings.pageInset : PsycheSpacing.lg
+        content
+            .listRowInsets(EdgeInsets(top: heading ? PsycheSpacing.md : PsycheSpacing.xs, leading: inset,
+                                      bottom: heading ? PsycheSpacing.xs : PsycheSpacing.sm, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
+    }
+}
+
+private struct SettingsListRows: ViewModifier {
+    let verticalInset: CGFloat
+    @Environment(\.isPsycheSettings) private var settings
+
+    func body(content: Content) -> some View {
+        if settings {
+            // A standalone row already owns its vertical padding. A section
+            // of native fields needs an inset of its own.
+            let gap = max(0, verticalInset - PsycheSpacing.xs)
+            let inset = PsycheMetrics.Settings.pageInset
+            content
+                .listRowInsets(EdgeInsets(top: gap, leading: inset, bottom: gap, trailing: inset))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.visible)
+                .listRowSeparatorTint(PsycheSettingsGold.separator)
+        } else {
+            let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
+            content
+                .listRowInsets(EdgeInsets(top: verticalInset, leading: 2 * PsycheSpacing.lg,
+                                         bottom: verticalInset, trailing: 2 * PsycheSpacing.lg))
+                .listRowSeparator(.hidden)
+                .listRowBackground(
+                    shape.fill(PsycheSettingsHairline.cardFill)
+                        .overlay { shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
+                        .padding(.horizontal, PsycheSpacing.lg)
+                        .padding(.vertical, PsycheSpacing.xs)
+                        .allowsHitTesting(false)
+                )
+        }
     }
 }
 
@@ -528,10 +541,9 @@ private struct SettingsListSectionSpacing: ViewModifier {
     func body(content: Content) -> some View {
         if let sectionGap {
             if #available(iOS 17.0, *) {
-                // List card backgrounds already leave 4 pt above and below.
                 content
                     .environment(\.defaultMinListHeaderHeight, 0)
-                    .listSectionSpacing(sectionGap - 2 * PsycheSpacing.xs)
+                    .listSectionSpacing(sectionGap)
             } else {
                 content.environment(\.defaultMinListHeaderHeight, PsycheSpacing.md)
             }
@@ -571,23 +583,26 @@ struct SettingsNovaEditorActions: View {
 
 struct SettingsNovaDisclosure: View {
     var systemImage = "chevron.forward"
+    @Environment(\.isPsycheSettings) private var settings
 
     var body: some View {
-        PsycheIconView(systemName: systemImage, size: 16)
-            .foregroundStyle(PsycheColors.iconDisclosure.opacity(0.75))
+        PsycheIconView(systemName: systemImage, size: settings ? 14 : 16)
+            .foregroundStyle(settings ? HomeGold.timestamp.opacity(0.82) : PsycheColors.iconDisclosure.opacity(0.75))
             .accessibilityHidden(true)
     }
 }
 
-private struct SettingsNavBarChromeModifier: ViewModifier {
+struct SettingsNavBarChromeModifier: ViewModifier {
+    @Environment(\.isPsycheSettings) private var settings
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
-            // Native transparent bar so `.scrollEdgeEffectStyle(.soft, for: .top)` and circular
-            // Liquid Glass toolbar items render without an opaque background box.
+        if !settings {
+            content
+        } else if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
             content
         } else {
             content
-                .toolbarBackground(PsycheColors.bgCanvas, for: .navigationBar)
+                .toolbarBackground(Color(uiColor: HomeGold.canvasUI), for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
         }
     }
@@ -597,6 +612,7 @@ private struct SettingsNavBarChromeModifier: ViewModifier {
 /// The title is a sibling, so opening the menu cannot resize or lift it.
 struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isPsycheSettings) private var settings
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey?
     let value: Text
@@ -635,6 +651,7 @@ struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
             } label: {
                 HStack(spacing: PsycheSpacing.xs) {
                     value.lineLimit(2).multilineTextAlignment(.trailing)
+                        .foregroundStyle(settings ? HomeGold.secondary : PsycheColors.textPrimary)
                         .fixedSize(horizontal: subtitle != nil, vertical: true)
                     SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
                 }
@@ -649,7 +666,9 @@ struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
         }
         .font(PsycheTypography.bodyLarge)
         .foregroundStyle(PsycheColors.textPrimary)
-        .frame(maxWidth: .infinity, minHeight: PsycheControlHeight.settingsRow, alignment: .leading)
+        .frame(maxWidth: .infinity,
+               minHeight: settings ? PsycheMetrics.Settings.compactRowHeight : PsycheControlHeight.settingsRow,
+               alignment: .leading)
     }
 }
 

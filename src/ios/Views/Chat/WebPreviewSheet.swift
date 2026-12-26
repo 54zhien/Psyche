@@ -801,17 +801,9 @@ struct PsycheSafariView: View {
             }
         } label: {
             PsycheIconView(systemName: "ellipsis")
-                .foregroundStyle(.white)
+                .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: 44, height: 44)
-                .background(
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
-                )
-                .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+                .modifier(PsycheFloatingGlassSurface(shape: Circle()))
         }
         .accessibilityLabel("More")
     }

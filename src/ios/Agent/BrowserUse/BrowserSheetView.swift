@@ -457,10 +457,7 @@ struct BrowserSheetView: View {
             }
             .padding(.horizontal, PsycheSpacing.smPlus)
             .frame(height: BrowserGlassMetrics.tabCapsuleHeight)
-            .modifier(PsycheFloatingGlassSurface(
-                shape: Capsule(),
-                tint: isSelected ? PsycheColors.textAccent.opacity(0.28) : nil
-            ))
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -695,7 +692,7 @@ struct BrowserDownloadBanner: View {
 /// Round 36×36 floating button shown near the scroll-jump buttons while the
 /// session has active/unviewed native browser downloads. Shares the scroll
 /// buttons' surface (`FloatingCircleButtonSurface`: glass on iOS 26+,
-/// system-background circle + stroke + shadow below). Badge = in-flight + unviewed terminal entries;
+/// system material on earlier versions). Badge = in-flight + unviewed terminal entries;
 /// hidden entirely at badge 0. Tapping opens BrowserDownloadPanelSheet.
 /// [T-browser-download-ux-v2]
 struct BrowserDownloadFloatingButton: View {
@@ -721,12 +718,7 @@ struct BrowserDownloadFloatingButton: View {
                     .foregroundStyle(FloatingCircleButtonSurface.glyphStyle)
                     .modifier(DownloadPulseModifier(active: downloading, legacyPulse: $legacyPulse))
                     .frame(width: 36, height: 36)
-                    .modifier(FloatingCircleButtonSurface(
-                        legacyLightOpacity: 0.5,
-                        legacyStrokeOpacity: 0.25,
-                        legacyShadowOpacity: 0.12,
-                        legacyShadowRadius: 4
-                    ))
+                    .modifier(FloatingCircleButtonSurface())
                     .overlay(alignment: .topTrailing) {
                         if badge > 0 {
                             Text("\(badge)")
@@ -969,7 +961,6 @@ struct BrowserDownloadCardRow: View {
     let entry: BrowserDownloadCenter.Entry
     let onTap: (() -> Void)?
     let onDismiss: (() -> Void)?
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @StateObject private var progress: DownloadProgressObserver
 
     init(entry: BrowserDownloadCenter.Entry,
@@ -1015,19 +1006,8 @@ struct BrowserDownloadCardRow: View {
         }
         .padding(.horizontal, PsycheSpacing.md)
         .padding(.vertical, PsycheSpacing.smPlus)
-        .background {
-            if reduceTransparency {
-                shape.fill(PsycheColors.bgElevatedPrimary)
-            } else {
-                shape.fill(.regularMaterial)
-            }
-        }
         .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }
     }

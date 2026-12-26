@@ -607,7 +607,7 @@ struct BotRoomChatView: View {
 
     /// Room composer on the shared single-capsule geometry: `[+ | field | mic |
     /// send]` in text mode and a stacked inline voice panel above `[+ | mic |
-    /// send]` in voice mode. Reuses the main chat's 76pt resting capsule,
+    /// send]` in voice mode. Reuses the main chat's 48pt resting capsule,
     /// concentric inset, surface material, floating attachment panel, MicButton
     /// voice controls and send ellipse.
     private var composerBar: some View {

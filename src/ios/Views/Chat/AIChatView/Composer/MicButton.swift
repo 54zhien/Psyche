@@ -66,10 +66,6 @@ struct MicButton: View {
                 if isHoldingDictation {
                     Circle()
                         .fill(holdTarget == .cancel ? PsycheColors.statusErrorBg : PsycheColors.textAccent.opacity(0.18))
-                        .overlay {
-                            Circle()
-                                .strokeBorder(holdTarget == .cancel ? PsycheColors.statusErrorText : PsycheColors.textAccent, lineWidth: 1.5)
-                        }
                 } else if isRecording {
                     Circle().fill(PsycheColors.statusErrorBg)
                 }
@@ -165,12 +161,7 @@ struct MicButton: View {
             .foregroundStyle(holdTarget == .cancel ? PsycheColors.statusErrorText : PsycheColors.textPrimary)
             .padding(.horizontal, PsycheSpacing.smPlus)
             .padding(.vertical, PsycheSpacing.xsPlus)
-            .background(.regularMaterial, in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(holdTarget == .cancel ? PsycheColors.statusErrorText.opacity(0.5) : PsycheColors.borderDefault, lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
     }
 
     private func armHoldDictationIfEligible() {

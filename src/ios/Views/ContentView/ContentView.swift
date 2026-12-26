@@ -101,6 +101,7 @@ struct ContentView: View {
     // WP-5 Bot presentations. The sheets themselves live in
     // BotSheetsModifier so ContentView.body keeps its type-check budget.
     @State var showBotEditor = false
+    @State var showHomeInbox = false
     @State var editingBot: BotProfile? = nil
     @State var newBotInitiallyPrivate: Bool = false
     @State var deletingRoom: BotRoom?
@@ -461,6 +462,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dismissAllImmersivePresentations)) { _ in
             if activeToolSheet != nil { activeToolSheet = nil }
             if showTerminal { showTerminal = false }
+            showHomeInbox = false
         }
         .modifier(botSheetsModifier)
         .sheet(item: $roomSettingsRoom) { room in

@@ -10,6 +10,7 @@ import SwiftUI
 struct RootfsManagementView: View {
     @StateObject private var viewModel = RootfsManagementViewModel()
     @State private var showFileBrowser = false
+    @Environment(\.isPsycheSettings) private var isSettings
 
     var body: some View {
         PsycheSettingsScrollPage {
@@ -33,6 +34,7 @@ struct RootfsManagementView: View {
                 .settingsNovaCardRow()
 
                 if viewModel.isInstalled {
+                    if isSettings { PsycheSettingsNovaDivider() }
                     HStack {
                         Text("Size")
                             .font(PsycheTypography.bodyLarge)
@@ -50,6 +52,7 @@ struct RootfsManagementView: View {
                     }
                     .settingsNovaCardRow()
 
+                    if isSettings { PsycheSettingsNovaDivider() }
                     HStack {
                         Text("Path")
                             .font(PsycheTypography.bodyLarge)
@@ -116,6 +119,7 @@ struct RootfsManagementView: View {
                     .buttonStyle(PsychePressableButtonStyle())
                     .disabled(viewModel.isProcessing)
 
+                    if isSettings { PsycheSettingsNovaDivider(leadingInset: PsycheMetrics.Settings.iconSize + PsycheSpacing.md) }
                     Button(action: { viewModel.showResetWithBackupConfirmation = true }) {
                         HStack(spacing: PsycheSpacing.md) {
                             SettingsLeadingIcon(systemImage: "archivebox.fill")
@@ -130,6 +134,7 @@ struct RootfsManagementView: View {
                 }
 
                 if viewModel.hasBackup {
+                    if isSettings { PsycheSettingsNovaDivider(leadingInset: PsycheMetrics.Settings.iconSize + PsycheSpacing.md) }
                     Button(action: { viewModel.restoreBackup() }) {
                         HStack(spacing: PsycheSpacing.md) {
                             SettingsLeadingIcon(systemImage: "arrow.up.circle.fill")
@@ -327,6 +332,7 @@ class RootfsManagementViewModel: ObservableObject {
 struct ContainerNetworkSection: View {
     @AppStorage(ContainerDnsSettings.modeKey) private var modeRaw = ContainerDnsSettings.Mode.auto.rawValue
     @AppStorage(ContainerDnsSettings.serversKey) private var savedServers = ""
+    @Environment(\.isPsycheSettings) private var isSettings
     @State private var draft = ""
     @State private var inUse: [String] = []
 
@@ -345,6 +351,7 @@ struct ContainerNetworkSection: View {
             .foregroundStyle(PsycheColors.textPrimary)
             .settingsNovaCardRow()
             if mode == .custom {
+                if isSettings { PsycheSettingsNovaDivider() }
                 TextField("One IPv4 or IPv6 address per line", text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .font(PsycheTypography.bodyLarge)
@@ -363,6 +370,7 @@ struct ContainerNetworkSection: View {
                         .foregroundStyle(PsycheColors.statusWarningText)
                         .settingsNovaFooter()
                 }
+                if isSettings { PsycheSettingsNovaDivider() }
                 Button(action: save) {
                     Text("Save DNS Servers")
                         .foregroundStyle(PsycheColors.textAccent)
@@ -372,6 +380,7 @@ struct ContainerNetworkSection: View {
                 .disabled(!parsed.invalid.isEmpty || parsed.servers.isEmpty || !draftChanged)
             }
             if !inUse.isEmpty {
+                if isSettings { PsycheSettingsNovaDivider() }
                 LabeledContent("In Use") {
                     Text(verbatim: inUse.joined(separator: "\n"))
                         .monospacedDigit()

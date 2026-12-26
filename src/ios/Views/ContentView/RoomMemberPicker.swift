@@ -51,8 +51,7 @@ struct RoomMemberPicker: View {
                             .fixedSize()
                             .padding(.horizontal, 16)
                             .frame(height: 46)
-                            .foregroundStyle(PsycheColors.glassButtonLabel)
-                            .background { PsycheGlassButtonFill(shape: Capsule()) }
+                            .foregroundStyle(PsycheColors.glassAction)
                             .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                     }
                     .accessibilityIdentifier("room.create")

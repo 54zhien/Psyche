@@ -183,7 +183,7 @@ extension AIChatView {
     /// Width occupied by the leading `+`, mic, send and their gaps inside the
     /// stacked control row (the "Read replies" capsule takes the remaining
     /// width). Row: `[+ | Spacer | toggle | mic | send]` → two 32pt icons, the
-    /// 68pt send ellipse and four 8pt gaps.
+    /// shared send capsule and four control gaps.
     private static let readAloudRowFixedWidth: CGFloat =
         PsycheMetrics.Composer.buttonVisualSize * 2 + PsycheComposerGeometry.sendSize.width
         + PsycheMetrics.Composer.buttonSpacing * 4
@@ -270,10 +270,6 @@ extension AIChatView {
             .padding(.horizontal, showReadAloudLabel ? PsycheSpacing.smPlus : 0)
             .frame(minWidth: PsycheMetrics.Composer.buttonVisualSize, minHeight: PsycheMetrics.Composer.buttonVisualSize)
             .background(Capsule().fill(on ? PsycheColors.bgSecondary : PsycheColors.bgListIcon))
-            .overlay {
-                Capsule().strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
             .contentShape(ComposerControlHitShape())
         }
         .buttonStyle(PsychePressableButtonStyle())

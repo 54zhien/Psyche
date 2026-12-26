@@ -13,6 +13,7 @@ tests.mkdir(exist_ok=True)
 shutil.copy(ios / "PsycheUITests/HomeInteractionTests.swift", tests)
 for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
              "ContentView/HomeRoster", "ContentView/HomeBotRows", "ContentView/HomeStarStrip",
+             "ContentView/HomeTemple", "ContentView/HomeGold",
              "DesignSystem/PsycheSettingsComponents", "DesignSystem/PsycheTokens", "DesignSystem/PsycheTypography",
              "Chat/AIChatView/Support/ViewWillDisappearHook", "Chat/AIChatView/Sheets/TokenUsageSheet",
              "ContentView/RoomReplyIndicator", "ContentView/RoomMemberPicker", "ContentView/BotPeerSummary",
@@ -87,8 +88,8 @@ source += formatting[formatting.index("enum HomeMessageFormatting"):formatting.i
 room = (views / "ContentView/BotRoomChatView.swift").read_text(encoding="utf-8")
 source += room[room.index("struct BotRoomSettingsSheet:"):]
 cards = (views / "DesignSystem/PsycheSettingsNovaComponents.swift").read_text(encoding="utf-8")
-source += cards[:cards.index("private struct PsycheSettingsShowsLeadingIconsKey")]
-source += cards[cards.index("struct PsycheSettingsCardGroup"):cards.index("struct PsycheSettingsNovaDivider")]
+source += cards[:cards.index("struct PsycheSettingsScrollPage")]
+source += cards[cards.index("struct PsycheSettingsCardGroup"):cards.index("struct PsycheSettingsNovaNavRow")]
 settings = (views / "Settings/SettingsSheet.swift").read_text(encoding="utf-8")
 source += "\nextension View {\n"
 for name in ("settingsNovaHeading", "settingsNovaFooter", "settingsNovaControlRow", "settingsNovaCardRow"):

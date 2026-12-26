@@ -122,25 +122,27 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
         // circle. Sibling layout instead.
         let container = UIView()
         container.translatesAutoresizingMaskIntoConstraints = false
-        // Container itself owns the shadow so the blur view's
-        // cornerRadius+masksToBounds doesn't clip it.
-        container.layer.shadowColor = UIColor.black.cgColor
-        container.layer.shadowOpacity = 0.3
-        container.layer.shadowRadius = 12
-        container.layer.shadowOffset = CGSize(width: 0, height: 4)
-
-        let bg = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        let bg = UIVisualEffectView(effect: nil)
+        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !UIAccessibility.isReduceTransparencyEnabled {
+            bg.effect = UIGlassEffect(style: .regular)
+            bg.cornerConfiguration = .corners(radius: .fixed(22))
+        } else {
+            if UIAccessibility.isReduceTransparencyEnabled || MacOS27GlassWorkaround.isActive {
+                bg.backgroundColor = PsycheUIColors.bgElevatedPrimary
+            } else {
+                bg.effect = UIBlurEffect(style: .systemMaterial)
+            }
+            bg.layer.cornerRadius = 22
+            bg.clipsToBounds = true
+        }
         bg.translatesAutoresizingMaskIntoConstraints = false
         bg.isUserInteractionEnabled = false
-        bg.layer.cornerRadius = 22
-        bg.layer.masksToBounds = true
-        bg.layer.borderWidth = 0.5
-        bg.layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
 
         let button = UIButton(type: .custom)
         button.translatesAutoresizingMaskIntoConstraints = false
         let glyph = PsycheIcon.ellipsis.uiImage(pointSize: 20)?
-            .withTintColor(.white, renderingMode: .alwaysOriginal)
+            .withRenderingMode(.alwaysTemplate)
+        button.tintColor = .label
         button.setImage(glyph, for: .normal)
         button.imageView?.contentMode = .scaleAspectFit
         button.adjustsImageWhenHighlighted = false

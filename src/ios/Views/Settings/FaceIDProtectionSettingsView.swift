@@ -27,7 +27,7 @@ struct FaceIDProtectionSettingsView: View {
     var body: some View {
         PsycheSettingsScrollPage {
             // MARK: - App Lock
-            PsycheSettingsNovaSection {
+            PsycheSettingsNovaSection("App Lock") {
                 // [T-applock-toggle-intent] The user's tap is the only caller of
                 // `set`; programmatic writes to `appLockEnabled` (@AppStorage) or
                 // `store.appLockEnabled` never route through here. Nothing is
@@ -39,12 +39,11 @@ struct FaceIDProtectionSettingsView: View {
                 )) {
                     Text("Lock App")
                 }
-                .tint(.green)
+                .settingsSwitchTint()
                 .settingsNovaControlRow()
-            }
 
-            if appLockEnabled {
-                PsycheSettingsNovaSection("App Lock Timeout") {
+                if appLockEnabled {
+                    PsycheSettingsNovaDivider()
                     HStack {
                         Text(AppLocalized("Require unlock"))
                             .foregroundStyle(PsycheColors.textPrimary)
@@ -66,7 +65,7 @@ struct FaceIDProtectionSettingsView: View {
             }
 
             // MARK: - Per-Session Lock
-            PsycheSettingsNovaSection(footer: "Long-press a session to lock it.") {
+            PsycheSettingsNovaSection("Session Lock", footer: "Long-press a session to lock it.") {
                 Toggle("Lock Sessions", isOn: Binding(get: { enabled }, set: { desired in
                     guard !sessionAuthInFlight, desired != enabled else { return }
                     sessionAuthInFlight = true
@@ -80,13 +79,12 @@ struct FaceIDProtectionSettingsView: View {
                         enabled = desired
                     }
                 }))
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .disabled(sessionAuthInFlight)
                     .settingsNovaControlRow()
-            }
 
-            if enabled {
-                PsycheSettingsNovaSection("Session Lock Timeout") {
+                if enabled {
+                    PsycheSettingsNovaDivider()
                     HStack {
                         Text(AppLocalized("Re-lock after idle"))
                             .foregroundStyle(PsycheColors.textPrimary)
@@ -101,9 +99,8 @@ struct FaceIDProtectionSettingsView: View {
                         .tint(PsycheColors.textSecondary)
                     }
                     .settingsNovaControlRow()
-                }
 
-                PsycheSettingsNovaSection {
+                    PsycheSettingsNovaDivider()
                     HStack {
                         Text("Locked sessions")
                         Spacer()

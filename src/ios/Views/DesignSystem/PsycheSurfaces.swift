@@ -147,62 +147,32 @@ struct PsycheLiquidGlassContainer<Content: View>: View {
     }
 }
 
-/// The glass stays clear around the solid face, including on older systems.
-struct PsycheGlassButtonFill<S: InsettableShape>: View {
-    let shape: S
-
-    var body: some View {
-        shape.inset(by: 3)
-            .fill(PsycheColors.glassButtonGold)
-            .allowsHitTesting(false)
-    }
-}
-
+/// The system owns the material and edges. Actions and selection states
+/// belong to the content so they never tint the glass itself.
 struct PsycheFloatingGlassSurface<S: InsettableShape>: ViewModifier {
     let shape: S
-    var tint: Color? = nil
     var interactive: Bool = true
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
             content
                 .glassEffect(resolvedGlass, in: shape)
                 .contentShape(shape)
-        } else if reduceTransparency {
+        } else if reduceTransparency || MacOS27GlassWorkaround.isActive {
             content
-                .background(tint ?? PsycheColors.bgElevatedPrimary, in: shape)
-                .overlay {
-                    shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                        .allowsHitTesting(false)
-                }
+                .background(PsycheColors.bgElevatedPrimary, in: shape)
                 .contentShape(shape)
         } else {
             content
-                .background(.ultraThinMaterial, in: shape)
-                .overlay {
-                    if let tint {
-                        shape.fill(tint.opacity(colorScheme == .dark ? 0.24 : 0.18))
-                            .allowsHitTesting(false)
-                    }
-                }
-                .overlay {
-                    shape.strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10),
-                        lineWidth: PsycheSpacing.px
-                    )
-                    .allowsHitTesting(false)
-                }
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.12), radius: 8, y: 2)
+                .background(.regularMaterial, in: shape)
                 .contentShape(shape)
         }
     }
 
     @available(iOS 26.0, *)
     private var resolvedGlass: Glass {
-        let base: Glass = tint.map { Glass.regular.tint($0) } ?? .regular
-        return interactive ? base.interactive() : base
+        interactive ? Glass.regular.interactive() : .regular
     }
 }

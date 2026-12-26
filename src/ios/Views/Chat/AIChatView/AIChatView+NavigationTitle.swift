@@ -111,7 +111,7 @@ extension AIChatView {
             }
             .padding(.horizontal, 16)
             .frame(height: 44)
-            .modifier(NovaModelPillSurface(fallbackPulseOpacity: key.fallbackPulse))
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
         }
         .buttonStyle(.plain)
         .disabled(!canEdit)
@@ -145,6 +145,7 @@ extension AIChatView {
     /// past the first continuous segment. Legacy sessions keep the title text.
     @ViewBuilder
     private func titleLabel(key: NavTitleKey) -> some View {
+        let titleColor = key.fallbackPulse > 0 ? PsycheColors.statusErrorText : PsycheColors.textPrimary
         if let bot = key.bot {
             HStack(spacing: PsycheSpacing.xsPlus) {
                 ChatTitlePortrait(bot: bot, activity: key.botActivity, sessionID: vm.sessionId, work: vm.portraitMotion, playback: vm.replyPlayback)
@@ -165,12 +166,12 @@ extension AIChatView {
                 }
             }
             .font(PsycheTypography.titleSmall)
-            .foregroundStyle(PsycheColors.textPrimary)
+            .foregroundStyle(titleColor)
             .lineLimit(1)
         } else {
             Text(verbatim: key.sessionTitle)
                 .font(PsycheTypography.titleSmall)
-                .foregroundStyle(PsycheColors.textPrimary)
+                .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -212,40 +213,6 @@ extension AIChatView {
         }
     }
 }
-
-/// Standard iOS 26 interactive Liquid Glass capsule surface for the chat header title capsule,
-/// with clean translucent fallback on iOS 16–25 and Reduce Transparency.
-private struct NovaModelPillSurface: ViewModifier {
-    let fallbackPulseOpacity: Double
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
-            content
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .overlay {
-                    Capsule()
-                        .fill(Color.red.opacity(0.35 * fallbackPulseOpacity))
-                        .allowsHitTesting(false)
-                }
-                .contentShape(Capsule())
-        } else {
-            content
-                .background {
-                    Capsule()
-                        .fill(PsycheColors.interactiveSecondaryBg.opacity(0.82))
-                        .overlay { Capsule().fill(Color.red.opacity(0.35 * fallbackPulseOpacity)) }
-                }
-                .overlay {
-                    Capsule().strokeBorder(PsycheColors.borderLight, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-                .contentShape(Capsule())
-        }
-    }
-}
-
 
 /// A room turn or delegated job may outlive this chat's foreground request.
 /// Observe activity here so other sessions never invalidate the transcript.

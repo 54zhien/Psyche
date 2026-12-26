@@ -7,6 +7,7 @@ private let aiDataSharingConsentKey = "aiDataSharingConsentAccepted"
 
 /// Full-screen consent view shown before the user can add their first AI provider.
 struct AIDataSharingConsentView: View {
+    @Environment(\.isPsycheSettings) private var isSettings
     var onAccept: () -> Void
     var onDecline: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -93,7 +94,7 @@ struct AIDataSharingConsentView: View {
                 }
                 .padding(PsycheSpacing.lg)
             }
-            .background(PsycheColors.bgCanvas)
+            .background(PsycheSettingsCanvas())
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: PsycheSpacing.smPlus) {
                     Button {
@@ -127,16 +128,23 @@ struct AIDataSharingConsentView: View {
         }
     }
 
+    @ViewBuilder
     private func consentCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
-        return content()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(PsycheSpacing.lg)
-            .background(shape.fill(PsycheColors.bgCanvas))
-            .overlay {
-                shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
+        let body = content().frame(maxWidth: .infinity, alignment: .leading)
+        if isSettings {
+            body
+                .padding(.top, PsycheSpacing.lg)
+                .overlay(alignment: .top) { PsycheSettingsNovaDivider() }
+        } else {
+            let shape = RoundedRectangle(cornerRadius: PsycheRadius.surface, style: .continuous)
+            body
+                .padding(PsycheSpacing.lg)
+                .background(shape.fill(PsycheColors.bgCanvas))
+                .overlay {
+                    shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
+                        .allowsHitTesting(false)
+                }
+        }
     }
 
     private func dataItem(_ text: String) -> some View {

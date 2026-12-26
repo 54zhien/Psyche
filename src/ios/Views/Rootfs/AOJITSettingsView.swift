@@ -595,6 +595,7 @@ final class AOJITSettingsModel: ObservableObject {
 
 /// Section shown in Rootfs Management (the Shell Container screen).
 struct AOJITSettingsSection: View {
+    @Environment(\.isPsycheSettings) private var isSettings
     @StateObject private var model = AOJITSettingsModel()
     /// The module whose Fix is waiting for the user to confirm it.
     @State private var pendingFix: AOJITImage?
@@ -612,9 +613,11 @@ struct AOJITSettingsSection: View {
                     SettingsLeadingIcon(systemImage: "bolt.horizontal.circle")
                 }
             }
+            .settingsSwitchTint()
             .settingsNovaCardRow()
             if model.enabled {
                 ForEach(AOJITImage.catalog) { image in
+                    if isSettings { PsycheSettingsNovaDivider() }
                     row(image)
                         .settingsNovaCardRow()
                 }

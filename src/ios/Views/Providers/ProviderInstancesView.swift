@@ -128,7 +128,7 @@ struct ProviderInstancesView: View {
             }
         }
         .psycheSettingsFlatListCanvas()
-        .navigationTitle("Providers")
+        .navigationTitle("Model Providers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !store.instances.isEmpty {

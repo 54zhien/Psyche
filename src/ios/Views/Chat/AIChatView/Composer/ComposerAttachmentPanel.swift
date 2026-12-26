@@ -389,7 +389,7 @@ struct ComposerAttachmentAnchor: UIViewRepresentable {
 }
 
 /// Shared glass surface for both plus-menu presentations. Native Liquid Glass
-/// (`UIGlassEffect`) on iOS 26, an ultra-thin material fallback below that, and
+/// on iOS 26, a standard system material on earlier versions, and
 /// an opaque fill when Reduce Transparency is on. `showMaterial` flips the
 /// effect itself (not the hierarchy alpha) so UIKit materializes /
 /// dematerializes the glass the way Zen's `ComposerMenuPanel` does.
@@ -398,7 +398,6 @@ private final class ComposerAttachmentGlassSurface {
     let glass: UIVisualEffectView
     private let material: UIVisualEffect?
     private let mode: Mode
-    private let fallbackTint: UIColor?
 
     private enum Mode { case nativeGlass, material, opaque }
 
@@ -408,17 +407,12 @@ private final class ComposerAttachmentGlassSurface {
             effect.isInteractive = false
             material = effect
             mode = .nativeGlass
-            fallbackTint = nil
-        } else if UIAccessibility.isReduceTransparencyEnabled {
+        } else if UIAccessibility.isReduceTransparencyEnabled || MacOS27GlassWorkaround.isActive {
             material = nil
             mode = .opaque
-            fallbackTint = nil
         } else {
-            material = UIBlurEffect(style: .systemUltraThinMaterial)
+            material = UIBlurEffect(style: .systemMaterial)
             mode = .material
-            fallbackTint = UIColor { traits in
-                PsycheUIColors.bgElevatedPrimary.resolvedColor(with: traits).withAlphaComponent(0.55)
-            }
         }
         glass = UIVisualEffectView(effect: nil)
         glass.contentView.clipsToBounds = true
@@ -441,7 +435,7 @@ private final class ComposerAttachmentGlassSurface {
             glass.effect = visible ? material : nil
         case .material:
             glass.effect = visible ? material : nil
-            glass.backgroundColor = visible ? fallbackTint : .clear
+            glass.backgroundColor = .clear
         case .opaque:
             glass.backgroundColor = visible ? PsycheUIColors.bgElevatedPrimary : .clear
         }
@@ -679,8 +673,7 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
 
     private var sourceRadius: CGFloat { min(sourceFrame.width, sourceFrame.height) / 2 }
 
-    /// The composer's lower-left corner arc circle. Matches the capsule's
-    /// 32pt corner radius rather than the smaller plus hit target.
+    /// Follow the composer's lower-left arc when dismissing the panel.
     private var dismissalCircle: CGRect {
         guard let alignmentView else { return sourceFrame }
         let bounds = alignmentView.bounds

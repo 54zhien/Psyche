@@ -226,7 +226,7 @@ struct MountDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .tint(.green)
+            .settingsSwitchTint()
             .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
         }
     }
@@ -246,7 +246,7 @@ struct MountDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .tint(.green)
+            .settingsSwitchTint()
             .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)
         }
     }

@@ -275,7 +275,6 @@ struct SkillSourceURLContextMenu: ViewModifier {
 
 private struct ImportSkillSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var importMode: ImportMode = .url
     @State private var urlText = ""
     @State private var pastedContent = ""
@@ -380,18 +379,7 @@ private struct ImportSkillSheet: View {
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(PsycheColors.textPrimary)
                         .padding(PsycheSpacing.lg)
-                        .background {
-                            if reduceTransparency {
-                                shape.fill(PsycheColors.bgElevatedPrimary)
-                            } else {
-                                shape.fill(.ultraThinMaterial)
-                            }
-                        }
-                        .clipShape(shape)
-                        .overlay {
-                            shape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                                .allowsHitTesting(false)
-                        }
+                        .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
                 }
             }
             .sheet(isPresented: $showFilePicker) {
@@ -1029,7 +1017,6 @@ private struct SkillFileDetailView: View {
     let relativePath: String
 
     @ObservedObject private var store = SkillStore.shared
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var content: String = ""
     @State private var hasChanges = false
     @State private var saveError: String?
@@ -1054,14 +1041,7 @@ private struct SkillFileDetailView: View {
                         .foregroundStyle(PsycheColors.statusErrorText)
                         .font(PsycheTypography.bodySmall)
                         .padding(PsycheSpacing.sm)
-                        .background {
-                            if reduceTransparency {
-                                shape.fill(PsycheColors.statusErrorBg)
-                            } else {
-                                shape.fill(.ultraThinMaterial)
-                            }
-                        }
-                        .clipShape(shape)
+                        .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
                         .padding(PsycheSpacing.lg)
                 }
             }

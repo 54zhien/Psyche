@@ -110,6 +110,7 @@ final class CancelFlag: ObservableObject {
 /// one cheap `operations/list` per tap — so a package anywhere on the server
 /// is reachable and no directory is scanned unless it is opened.
 struct ServerPackageListView: View {
+    @Environment(\.isPsycheSettings) private var isSettings
     let remote: RcloneRemoteStore.Remote
     var onPicked: (URL) -> Void
     @ScaledMetric(relativeTo: .title2) private var fileIconSize: CGFloat = PsycheIconMetrics.file
@@ -348,10 +349,10 @@ struct ServerPackageListView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PsycheColors.bgCanvas)
+            .background(isSettings ? Color(uiColor: HomeGold.canvasUI) : PsycheColors.bgCanvas)
 
             Rectangle()
-                .fill(PsycheSettingsHairline.dividerColor)
+                .fill(isSettings ? PsycheSettingsGold.separator : PsycheSettingsHairline.dividerColor)
                 .frame(height: 0.5)
         }
     }

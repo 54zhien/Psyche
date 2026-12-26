@@ -15,35 +15,56 @@ struct HomeStarStrip: View {
     let onDeleteRoom: (BotRoom) -> Void
     let onToggleRoomPin: (BotRoom) -> Void
     @State private var page = 0
+    @State private var pulse = HomeTemplePulse()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var labelHeight: CGFloat = 22
 
     var body: some View {
         GeometryReader { proxy in
             let gap = HomeDockMetrics.starTileSpacing
-            let capacity = max(1, Int((proxy.size.width - 20 + gap) / (HomeDockMetrics.starTileWidth + gap)))
+            let tileWidth = min(HomeDockMetrics.starTileWidth, max(66, (proxy.size.width - 24 - 3 * gap) / 4))
+            let capacity = max(1, Int((proxy.size.width - 24 + gap) / (tileWidth + gap)))
             let count = (items.count + capacity - 1) / capacity
             let ids = items.map(\.id)
-            Group {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: HomeTempleBackdrop.headroom)
+                    .contentShape(Rectangle())
+                    .onTapGesture { location in
+                        guard !reduceMotion else { return }
+                        pulse = HomeTemplePulse(origin: location)
+                    }
+                    .accessibilityHidden(true)
                 if count <= 1 {
-                    tiles(items[...])
+                    tiles(items[...], width: tileWidth)
                 } else {
                     VStack(spacing: 4) {
                         TabView(selection: $page) {
                             ForEach(0..<count, id: \.self) { index in
-                                tiles(items.dropFirst(index * capacity).prefix(capacity)).tag(index)
+                                tiles(items.dropFirst(index * capacity).prefix(capacity), width: tileWidth)
+                                    .tag(index)
                             }
                         }
                         .tabViewStyle(.page(indexDisplayMode: .never))
                         HStack(spacing: 5) {
                             ForEach(0..<count, id: \.self) { index in
                                 Circle()
-                                    .fill(index == page ? PsycheColors.textPrimary : PsycheColors.borderDefault)
+                                    .fill(index == page ? HomeGold.Star.engraving : HomeGold.rule)
                                     .frame(width: 5, height: 5)
                             }
                         }
                         .accessibilityHidden(true)
                     }
                 }
+            }
+            .background(alignment: .top) {
+                HomeTempleBackdrop(pulse: pulse)
+                    .equatable()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .onChange(of: page) { _ in
+                if !reduceMotion { pulse = HomeTemplePulse() }
             }
             .onChange(of: count) { total in page = min(page, max(0, total - 1)) }
             .onChange(of: ids) { [previous = ids] current in
@@ -55,26 +76,28 @@ struct HomeStarStrip: View {
                 }
             }
         }
-        .frame(height: HomeDockMetrics.starAvatarSize + labelHeight + 24)
+        .frame(height: HomeTempleBackdrop.headroom + HomeDockMetrics.starAvatarSize + labelHeight + 22)
     }
 
-    private func tiles(_ items: ArraySlice<HomeChatItem>) -> some View {
+    private func tiles(_ items: ArraySlice<HomeChatItem>, width: CGFloat) -> some View {
         HStack(alignment: .top, spacing: HomeDockMetrics.starTileSpacing) {
-            ForEach(items) { item in
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let center = Double(items.count - 1) / 2
+                let delay = 0.12 + abs(Double(index) - center) * 0.2
                 switch item {
-                case .bot(let bot): botTile(bot)
-                case .room(let room): roomTile(room)
+                case .bot(let bot): botTile(bot, width: width, delay: delay)
+                case .room(let room): roomTile(room, width: width, delay: delay)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
-    private func botTile(_ bot: BotProfile) -> some View {
+    private func botTile(_ bot: BotProfile, width: CGFloat, delay: Double) -> some View {
         let main = bot.isMain || bot.id == BotProfile.defaultMainId
-        return HomeStarTile(title: bot.name, action: { onOpenBot(bot) }) {
-            HomeBotPortrait(bot: bot, status: statusForBot(bot), size: HomeDockMetrics.starAvatarSize)
-                .modifier(HomeStarBadgeModifier())
+        return HomeStarTile(title: bot.name, width: width, action: { onOpenBot(bot) }) {
+            HomeBotPortrait(bot: bot, status: statusForBot(bot), size: 48)
+                .modifier(HomeMedallion(bot: bot, pulse: pulse.start, delay: delay))
                 .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
         }
         .accessibilityIdentifier("home.star." + bot.id)
@@ -88,19 +111,20 @@ struct HomeStarStrip: View {
         }
     }
 
-    private func roomTile(_ room: BotRoom) -> some View {
+    private func roomTile(_ room: BotRoom, width: CGFloat, delay: Double) -> some View {
         HomeStarTile(
             title: room.name,
+            width: width,
             action: { onOpenRoom(room.id) }
         ) {
             HomeRoomAvatarView(
                 room: room,
                 members: memberBots(room),
                 statusForBot: statusForBot,
-                size: HomeDockMetrics.starAvatarSize
+                size: 50
             )
+            .modifier(HomeMedallion(bot: nil, pulse: pulse.start, delay: delay))
             .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
-            .modifier(HomeStarBadgeModifier())
         }
         .contextMenu {
             HomeRoomContextMenu(
@@ -117,6 +141,7 @@ struct HomeStarStrip: View {
 
 private struct HomeStarTile<Avatar: View>: View {
     let title: String
+    let width: CGFloat
     let action: () -> Void
     @ViewBuilder let avatar: () -> Avatar
 
@@ -124,16 +149,16 @@ private struct HomeStarTile<Avatar: View>: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: 7) {
                 avatar()
                 Text(verbatim: title)
                     .font(.system(size: fontSettings.scaledApp(14), weight: .medium))
-                    .foregroundStyle(PsycheColors.textSecondary)
+                    .foregroundStyle(HomeGold.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(width: HomeDockMetrics.starTileWidth)
+                    .frame(width: width)
             }
-            .frame(width: HomeDockMetrics.starTileWidth)
+            .frame(width: width)
             .contentShape(Rectangle())
         }
         .buttonStyle(PsychePressableButtonStyle())
@@ -210,33 +235,6 @@ struct HomeBotPortrait: View {
     }
 }
 
-/// The cutout exposes the real backdrop around the badge.
-private struct HomeStarBadgeModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottomTrailing) {
-                Circle().fill(.white)
-                    .frame(width: 29, height: 29)
-                    .offset(x: -2, y: -2)
-                    .blendMode(.destinationOut)
-            }
-            .compositingGroup()
-            .overlay(alignment: .bottomTrailing) { HomeStarBadge() }
-    }
-}
-
-private struct HomeStarBadge: View {
-    var body: some View {
-        PsycheIconView(.starFilled, size: 12)
-            .foregroundStyle(Color.white)
-            .frame(width: 21, height: 21)
-            .background(Color.orange, in: Circle())
-            .padding(4)
-            .offset(x: -2, y: -2)
-            .accessibilityHidden(true)
-    }
-}
-
 struct HomeRoomAvatarView: View {
     let room: BotRoom
     let members: [BotProfile]
@@ -285,7 +283,7 @@ struct HomeRoomAvatarView: View {
         HomeRoomOverflowLabel(count: count - 3, fontSize: size * 0.27, knockout: knockout)
             .frame(width: side, height: side)
             .offset(offset(3, count: count))
-            .offset(y: size >= HomeDockMetrics.starAvatarSize ? -size * 0.10 : 0)
+            .offset(y: size > HomeDockMetrics.rowAvatarSize ? -size * 0.10 : 0)
     }
 
     private func offset(_ i: Int, count: Int) -> CGSize {

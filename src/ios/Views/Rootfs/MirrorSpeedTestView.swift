@@ -457,6 +457,7 @@ final class MirrorSpeedTestViewModel: ObservableObject {
 /// Section content to embed in RootfsManagementView.
 struct MirrorsSectionView: View {
     @ObservedObject private var vm = MirrorSpeedTestViewModel.shared
+    @Environment(\.isPsycheSettings) private var isSettings
 
     var body: some View {
         PsycheSettingsCardGroup(title: Text(AppLocalized("Mirrors"))) {
@@ -494,6 +495,7 @@ struct MirrorsSectionView: View {
             }
 
             ForEach(MirrorCategory.allCases) { category in
+                if isSettings { PsycheSettingsNovaDivider() }
                 NavigationLink {
                     MirrorCategoryDetailView(category: category)
                 } label: {
@@ -536,6 +538,7 @@ struct MirrorsSectionView: View {
 struct MirrorCategoryDetailView: View {
     let category: MirrorCategory
     @ObservedObject private var vm = MirrorSpeedTestViewModel.shared
+    @Environment(\.isPsycheSettings) private var isSettings
 
     private var sortedResults: [MirrorTestResult] {
         vm.results[category] ?? []
@@ -553,6 +556,7 @@ struct MirrorCategoryDetailView: View {
                 .disabled(vm.selectedMirrorId[category] == nil)
                 .settingsNovaCardRow()
 
+                if isSettings { PsycheSettingsNovaDivider() }
                 if vm.isActive(for: category), let mirror = vm.selectedMirror(for: category) {
                     VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                         Text(mirror.name)
@@ -575,7 +579,9 @@ struct MirrorCategoryDetailView: View {
             PsycheSettingsCardGroup(title: Text(sortedResults.isEmpty ? AppLocalized("Mirrors") : AppLocalized("Speed Test Results"))) {
                 if sortedResults.isEmpty {
                     // Show all mirrors for this category (no test results yet)
-                    ForEach(MirrorEntry.mirrors(for: category), id: \.id) { mirror in
+                    let mirrors = MirrorEntry.mirrors(for: category)
+                    ForEach(mirrors, id: \.id) { mirror in
+                        if isSettings && mirror.id != mirrors.first?.id { PsycheSettingsNovaDivider() }
                         Button {
                             vm.selectMirror(mirror)
                         } label: {
@@ -587,6 +593,7 @@ struct MirrorCategoryDetailView: View {
                     }
                 } else {
                     ForEach(sortedResults) { result in
+                        if isSettings && result.id != sortedResults.first?.id { PsycheSettingsNovaDivider() }
                         Button {
                             vm.selectMirror(result.mirror)
                         } label: {

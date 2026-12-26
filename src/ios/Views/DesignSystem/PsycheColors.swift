@@ -68,11 +68,13 @@ enum PsycheUIColors {
 
     // MARK: - Interactive
 
-    // Match the launch artwork's gold falloff against the lighter home canvas.
+    // Shimmer belongs to the existing launch artwork.
     static let ambientGold = dynamic(light: 0xDDB169, dark: 0xDEAD65)
-    // Solid inner controls use the same gold in both appearances.
-    static let glassButtonGold = rgb(0xD4A640, alpha: 1)
-    static let glassButtonLabel = rgb(0x25190C, alpha: 1)
+    // The solid gold swatch stays identical in both appearances.
+    static let glassButtonGold = rgb(0xFDD017, alpha: 1)
+    static let glassButtonLabel = rgb(0x1B1B18, alpha: 1)
+    // Foreground only. Small symbols need darker ink in light mode.
+    static let glassAction = dynamic(light: 0x363633, dark: 0xFDD017)
     static let interactivePrimaryBg = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let interactivePrimaryLabel = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
     static let interactiveSecondaryBg = dynamic(light: 0xF3F3F3, dark: 0x303030)
@@ -147,6 +149,7 @@ enum PsycheColors {
 
     static let glassButtonGold = Color(uiColor: PsycheUIColors.glassButtonGold)
     static let glassButtonLabel = Color(uiColor: PsycheUIColors.glassButtonLabel)
+    static let glassAction = Color(uiColor: PsycheUIColors.glassAction)
     static let interactivePrimaryBg = Color(uiColor: PsycheUIColors.interactivePrimaryBg)
     static let interactivePrimaryLabel = Color(uiColor: PsycheUIColors.interactivePrimaryLabel)
     static let interactiveSecondaryBg = Color(uiColor: PsycheUIColors.interactiveSecondaryBg)

@@ -20,67 +20,65 @@ struct EnhancedBackgroundSettingsView: View {
         PsycheSettingsScrollPage {
             SettingsKeepAwakeSection()
 
-            PsycheSettingsNovaSection(footer: "Keeps tasks running in the background and enables background speech.") {
+            PsycheSettingsNovaSection("Background") {
                 Toggle("Enhanced Background Execution", isOn: $keepAlive.enhancedBackgroundEnabled)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
                     .focusHighlight(shouldFocus("enhancedBackgroundExecution", current: keepAlive.enhancedBackgroundEnabled), reduceMotion: reduceMotion)
-            }
+                Text("Keeps tasks running in the background and enables background speech.")
+                    .settingsNovaFooter()
 
-            // [T-bka-continued-setting] iOS 26+ only (BGContinuedProcessingTask).
-            // Shown whatever Enhanced Background says: the task is the
-            // fallback keep-alive exactly when that (or Background Speak) is
-            // off, so the switch must be reachable then too.
-            if #available(iOS 26.0, *) {
-                PsycheSettingsNovaSection(footer: "Shows task status to keep background work active.") {
+                // [T-bka-continued-setting] iOS 26+ only (BGContinuedProcessingTask).
+                // Shown whatever Enhanced Background says: the task is the
+                // fallback keep-alive exactly when that (or Background Speak) is
+                // off, so the switch must be reachable then too.
+                if #available(iOS 26.0, *) {
+                    PsycheSettingsNovaDivider().padding(.top, PsycheSpacing.md)
                     Toggle("Prefer Continued Background Processing (iOS 26+)", isOn: $keepAlive.continuedProcessingPreferred)
-                        .tint(.green)
+                        .settingsSwitchTint()
                         .settingsNovaControlRow()
                         .focusHighlight(shouldFocus("continuedProcessingPreferred", current: keepAlive.continuedProcessingPreferred), reduceMotion: reduceMotion)
+                    Text("Shows task status to keep background work active.")
+                        .settingsNovaFooter()
                 }
             }
 
-            // [T-ipad16-liveactivity-restore-crash] Hidden on devices where
-            // Live Activities don't exist (iPad < iPadOS 17, iOS-on-Mac,
-            // failed runtime probe) — the switch would do nothing there, and
-            // GH#82 showed this device class is exactly where ActivityKit
-            // must never be touched.
-            if AgentLiveActivityManager.isLiveActivitySupported {
-                PsycheSettingsNovaSection(footer: "Shows task progress on the Lock Screen and Dynamic Island.") {
+            PsycheSettingsNovaSection("Notifications", footer: "Hides chat content in notifications and Live Activities.") {
+                // [T-ipad16-liveactivity-restore-crash] Hidden on devices where
+                // Live Activities don't exist (iPad < iPadOS 17, iOS-on-Mac,
+                // failed runtime probe) — the switch would do nothing there, and
+                // GH#82 showed this device class is exactly where ActivityKit
+                // must never be touched.
+                if AgentLiveActivityManager.isLiveActivitySupported {
                     Toggle("Live Activity", isOn: $keepAlive.liveActivityEnabled)
-                        .tint(.green)
+                        .settingsSwitchTint()
                         .settingsNovaControlRow()
                         .focusHighlight(shouldFocus("liveActivityEnabled", current: keepAlive.liveActivityEnabled), reduceMotion: reduceMotion)
+                    Text("Shows task progress on the Lock Screen and Dynamic Island.")
+                        .settingsNovaFooter()
+                    PsycheSettingsNovaDivider().padding(.top, PsycheSpacing.md)
                 }
-            }
 
-            PsycheSettingsNovaSection {
                 Toggle("Task Notifications", isOn: $keepAlive.backgroundNotificationsEnabled)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
-            }
+                PsycheSettingsNovaDivider()
 
-            // [T-ios-live-activity-privacy-mode] Sits right after the two
-            // surfaces it governs (Live Activity above, Task Notifications
-            // directly above), since it redacts both.
-            PsycheSettingsNovaSection(footer: "Hides chat content in notifications and Live Activities.") {
                 // Display name only — the persisted key stays
                 // `liveActivityPrivacyMode` so existing installs keep their setting.
                 Toggle("Task Status Privacy", isOn: $keepAlive.liveActivityPrivacyMode)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
             }
 
-            PsycheSettingsNovaSection {
+            PsycheSettingsNovaSection("Advanced", footer: "Lets the agent keep working in the background and keeps the task Live Activity refreshing in real time. Uses coarse, low-accuracy location only as a background heartbeat — it does not track or store your precise location.") {
                 Toggle("Background Speak", isOn: $keepAlive.backgroundSpeakEnabled)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
                     .focusHighlight(shouldFocus("backgroundSpeakEnabled", current: keepAlive.backgroundSpeakEnabled), reduceMotion: reduceMotion)
-            }
-
-            PsycheSettingsNovaSection(footer: "Lets the agent keep working in the background and keeps the task Live Activity refreshing in real time. Uses coarse, low-accuracy location only as a background heartbeat — it does not track or store your precise location.") {
+                PsycheSettingsNovaDivider()
                 Toggle("Location Tracking", isOn: $keepAlive.locationTrackingEnabled)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .onChange(of: keepAlive.locationTrackingEnabled) { enabled in
                         if enabled && keepAlive.locationAuthStatus == .notDetermined {
                             keepAlive.requestLocationPermission()
@@ -204,7 +202,7 @@ struct VoiceSettingsView: View {
                         in: AVSpeechUtteranceMinimumSpeechRate...AVSpeechUtteranceMaximumSpeechRate,
                         step: 0.05
                     )
-                    .tint(PsycheColors.interactiveProgressFill)
+                    .tint(PsycheSettingsGold.control)
                     .accessibilityLabel(Text("Rate"))
                 }
                 .settingsNovaControlRow()
@@ -219,7 +217,7 @@ struct VoiceSettingsView: View {
                             .monospacedDigit()
                     }
                     Slider(value: $keepAlive.speechPitch, in: 0.5...2.0, step: 0.1)
-                        .tint(PsycheColors.interactiveProgressFill)
+                        .tint(PsycheSettingsGold.control)
                         .accessibilityLabel(Text("Pitch"))
                 }
                 .settingsNovaControlRow()
@@ -234,13 +232,13 @@ struct VoiceSettingsView: View {
                             .monospacedDigit()
                     }
                     Slider(value: $keepAlive.speechVolume, in: 0.0...1.0, step: 0.1)
-                        .tint(PsycheColors.interactiveProgressFill)
+                        .tint(PsycheSettingsGold.control)
                         .accessibilityLabel(Text("Volume"))
                 }
                 .settingsNovaControlRow()
             }
 
-            PsycheSettingsNovaSection("Voice") {
+            PsycheSettingsNovaSection("Language") {
                 voicePicker(label: "English Voice", language: "en", selection: $keepAlive.speechVoiceEn)
                     .settingsNovaControlRow()
                 PsycheSettingsNovaDivider()

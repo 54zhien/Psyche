@@ -13,6 +13,7 @@ private let qtLog = AppLogger(category: "QuickTest")
 /// its own running / success / failure state. All prompts are short + Psyche-themed.
 struct ModelQuickTestSheet: View {
     let entry: ModelEntry
+    var settingsChrome = true
     @Environment(\.dismiss) private var dismiss
 
     enum Kind: String, CaseIterable {
@@ -38,8 +39,9 @@ struct ModelQuickTestSheet: View {
     @StateObject private var model: TestSession
     @State private var audioPlayer: AVAudioPlayer?
 
-    init(entry: ModelEntry) {
+    init(entry: ModelEntry, settingsChrome: Bool = true) {
         self.entry = entry
+        self.settingsChrome = settingsChrome
         _model = StateObject(wrappedValue: TestSession(entry: entry))
     }
 
@@ -49,13 +51,14 @@ struct ModelQuickTestSheet: View {
                 VStack(alignment: .leading, spacing: PsycheSpacing.mdPlus) {
                     header
                     ForEach(model.runs) { run in
-                        TestCard(run: run, onPlay: playAudio)
+                        TestCard(run: run, settingsChrome: settingsChrome, onPlay: playAudio)
                     }
                 }
                 .padding(PsycheSpacing.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(PsycheColors.bgCanvas)
+            .background(PsycheSettingsCanvas())
+            .environment(\.psycheSettingsSectionGap, settingsChrome ? PsycheMetrics.Settings.sectionGap : nil)
             .navigationTitle("Quick Test")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -374,6 +377,7 @@ final class TestSession: ObservableObject {
 
 private struct TestCard: View {
     @ObservedObject var run: TestRun
+    let settingsChrome: Bool
     let onPlay: (Data) -> Void
     /// Guards one-shot auto-play so a re-render doesn't replay the clip.
     @State private var autoPlayed = false
@@ -383,7 +387,7 @@ private struct TestCard: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.smPlus) {
             HStack(spacing: PsycheSpacing.sm) {
                 PsycheInlineIcon(run.kind.icon)
-                    .foregroundStyle(PsycheCategoryTint.blue.color)
+                    .foregroundStyle(settingsChrome ? HomeGold.accent : PsycheCategoryTint.blue.color)
                     .accessibilityHidden(true)
                 Text(run.kind.title)
                     .font(PsycheTypography.labelLarge)
@@ -395,10 +399,20 @@ private struct TestCard: View {
         }
         .padding(PsycheSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardShape.fill(PsycheColors.bgCanvas))
+        .background {
+            if !settingsChrome { cardShape.fill(PsycheColors.bgCanvas) }
+        }
         .overlay {
-            cardShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                .allowsHitTesting(false)
+            if !settingsChrome {
+                cardShape.strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .top) {
+            if settingsChrome {
+                HomeGold.rule.frame(height: PsycheSpacing.px)
+                    .accessibilityHidden(true)
+            }
         }
         // Auto-play the speech result the moment it arrives, so a voice Quick Test
         // speaks on its own (no manual Play tap) — matching the "tap Quick Test →

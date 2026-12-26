@@ -26,8 +26,7 @@ struct BackupHUD: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .shadow(radius: 8, y: 2)
+        .modifier(PsycheFloatingGlassSurface(shape: RoundedRectangle(cornerRadius: 12), interactive: false))
         .padding(.horizontal, 24)
         .transition(.move(edge: .top).combined(with: .opacity))
     }

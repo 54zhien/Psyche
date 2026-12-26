@@ -446,7 +446,7 @@ struct BackupRestoreView: View {
                         }
                     }
                 }
-                .tint(.green)
+                .settingsSwitchTint()
                 .settingsNovaControlRow()
             }
         }

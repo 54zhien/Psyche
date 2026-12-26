@@ -975,7 +975,6 @@ struct CameraFloatingSheet: View {
     ) -> some View {
         glyph
             .foregroundStyle(style.foregroundColor)
-            .shadow(color: style.glyphShadowColor, radius: 1.5, y: 0.5)
             .frame(width: controlSize, height: controlSize)
             .floatingGlassControl(in: Circle(), style: style)
             .opacity(disabled ? 0.35 : 1)
@@ -1061,10 +1060,7 @@ struct CameraFloatingSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: height)
-        .psycheFloatingGlassSheet(
-            in: FloatingSheetMetrics.panelShape(cornerRadius: cornerRadius),
-            showsShadow: true
-        )
+        .psycheFloatingGlassSheet(in: FloatingSheetMetrics.panelShape(cornerRadius: cornerRadius))
     }
 
     @ViewBuilder
@@ -1149,10 +1145,10 @@ struct CameraFloatingSheet: View {
                 } label: {
                     Text("Open Settings")
                         .font(PsycheTypography.labelLarge)
-                        .foregroundStyle(PsycheColors.glassButtonLabel)
+                        .foregroundStyle(PsycheColors.glassAction)
                         .padding(.horizontal, PsycheSpacing.xl)
                         .frame(minHeight: FloatingSheetMetrics.controlHitSize)
-                        .floatingGlassControl(in: Capsule(), style: .prominent)
+                        .floatingGlassControl(in: Capsule())
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .padding(.top, PsycheSpacing.xs)

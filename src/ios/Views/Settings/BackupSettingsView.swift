@@ -199,7 +199,7 @@ struct BackupSettingsView: View {
                     Toggle(isOn: binding(for: category)) {
                         Text(displayName(category))
                     }
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
                 }
 
@@ -265,13 +265,13 @@ struct BackupSettingsView: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             PsycheSettingsNovaSection("Encryption") {
                 Toggle("Include credentials", isOn: $includeCredentials)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
                 PsycheSettingsNovaDivider()
                 Toggle("Encrypt Backup", isOn: Binding(
                     get: { isEncrypted }, set: { encryptBackup = $0 }
                 ).animation(reduceMotion ? nil : .default))
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .disabled(includeCredentials)
                     .settingsNovaControlRow()
             }
@@ -739,7 +739,7 @@ struct BackupSettingsView: View {
         HStack(spacing: PsycheSpacing.xs) {
             PsycheSettingsNovaNavRow("\(name)", subtitle: "\(subtitle)", systemImage: nil, destination: destination)
             Toggle(name, isOn: enabled)
-                .tint(.green)
+                .settingsSwitchTint()
                 .labelsHidden()
                 .accessibilityLabel(Text(name))
                 .fixedSize()

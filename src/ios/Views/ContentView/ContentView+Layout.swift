@@ -4,7 +4,6 @@ enum HomeNavRoute: Hashable {
     case room(String)
     case historyRoom(room: String, message: String)
     case newRoom
-    case inbox
     case settings
 }
 
@@ -51,6 +50,32 @@ extension ContentView {
     var homeNavigationLayout: some View {
         NavigationStack(path: $navigationPath) {
             homeListHost
+                .allowsHitTesting(!showHomeInbox)
+                .accessibilityHidden(showHomeInbox)
+                .overlay {
+                    HomeInboxPresentation(
+                        isPresented: showHomeInbox,
+                        sessions: sessions,
+                        onDismiss: { showHomeInbox = false },
+                        onOpenBot: { botId in
+                            guard let bot = botStore.bot(id: botId) else { return }
+                            showHomeInbox = false
+                            openBot(bot)
+                        },
+                        onOpenRoom: { roomId in
+                            showHomeInbox = false
+                            openRoom(roomId)
+                        },
+                        onOpenSession: { sessionId in
+                            showHomeInbox = false
+                            switchToSession(sessionId, animated: true)
+                        }
+                    )
+                    .allowsHitTesting(showHomeInbox)
+                }
+                .onChange(of: navigationPath.count) { _ in
+                    if !navigationPath.isEmpty { showHomeInbox = false }
+                }
                 .navigationDestination(for: String.self) { id in
                     pushedSessionChat(id)
                         .id(id)
@@ -96,20 +121,6 @@ extension ContentView {
         case .historyRoom(let room, let message):
             BotRoomChatView(roomId: room, historyMessageId: message)
                 .id(room + ":" + message)
-        case .inbox:
-            HomeInboxView(
-                sessions: sessions,
-                onOpenBot: { botId in
-                    guard let bot = botStore.bot(id: botId) else { return }
-                    openBot(bot)
-                },
-                onOpenRoom: { roomId in
-                    openRoom(roomId)
-                },
-                onOpenSession: { sessionId in
-                    switchToSession(sessionId, animated: true)
-                }
-            )
         }
     }
 

@@ -11,11 +11,15 @@ struct ModelSettingsView: View {
                 selection("Default Primary", entryId: $store.defaultPrimaryEntryId)
                 selection("Default Sub", entryId: $store.defaultSubEntryId)
                 selection("Vision Input", entryId: $store.visionEntryId, vision: true)
+            } header: {
+                Text("General").settingsSectionHeading()
             }
             .listSectionSeparator(.hidden)
             Section {
                 voiceRow("Voice Input", id: voice.inputEntryId, config: .voiceInput())
                 voiceRow("Voice Output", id: voice.outputEntryId, config: .voiceOutput())
+            } header: {
+                Text("Voice").settingsSectionHeading()
             }
             .listSectionSeparator(.hidden)
             AgentLoopModelsSection(showAddModels: $showAddModels)

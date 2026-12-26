@@ -6,6 +6,74 @@
 
 import SwiftUI
 
+struct HomeConversationHeader: View {
+    @ObservedObject var controls: HomeListControls
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("Recent Conversations")
+                .font(.headline)
+                .foregroundStyle(HomeGold.ink)
+                .accessibilityAddTraits(.isHeader)
+                .layoutPriority(1)
+
+            LinearGradient(colors: [HomeGold.accent.opacity(0.7), HomeGold.accent.opacity(0)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(height: 1 / displayScale)
+                .accessibilityHidden(true)
+
+            Menu {
+                ForEach(HomeFilterKind.allCases) { kind in
+                    Toggle(kind.title, isOn: Binding(
+                        get: { controls.filter == kind },
+                        set: { enabled in controls.filter = enabled ? kind : nil }
+                    ))
+                    .accessibilityIdentifier("home.filter." + kind.rawValue)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    PsycheIconView(systemName: "slider.horizontal.3", size: 17)
+                        .foregroundStyle(HomeGold.ink)
+                    if controls.filter != nil {
+                        Circle()
+                            .fill(HomeGold.accent)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(width: 50, height: 32)
+                .animation(PsycheMotion.resolved(.easeInOut(duration: 0.18), reduceMotion: reduceMotion),
+                           value: controls.filter != nil)
+                .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
+                .frame(height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PsychePressableButtonStyle())
+            .accessibilityLabel(Text("Filter"))
+            .accessibilityValue(controls.filter.map { Text($0.title) } ?? Text(verbatim: ""))
+            .accessibilityIdentifier("home.filter")
+        }
+        .frame(minHeight: 48)
+        .padding(.horizontal, HomeDockMetrics.rowInset)
+    }
+}
+
+struct HomeRowSeparator: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle()
+            .fill(HomeGold.rule)
+            .frame(height: 1 / displayScale)
+            .padding(.leading, HomeDockMetrics.rowAvatarSize + HomeDockMetrics.rowGap)
+            .padding(.horizontal, HomeDockMetrics.rowInset)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Flat Row Shell
 
 private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
@@ -21,7 +89,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: HomeDockMetrics.rowGap) {
                 avatar()
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -30,7 +98,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
                             text: title,
                             query: highlightQuery,
                             font: .system(size: fontSettings.scaledApp(16), weight: .semibold),
-                            baseColor: PsycheColors.textPrimary
+                            baseColor: HomeGold.ink
                         )
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -40,7 +108,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
 
                         Text(verbatim: HomeMessageFormatting.listTimestamp(timestamp))
                             .font(.system(size: fontSettings.scaledApp(12.5)))
-                            .foregroundStyle(PsycheColors.textTertiary)
+                            .foregroundStyle(HomeGold.timestamp)
                             .lineLimit(1)
                             .fixedSize()
                     }
@@ -49,14 +117,14 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
                         text: subtitle,
                         query: highlightQuery,
                         font: .system(size: fontSettings.scaledApp(14)),
-                        baseColor: PsycheColors.textSecondary
+                        baseColor: HomeGold.secondary
                     )
                     .lineLimit(1)
                     .truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, PsycheMetrics.Sidebar.drawerCardMarginH)
+            .padding(.horizontal, HomeDockMetrics.rowInset)
             .padding(.vertical, 9)
             .contentShape(Rectangle())
         }
@@ -129,9 +197,10 @@ struct HomeBotListRow: View {
     }
 
     private var avatar: some View {
-        HomeBotPortrait(bot: bot, status: status, size: HomeDockMetrics.botRowHeight)
+        HomeBotPortrait(bot: bot, status: status, size: 36)
+            .frame(width: HomeDockMetrics.rowAvatarSize, height: HomeDockMetrics.rowAvatarSize)
+            .background { HomePortraitDisc(bot: bot) }
             .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
-            .frame(width: HomeDockMetrics.botRowHeight, height: HomeDockMetrics.botRowHeight)
     }
 }
 
@@ -167,7 +236,7 @@ struct HomeRoomListRow: View {
                     room: room,
                     members: memberBots,
                     statusForBot: statusForBot,
-                    size: HomeDockMetrics.botRowHeight
+                    size: HomeDockMetrics.rowAvatarSize
                 )
                 .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
             },

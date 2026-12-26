@@ -14,7 +14,7 @@ struct OffloadPermissionSettingsView: View {
                 footer: "Lets the assistant read and change app settings."
             ) {
                 Toggle("Allow psyche-config", isOn: $configGate.enabled)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
             }
 
@@ -36,7 +36,7 @@ struct OffloadPermissionSettingsView: View {
                 Toggle(AppLocalized("Collect voice correction data",
                               comment: "Permissions: toggle for voice-correction learning data collection"),
                        isOn: $correctionConsent.isEnabled)
-                    .tint(.green)
+                    .settingsSwitchTint()
                     .settingsNovaControlRow()
                 PsycheSettingsNovaDivider()
                 PsycheSettingsNovaActionRow("Clear Collected Data", systemImage: nil, isDestructive: true) {

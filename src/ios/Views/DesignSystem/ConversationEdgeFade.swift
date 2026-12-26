@@ -6,17 +6,18 @@ import ObjectiveC
 struct ConversationEdgeFade: View {
     enum Edge { case top, bottom }
     let edge: Edge
+    var canvas: Color = PsycheColors.bgCanvas
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ZStack {
             if !reduceTransparency { EdgeBlur(edge: edge) }
             LinearGradient(stops: [
-                .init(color: PsycheColors.bgCanvas, location: 0),
-                .init(color: PsycheColors.bgCanvas.opacity(0.97), location: 0.42),
-                .init(color: PsycheColors.bgCanvas.opacity(0.78), location: 0.61),
-                .init(color: PsycheColors.bgCanvas.opacity(0.32), location: 0.80),
-                .init(color: PsycheColors.bgCanvas.opacity(0), location: 1)
+                .init(color: canvas, location: 0),
+                .init(color: canvas.opacity(0.97), location: 0.42),
+                .init(color: canvas.opacity(0.78), location: 0.61),
+                .init(color: canvas.opacity(0.32), location: 0.80),
+                .init(color: canvas.opacity(0), location: 1)
             ], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
         }
         .allowsHitTesting(false)

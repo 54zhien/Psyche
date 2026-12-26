@@ -150,22 +150,13 @@ extension AIChatView {
             let generator = UINotificationFeedbackGenerator()
             generator.notificationOccurred(.success)
         }
-        // [T-error-card] Same card as the scheduled-task banner it stacks
-        // with (ScheduledTaskBanner): 12 pt side margins, 14 pt continuous
-        // corners, material, hairline, soft shadow — in red instead of amber.
-        // The material also keeps list text from showing through on iOS 26,
-        // where the list scrolls under the top banners.
+        // The error glyph carries the status color over the shared material.
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial)
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.red.opacity(0.08))
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.red.opacity(0.28), lineWidth: 0.75)
-        )
-        .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
+        .modifier(PsycheFloatingGlassSurface(
+            shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            interactive: false
+        ))
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 4)

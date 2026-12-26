@@ -546,6 +546,7 @@ struct StorageManagementView: View {
     @StateObject private var vm = StorageManagementViewModel()
     @State private var showClearLogsConfirmation = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isPsycheSettings) private var isSettings
     // [T-storage-session-cache] Multi-select on the Sessions list, Mail-style:
     // "Select" in the navigation bar, tap rows to tick them, act from the bar
     // at the bottom.
@@ -591,6 +592,7 @@ struct StorageManagementView: View {
 
     private var storageUsage: some View {
         let fraction = min(1, max(0, Double(vm.totalSessionSize) / Double(max(1, vm.containerTotalSize))))
+        let inset = isSettings ? PsycheMetrics.Settings.pageInset : 32
         return VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Psyche")
@@ -615,12 +617,12 @@ struct StorageManagementView: View {
                 .foregroundStyle(PsycheColors.textSecondary)
 
                 Capsule()
-                    .fill(PsycheColors.bgUserBubble)
+                    .fill(isSettings ? PsycheSettingsGold.recess : PsycheColors.bgUserBubble)
                     .frame(height: 10)
                     .overlay(alignment: .leading) {
                         GeometryReader { proxy in
                             Capsule()
-                                .fill(PsycheColors.textPrimary)
+                                .fill(isSettings ? PsycheSettingsGold.control : PsycheColors.textPrimary)
                                 .frame(width: proxy.size.width * CGFloat(fraction))
                         }
                     }
@@ -628,13 +630,14 @@ struct StorageManagementView: View {
             }
         }
         .padding(.vertical, PsycheSpacing.lg)
-        .listRowInsets(EdgeInsets(top: 0, leading: 32, bottom: 0, trailing: 32))
+        .listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
     }
 
     private var storageContent: some View {
-        List {
+        let inset = isSettings ? PsycheMetrics.Settings.pageInset : PsycheSpacing.lg
+        return List {
             storageUsage
             PsycheSettingsNovaSection("Overview") {
                 storageRow(label: "Shell Container", value: vm.format(vm.shellContainerSize))
@@ -650,8 +653,8 @@ struct StorageManagementView: View {
                 PsycheSettingsNovaDivider()
                 storageRow(label: "Other", value: vm.format(vm.otherSize))
             }
-            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: PsycheSpacing.lg,
-                                     bottom: PsycheSpacing.xs, trailing: PsycheSpacing.lg))
+            .listRowInsets(EdgeInsets(top: PsycheSpacing.xs, leading: inset,
+                                     bottom: PsycheSpacing.xs, trailing: inset))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
 
@@ -947,7 +950,7 @@ struct StorageManagementView: View {
             }
         }
         .padding(.vertical, PsycheSpacing.xs)
-        .background(PsycheColors.bgCanvas)
+        .background(isSettings ? Color(uiColor: HomeGold.canvasUI) : PsycheColors.bgCanvas)
     }
 
     private func confirm(_ action: StorageManagementViewModel.SessionAction, _ ids: [String]) {

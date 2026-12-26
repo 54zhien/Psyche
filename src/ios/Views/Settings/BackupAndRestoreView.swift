@@ -74,7 +74,7 @@ struct BackupAndRestoreView: View {
                     .accessibilityHidden(tab != .restore)
             }
         }
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(PsycheSettingsCanvas())
         .navigationTitle("Backup & Restore")
         .navigationBarTitleDisplayMode(.inline)
     }

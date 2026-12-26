@@ -357,7 +357,7 @@ private struct AddMountSheet: View {
                     ? "AI, shell, and Files browser can modify files in this mount."
                     : "Read-only") {
                     Toggle("Allow writes", isOn: $allowWrite)
-                        .tint(.green)
+                        .settingsSwitchTint()
                         .settingsNovaControlRow()
                 }
 

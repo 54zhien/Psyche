@@ -117,7 +117,7 @@ struct CloudSyncSettingsV2View: View {
         return PsycheSettingsNovaSection(footer: syncUnavailable
             ? LocalizedStringKey(SyncCloudKit.Unavailable.message) : nil) {
             PsycheSettingsNovaToggleRow("Enable iCloud Sync", systemImage: nil, isOn: enabled)
-                .tint(.green)
+                .settingsSwitchTint()
                 .accessibilityRepresentation {
                     Toggle("Enable iCloud Sync", isOn: enabled)
                 }
@@ -203,7 +203,7 @@ struct CloudSyncSettingsV2View: View {
             }
         )
         return PsycheSettingsNovaToggleRow(title, systemImage: nil, isOn: enabled)
-            .tint(.green)
+            .settingsSwitchTint()
             .accessibilityRepresentation {
                 Toggle(title, isOn: enabled)
             }

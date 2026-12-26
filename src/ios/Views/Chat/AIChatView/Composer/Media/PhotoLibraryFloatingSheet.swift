@@ -431,10 +431,10 @@ struct PhotoLibraryFloatingSheet: View {
             } label: {
                 Text(addButtonTitle)
                     .font(PsycheTypography.labelLarge)
-                    .foregroundStyle(PsycheColors.glassButtonLabel)
+                    .foregroundStyle(PsycheColors.glassAction)
                     .padding(.horizontal, PsycheSpacing.xl)
                     .frame(minHeight: FloatingSheetMetrics.controlVisualSize)
-                    .floatingGlassControl(in: Capsule(), style: .prominent)
+                    .floatingGlassControl(in: Capsule())
             }
             .buttonStyle(PsychePressableButtonStyle())
             .accessibilityLabel(Text(addButtonTitle))
@@ -626,10 +626,10 @@ struct PhotoLibraryFloatingSheet: View {
                 } label: {
                     Text("Open Settings")
                         .font(PsycheTypography.labelLarge)
-                        .foregroundStyle(PsycheColors.glassButtonLabel)
+                        .foregroundStyle(PsycheColors.glassAction)
                         .padding(.horizontal, PsycheSpacing.xl)
                         .frame(minHeight: FloatingSheetMetrics.controlHitSize)
-                        .floatingGlassControl(in: Capsule(), style: .prominent)
+                        .floatingGlassControl(in: Capsule())
                 }
                 .buttonStyle(PsychePressableButtonStyle())
                 .padding(.top, PsycheSpacing.xs)
@@ -760,7 +760,7 @@ private struct PhotoSheetPanel<Content: View>: View {
         ZStack(alignment: .bottom) {
             content
                 .frame(width: panelWidth, height: height, alignment: .top)
-                .psycheFloatingGlassSheet(in: shape, showsShadow: true)
+                .psycheFloatingGlassSheet(in: shape)
                 .overlay(alignment: .top) { grabber }
                 .padding(.bottom, bottomMargin)
         }

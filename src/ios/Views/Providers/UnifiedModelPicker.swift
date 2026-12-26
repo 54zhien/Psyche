@@ -86,8 +86,8 @@ extension ModelEntry {
 struct ModelPickerConfig {
     var title: LocalizedStringKey = "Select Model"
     var mode: Mode = .single
-    /// `.settings` adopts the Settings page's outlined-card surface for the
-    /// composer sheet. Other pickers keep the standard grouped look.
+    /// `.settings` adopts the divided Settings surface. Other pickers keep
+    /// the standard grouped look.
     var chrome: Chrome = .standard
 
     var explicitPreferModality: [ModelModality]?
@@ -473,15 +473,6 @@ struct UnifiedModelPicker: View {
 
     private var usesSettingsChrome: Bool { config.chrome == .settings }
 
-    /// Position of `index` among `count` rows in one Settings card.
-    private func settingsPosition(_ index: Int, of count: Int) -> SettingsCardPosition {
-        guard usesSettingsChrome else { return .only }
-        guard count > 1 else { return .only }
-        if index <= 0 { return .first }
-        if index >= count - 1 { return .last }
-        return .middle
-    }
-
     var body: some View {
         let filters = availableCapabilityFilters
         let matches = filteredEntriesByInstance
@@ -501,19 +492,15 @@ struct UnifiedModelPicker: View {
                                 } label: {
                                     Text(filter.title)
                                         .font(PsycheTypography.labelMedium)
-                                        .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary)
+                                        .foregroundStyle(isSelected && usesSettingsChrome ? PsycheColors.glassButtonLabel :
+                                            (isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary))
                                         .padding(.horizontal, PsycheSpacing.md)
                                         .frame(minHeight: PsycheControlHeight.sm)
                                         .background(
-                                            isSelected ? PsycheColors.interactivePrimaryBg :
-                                                (usesSettingsChrome ? PsycheSettingsHairline.cardFill : PsycheColors.bgSecondary),
+                                            usesSettingsChrome ? (isSelected ? HomeGold.accent : PsycheSettingsGold.recess) :
+                                                (isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.bgSecondary),
                                             in: Capsule()
                                         )
-                                        .overlay {
-                                            if usesSettingsChrome && !isSelected {
-                                                Capsule().strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px)
-                                            }
-                                        }
                                 }
                                 .buttonStyle(PsychePressableButtonStyle())
                             }
@@ -654,7 +641,7 @@ struct UnifiedModelPicker: View {
             // interactive swipe-dismiss followed by opening another model's
             // test could reuse the previous identity — header showed the new
             // model while TestSession still ran the OLD one.
-            ModelQuickTestSheet(entry: entry)
+            ModelQuickTestSheet(entry: entry, settingsChrome: usesSettingsChrome)
                 .id(entry.id)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -768,12 +755,10 @@ struct UnifiedModelPicker: View {
         }()
         let visibleEntries = isCollapsed ? collapsedEntry : item.entries
         let showsExpandButton = isCollapsed && item.entries.count > 1
-        let rowCount = visibleEntries.count + (showsExpandButton ? 1 : 0)
         Section {
-            ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { index, entry in
+            ForEach(visibleEntries) { entry in
                 entryRow(entry)
-                    .modelPickerRow(settings: usesSettingsChrome,
-                                    position: settingsPosition(index, of: rowCount))
+                    .modelPickerRow(settings: usesSettingsChrome)
             }
             if showsExpandButton {
                 Button {
@@ -791,8 +776,7 @@ struct UnifiedModelPicker: View {
                     .contentShape(Rectangle())
                     .foregroundStyle(PsycheColors.textAccent)
                 }
-                .modelPickerRow(settings: usesSettingsChrome,
-                                position: settingsPosition(visibleEntries.count, of: rowCount))
+                .modelPickerRow(settings: usesSettingsChrome)
             }
         } header: {
             HStack(spacing: PsycheSpacing.md) {
@@ -837,9 +821,9 @@ struct UnifiedModelPicker: View {
                         }
                     } label: {
                         PsycheIconView(systemName: collapsed ? "chevron.down" : "chevron.up", size: 11)
-                            .foregroundStyle(PsycheColors.iconSecondary)
+                            .foregroundStyle(usesSettingsChrome ? HomeGold.onGlass : PsycheColors.iconSecondary)
                             .frame(width: 28, height: 28)
-                            .background(PsycheColors.bgSecondary)
+                            .background(usesSettingsChrome ? HomeGold.accent.opacity(0.14) : PsycheColors.bgSecondary)
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -875,7 +859,7 @@ struct UnifiedModelPicker: View {
         // taps in SwiftUI.
         return HStack(spacing: PsycheSpacing.md) {
                 PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
-                    .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
+                .foregroundStyle(isSelected ? (usesSettingsChrome ? HomeGold.accent : PsycheColors.interactivePrimaryBg) : PsycheColors.iconTertiary)
                     .accessibilityHidden(true)
 
                 ModelBrandMark(

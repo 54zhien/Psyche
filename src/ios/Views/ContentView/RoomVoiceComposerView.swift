@@ -106,7 +106,7 @@ struct RoomVoiceComposerView: View {
                 }
             }
         }
-        .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
+        .padding(.horizontal, PsycheSpacing.md)
         .padding(.top, PsycheSpacing.md)
         .padding(.bottom, PsycheSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,20 +181,8 @@ struct RoomVoiceComposerView: View {
     }
 
     private var listenDisc: some View {
-        Group {
-            if viewModel.isTranscribing {
-                Circle().fill(Color.white)
-            } else {
-                Circle()
-                    .fill(isRecording ? PsycheColors.interactivePrimaryBg : PsycheColors.bgListIcon)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(PsycheColors.borderListIcon, lineWidth: PsycheSpacing.px)
-                            .allowsHitTesting(false)
-                    }
-            }
-        }
-        .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
+        let fill = isRecording ? PsycheColors.interactivePrimaryBg : PsycheColors.bgListIcon
+        return Circle().fill(viewModel.isTranscribing ? Color.white : fill)
     }
 
     private func openSettings() {
