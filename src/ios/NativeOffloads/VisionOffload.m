@@ -10,6 +10,7 @@
 #import <Vision/Vision.h>
 #import <UIKit/UIKit.h>
 #import "NativeOffloadUtils.h"
+#import "Psyche-Swift.h"
 #include "kernel/native_offload.h"
 #include <unistd.h>
 
@@ -22,6 +23,7 @@ static NSString *const HELP_TEXT =
      "  apple-vision <command> <image-path> [options]\n"
      "\n"
      "COMMANDS:\n"
+     "  document   Extract structured text and tables from a PDF or image\n"
      "  ocr        Recognize text in image\n"
      "  barcode    Detect barcodes and QR codes\n"
      "  classify   Classify image contents\n"
@@ -35,7 +37,8 @@ static NSString *const HELP_TEXT =
      "  --help, -h          Show this help message\n"
      "  --compact           Minimize JSON output\n"
      "  -q, --quiet         Output only data field\n"
-     "  --lang <codes>      OCR languages (comma-separated, e.g. zh-Hans,en)\n"
+     "  --pages <range>     Document pages, 1-based, e.g. 1-3,5 or 4-\n"
+     "  --lang <codes>      Recognition languages (comma-separated, e.g. zh-Hans,en)\n"
      "  --level <level>     OCR level: fast or accurate (default: accurate)\n"
      "  --limit <N>         Max results for classify/detect\n"
      "  --threshold <F>     Pixel match threshold 0.0-1.0 (default: 0.9 for both similarity and overlap)\n"
@@ -47,6 +50,7 @@ static NSString *const HELP_TEXT =
      "  Supports images in /var/psyche/attachments/ and other accessible paths.\n"
      "\n"
      "EXAMPLES:\n"
+     "  apple-vision document /var/psyche/attachments/report.pdf --pages 1-3\n"
      "  apple-vision ocr /var/psyche/attachments/photo.jpg\n"
      "  apple-vision ocr /var/psyche/attachments/doc.png --lang zh-Hans,en --level fast\n"
      "  apple-vision barcode /var/psyche/attachments/qr.png --compact -q\n"
@@ -724,6 +728,50 @@ static int vision_handler(int argc, char **argv,
         return NOFF_EXIT_SUCCESS;
     }
 
+    if ([subcmd isEqualToString:@"document"]) {
+        if (posArgs.count != 1) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, subcmd, NOFF_ERR_INVALID_ARGS,
+                                                 @"Provide one PDF or image path.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_INVALID_ARGS;
+        }
+        // Vision runs asynchronously off the caller's thread. The offload must
+        // never park the main thread while waiting for a document request.
+        if ([NSThread isMainThread]) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, subcmd, NOFF_ERR_INTERNAL_ERROR,
+                                                 @"Document recognition requires a background offload thread.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_ERROR;
+        }
+        NSString *languageArg = noff_find_arg(argc, argv, "--lang");
+        NSArray<NSString *> *languages = languageArg ? [languageArg componentsSeparatedByString:@","] : nil;
+        dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+        __block NSDictionary *result = nil;
+        __block NSString *failure = nil;
+        PsycheDocumentRecognitionJob *job = [PsycheDocumentRecognitionBridge
+            recognizePath:posArgs.firstObject pages:noff_find_arg(argc, argv, "--pages")
+            languages:languages completion:^(NSDictionary *data, NSString *error) {
+                result = data;
+                failure = error;
+                dispatch_semaphore_signal(finished);
+            }];
+        if (dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_SEC)) != 0) {
+            [job cancel];
+            NSDictionary *err = noff_json_error(TOOL_NAME, subcmd, NOFF_ERR_INTERNAL_ERROR,
+                                                 @"Document recognition timed out. Retry with a smaller page range.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_ERROR;
+        }
+        if (!result) {
+            NSDictionary *err = noff_json_error(TOOL_NAME, subcmd, NOFF_ERR_INVALID_ARGS,
+                                                 failure ?: @"Document recognition failed.");
+            noff_emit_json(stdout_fd, err, compact, quiet);
+            return NOFF_EXIT_ERROR;
+        }
+        noff_emit_json(stdout_fd, noff_json_envelope(TOOL_NAME, subcmd, result), compact, quiet);
+        return NOFF_EXIT_SUCCESS;
+    }
+
     // Single-image commands
     NSString *imagePath = posArgs.firstObject;
 
@@ -769,7 +817,7 @@ static int vision_handler(int argc, char **argv,
         noff_emit_help(stderr_fd, HELP_TEXT);
         NSDictionary *err = noff_json_error(TOOL_NAME, subcmd,
                                              NOFF_ERR_INVALID_ARGS,
-                                             [NSString stringWithFormat:@"Unknown command '%@'. Valid commands: ocr, classify, detect, faces, barcode, analyze, similarity, overlap. Use --help for details.", subcmd]);
+                                             [NSString stringWithFormat:@"Unknown command '%@'. Valid commands: document, ocr, classify, detect, faces, barcode, analyze, similarity, overlap. Use --help for details.", subcmd]);
         noff_emit_json(stdout_fd, err, compact, quiet);
         return NOFF_EXIT_INVALID_ARGS;
     }

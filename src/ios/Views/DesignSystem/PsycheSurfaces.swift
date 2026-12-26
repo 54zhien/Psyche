@@ -43,6 +43,27 @@ struct PsychePressableButtonStyle: ButtonStyle {
     }
 }
 
+struct PsycheSecondaryActionStyle: ButtonStyle {
+    var destructive = false
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(destructive ? PsycheColors.statusErrorText : PsycheColors.textPrimary)
+            .padding(.horizontal, PsycheSpacing.md)
+            .padding(.vertical, PsycheSpacing.sm)
+            .background(destructive ? PsycheColors.statusErrorBg : PsycheColors.interactiveSecondaryBg, in: Capsule())
+            .contentShape(Capsule())
+            .modifier(PsychePressFeedback(
+                isPressed: configuration.isPressed,
+                isEnabled: isEnabled,
+                reduceMotion: reduceMotion
+            ))
+    }
+}
+
 struct PsychePrimaryCapsuleButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

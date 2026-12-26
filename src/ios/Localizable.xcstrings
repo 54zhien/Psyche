@@ -1,6 +1,622 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Schedules are saved on this device. iOS may delay runs while Psyche is closed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "计划保存在这台设备上。Psyche 未运行时，任务可能要到下次打开应用时才能执行。"
+          }
+        }
+      }
+    },
+    "Retry the download before uploading this message." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先重试下载，再上传这条消息。"
+          }
+        }
+      }
+    },
+    "Unavailable model selections" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型选择不可用"
+          }
+        }
+      }
+    },
+    "Model selections were kept. Configure the original provider or choose another model in the Bot or chat settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保留原有模型选择。请补全原服务商的配置，或在 Bot 或会话设置中重新选择模型。"
+          }
+        }
+      }
+    },
+    "After task completes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一项任务完成后"
+          }
+        }
+      }
+    },
+    "All pages or 1-3,5" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部页面，或输入 1-3,5"
+          }
+        }
+      }
+    },
+    "Check the upload settings and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查 iCloud 同步分类设置后重试。"
+          }
+        }
+      }
+    },
+    "Copy full message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制完整消息"
+          }
+        }
+      }
+    },
+    "Copy page text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制本页文字"
+          }
+        }
+      }
+    },
+    "Copy structured JSON" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制结构化 JSON"
+          }
+        }
+      }
+    },
+    "Copy table for spreadsheet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制表格，可粘贴到电子表格"
+          }
+        }
+      }
+    },
+    "Could not prepare this message for iCloud. Check free space." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法准备要上传的消息，请检查设备剩余空间。"
+          }
+        }
+      }
+    },
+    "Could not retry sync" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重试同步"
+          }
+        }
+      }
+    },
+    "Could not save scheduled task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存定时任务"
+          }
+        }
+      }
+    },
+    "Document recognition" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文档识别"
+          }
+        }
+      }
+    },
+    "Due" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已到执行时间"
+          }
+        }
+      }
+    },
+    "Edit scheduled task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑定时任务"
+          }
+        }
+      }
+    },
+    "Full message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整消息"
+          }
+        }
+      }
+    },
+    "Image frame could not be decoded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法解码该图像。"
+          }
+        }
+      }
+    },
+    "Inferred table" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推断表格"
+          }
+        }
+      }
+    },
+    "Interval in seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "间隔秒数"
+          }
+        }
+      }
+    },
+    "Invalid page range. Use 1-3,5 or 4-." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页码格式有误，请输入 1-3,5 或 4-。"
+          }
+        }
+      }
+    },
+    "Items needing attention" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要处理的项目"
+          }
+        }
+      }
+    },
+    "Other items continue syncing. Retrying uses the latest local changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他项目会继续同步。重试上传时会使用本机的最新内容。"
+          }
+        }
+      }
+    },
+    "Locate the next unanswered question" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定位到下一个待回复的问题"
+          }
+        }
+      }
+    },
+    "No active schedule was found on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台设备上没有找到仍在生效的计划。"
+          }
+        }
+      }
+    },
+    "No scheduled tasks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无定时任务"
+          }
+        }
+      }
+    },
+    "No text detected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有识别到文字"
+          }
+        }
+      }
+    },
+    "Not enough memory to render the PDF page." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内存不足，无法渲染这一页 PDF。"
+          }
+        }
+      }
+    },
+    "Outcome unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果待核实"
+          }
+        }
+      }
+    },
+    "PDF page could not be opened." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开这一页 PDF。"
+          }
+        }
+      }
+    },
+    "PDF page has invalid dimensions." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这一页 PDF 的尺寸无效。"
+          }
+        }
+      }
+    },
+    "PDF page rendering failed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这一页 PDF 渲染失败。"
+          }
+        }
+      }
+    },
+    "Page" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页码"
+          }
+        }
+      }
+    },
+    "Page text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本页文字"
+          }
+        }
+      }
+    },
+    "Pause scheduled tasks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停定时任务"
+          }
+        }
+      }
+    },
+    "Read full message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看完整消息"
+          }
+        }
+      }
+    },
+    "Recognize PDF" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "识别 PDF"
+          }
+        }
+      }
+    },
+    "Recognize next pages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续识别后续页面"
+          }
+        }
+      }
+    },
+    "Recognizing on device…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在本机识别…"
+          }
+        }
+      }
+    },
+    "Stop current run" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅停止本轮"
+          }
+        }
+      }
+    },
+    "Stopping a run keeps the schedule. Pausing future runs lets the current reply finish." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止本轮会保留后续计划。暂停定时任务会让当前回复继续完成。"
+          }
+        }
+      }
+    },
+    "Text and tables are recognized on this device, up to 32 pages at a time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本机识别文字和表格，每次最多处理 32 页。"
+          }
+        }
+      }
+    },
+    "The PDF could not be opened." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开 PDF。"
+          }
+        }
+      }
+    },
+    "The PDF is password-protected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF 受密码保护，请先解锁文档。"
+          }
+        }
+      }
+    },
+    "The document has no pages." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文档中没有页面。"
+          }
+        }
+      }
+    },
+    "The file is not a supported PDF or image." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持这种文档或图片格式。"
+          }
+        }
+      }
+    },
+    "The local file is not readable." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取本地文件。"
+          }
+        }
+      }
+    },
+    "The page range is outside this document." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页码超出文档范围。"
+          }
+        }
+      }
+    },
+    "This page exceeds the recognition limit. Check the original for omitted content." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本页超出识别上限，未显示的内容请查阅原件。"
+          }
+        }
+      }
+    },
+    "Total runs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总执行次数"
+          }
+        }
+      }
+    },
+    "Update Psyche before syncing this item." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请更新 Psyche 后再同步此项目。"
+          }
+        }
+      }
+    },
+    "Upload" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上传"
+          }
+        }
+      }
+    },
+    "Wait for the chat to sync and finish running, then retry." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请等会话同步完毕并结束当前任务后重试。"
+          }
+        }
+      }
+    },
+    "Wait for the current run to finish and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请等本轮执行结束后重试。"
+          }
+        }
+      }
+    },
+    "Waiting for your reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待回复"
+          }
+        }
+      }
+    },
     "The Bot runtime reported an error. Check the model settings or try again." : {
       "extractionState" : "manual",
       "localizations" : {

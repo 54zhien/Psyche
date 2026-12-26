@@ -131,6 +131,7 @@ extension AIChatViewModel {
     /// Only user-entered content belongs in the composer. An automation
     /// failure stays attached to that request and must not be auto-retried.
     private func rejectQueuedBatch(_ queued: [QueuedPrompt], pastes: [PastedText], reason: String) {
+        for prompt in queued { closeQueuedScheduledExecution(prompt.text, phase: .failed) }
         let ids = Set(queued.map(\.id))
         let drafts = queued.filter(\.fromComposer)
         let draftIDs = Set(drafts.map(\.id))
@@ -526,6 +527,7 @@ extension AIChatViewModel {
             qCombinedParts.append(.text(RawMessage.queuedInterruptReminderText))
         }
 
+        let priorScheduledPhase: AgentJob.FirePhase = point == .turnEnd && hasFinalScheduledAnswer() ? .succeeded : .interrupted
         let queueMsg = AgentMessage(role: .user, parts: qCombinedParts)
         let queueIdx = agentHistory.count
         agentHistory.append(queueMsg)
@@ -541,11 +543,13 @@ extension AIChatViewModel {
             rejectQueuedBatch(queued, pastes: originalPastes, reason: AppLocalized("Could not save message. Nothing was sent."))
             return .none
         }
+        finishScheduledExecution(phase: priorScheduledPhase)
+        if take.scheduledJobId != nil { beginScheduledExecutionFromHistory() }
         // Cache markdown on the completed assistant message before starting a new one
         if msgIdx < messages.count {
             for i in messages[msgIdx].blocks.indices {
                 if case .text = messages[msgIdx].blocks[i].kind, !messages[msgIdx].blocks[i].content.isEmpty {
-                    messages[msgIdx].blocks[i].cachedMarkdown = MarkdownContent(prepareMarkdownForRender(messages[msgIdx].blocks[i].content))
+                    messages[msgIdx].blocks[i].cachedMarkdown = PsycheTextBudget.parsed(messages[msgIdx].blocks[i].content)
                     cacheAttributedString(for: messages[msgIdx].blocks[i])
                 }
             }

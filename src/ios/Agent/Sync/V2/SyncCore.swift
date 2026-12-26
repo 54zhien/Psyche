@@ -448,9 +448,12 @@ final class SyncCore {
         // will pick them up.
         let registry = SyncableTypeRegistry.shared
         var batchRecords: [PortableRecord] = []
+        var messageBytes = 0
         var batchDeletes: [SyncRecordID] = []
         var removedStaleRows = false
 
+        let issues = await ChatStore.shared.transferIssues()
+        let blockedDownloads = Set(issues.filter { $0.direction == "download" }.map(\.record))
         for row in dirty {
             guard let metadata = registry.metadata(for: row.recordType) else {
                 continue
@@ -460,6 +463,13 @@ final class SyncCore {
             // have been queued before the user changed the sync settings.
             guard UploadPolicy.allowsRecordType(row.recordType) else { continue }
             if row.operation != "delete" {
+                if blockedDownloads.contains(recordId) {
+                    // A failed incoming conflict must not be overwritten by an older local copy.
+                    await ChatStore.shared.parkRejectedUpload(recordId, operation: row.operation,
+                        sentAt: row.createdAt, reason: AppLocalized("Retry the download before uploading this message."))
+                    removedStaleRows = true
+                    continue
+                }
                 let scope = await ChatStore.shared.ordinaryUploadScope(
                     recordType: row.recordType, recordId: row.recordId)
                 switch scope {
@@ -491,6 +501,9 @@ final class SyncCore {
                 recordType: row.recordType, id: row.recordId
             ) {
                 batchRecords.append(portable)
+                // Bound the in-memory batch even if the dirty queue has 100 very large messages.
+                messageBytes += PsycheMessagePayload.inlineSize(portable)
+                if messageBytes >= 8 * 1024 * 1024 { break }
             }
             // If buildPortable returned nil there are two distinct cases:
             //   (a) no builder is registered for this recordType — KEEP
@@ -668,18 +681,21 @@ final class SyncCore {
                 // A conflict is by definition a real server state to apply.
                 recentlyPushedIds.removeValue(forKey: serverRecord.id.description)
                 processInbound(SyncInboundBatch(records: [serverRecord], deletes: [], sourceDeviceId: nil), from: transport, countAsReceived: false)
-                // Note: we deliberately do NOT clear dirty here. The
-                // transport (CloudKit) re-queues the record so the next
-                // send retries with the fresh server etag.
+                if serverRecord.id.type == "MessageV2" {
+                    await inboundTail?.value
+                }
+                // Keep the dirty row. The next send rebuilds it from the
+                // merged local state using the fresh server change tag.
             case .transientFailure:
                 transient += 1
                 // dirty preserved — next send retries
             case .permanentFailure(let id, let reason):
                 permanent += 1
                 logger.error("[SyncCore] permanent failure \(id) via \(transport): \(reason)")
-                await ChatStore.shared.clearDirtyRecord(recordName: id.description,
-                                                        ifOperation: sentOps[id.description],
-                                                        ifCreatedAtAtMost: sentCreatedAt[id.description])
+                recentlyPushedIds.removeValue(forKey: id.description)
+                if let operation = sentOps[id.description], let stamp = sentCreatedAt[id.description] {
+                    await ChatStore.shared.parkRejectedUpload(id, operation: operation, sentAt: stamp, reason: reason)
+                }
             }
         }
         logger.info("[SyncCore] \(transport) outcomes: ok=\(ok) conflict=\(conflict) transient=\(transient) permanent=\(permanent)")
@@ -845,8 +861,15 @@ final class SyncCore {
                             logger.debug("[SyncSchema] unknownFields (first-seen, further occurrences suppressed): type=\(record.id.type) keys=\(record.unknownFields.keys.sorted())")
                         }
                     }
-                    await SyncCoreHydrators.shared.mergeRemote(record)
-                    applied += 1
+                    guard UploadPolicy.allowsRecordType(record.id.type) else { skipped += 1; continue }
+                    do {
+                        let ready = try await PsycheMessagePayload.expanded(record)
+                        await SyncCoreHydrators.shared.mergeRemote(ready)
+                        applied += 1
+                    } catch {
+                        await ChatStore.shared.noteMissingMessageBody(record.id)
+                        skipped += 1
+                    }
                 }
                 i = end
                 // Yield so the main thread can run UI / scrolling / SwiftUI
@@ -870,6 +893,9 @@ final class SyncCore {
                     logger.warning("[EditSync] applying inbound delete Message id=\(deleteId.id.prefix(8)) — calling hydrator.applyRemoteDeletion")
                 }
                 await SyncCoreHydrators.shared.applyRemoteDeletion(deleteId)
+                if deleteId.type == "MessageV2" {
+                    await ChatStore.shared.clearTransferIssue(deleteId, direction: "download")
+                }
                 applied += 1
             }
             logger.info("[SyncCore] inbound from \(transport): applied=\(applied) skipped=\(skipped) blocked=\(blocked) ownEcho=\(ownEcho)")

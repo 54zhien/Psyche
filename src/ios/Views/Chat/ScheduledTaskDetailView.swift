@@ -37,7 +37,7 @@ private let logger = AppLogger(category: "ScheduledBanner")
 /// Where a scheduled task stands. Deliberately has no "interrupted": that
 /// word belongs to agent runs, and a scheduled fire is not one.
 enum ScheduledTaskStatus: Equatable {
-    case waiting, running, disabled, cancelled, failed, timedOut, completed, stopped
+    case waiting, running, disabled, cancelled, failed, timedOut, completed, stopped, unknown
 }
 
 /// The trigger, recovered from `AgentJobTrigger.logLabel` (the envelope's
@@ -383,6 +383,9 @@ final class ScheduledTaskDetailStore: ObservableObject {
     }
 
     var job: AgentJob? { AgentJobRegistry.shared.job(id: callback.jobId) }
+    private var result: ScheduledJobPersistence.ResultRecord? {
+        ScheduledJobPersistence.shared.result(jobId: callback.jobId)
+    }
 
     var trigger: ScheduledTriggerSpec {
         if let job {
@@ -408,30 +411,41 @@ final class ScheduledTaskDetailStore: ObservableObject {
     /// `isProcessingNow` for any job — shared with the chat banner
     /// ([T-scheduled-banner]), which must agree with this page on it.
     static func isProcessingNow(_ job: AgentJob) -> Bool {
-        if job.state == .running { return true }
-        guard let sid = job.runSessionId,
-              let vm = ViewModelCache.shared.get(for: sid), vm.isProcessing,
-              let lastUser = vm.messages.last(where: { $0.role == .user }),
-              let cb = lastUser.agentCallback else { return false }
-        return cb.kind == .scheduled && cb.jobId == job.id
+        (job.origin == .tool && job.state == .running) || job.fireLog.last?.phase == .running
     }
 
     var status: ScheduledTaskStatus {
-        let live = job.map {
-            ScheduledTaskDetailModel.LiveJob(state: $0.state.rawValue, isEnabled: $0.isEnabled,
-                                             isProcessingNow: isProcessingNow)
+        if let job {
+            // A fire's recorded outcome takes precedence over a generic done state.
+            if job.state == .done, let phase = job.fireLog.last?.phase {
+                if phase == .failed { return .failed }
+                if phase == .cancelled { return .cancelled }
+                if phase == .interrupted { return .stopped }
+            }
+            let live = ScheduledTaskDetailModel.LiveJob(state: job.state.rawValue, isEnabled: job.isEnabled,
+                                                        isProcessingNow: isProcessingNow)
+            return ScheduledTaskDetailModel.status(live: live, envelopeRemaining: callback.remaining, trigger: trigger)
         }
-        return ScheduledTaskDetailModel.status(live: live, envelopeRemaining: callback.remaining, trigger: trigger)
+        guard let result else { return .unknown }
+        switch result.state {
+        case .cancelled: return .cancelled
+        case .failed: return .failed
+        case .timeout: return .timedOut
+        case .done:
+            switch result.log.last?.phase {
+            case .failed?: return .failed
+            case .cancelled?: return .cancelled
+            case .interrupted?, .queued?, .running?: return .stopped
+            default: return .completed
+            }
+        }
     }
 
     var name: String { job.map { $0.label ?? $0.title } ?? callback.title }
 
-    var firedCount: Int? {
-        if let job { return job.firedCount }
-        return callback.fireIndex
-    }
+    var firedCount: Int? { job?.firedCount ?? result?.fired ?? callback.fireIndex }
 
-    var remaining: Int? { job?.remaining ?? callback.remaining }
+    var remaining: Int? { job?.remaining ?? result?.remaining ?? callback.remaining }
 
     var nextFireAt: Date? {
         if let job {
@@ -467,15 +481,19 @@ final class ScheduledTaskDetailStore: ObservableObject {
     /// Re-merge with the live fire log (called on appear and on each tick, so
     /// a run that lands while the page is open shows up).
     func rebuildHistory() {
-        let memory = (job?.fireLog ?? []).map {
+        let memory = (job?.fireLog ?? result?.log ?? []).map {
             ScheduledTaskDetailModel.MemoryFire(index: $0.index, at: $0.at, sessionId: $0.sessionId, ok: $0.ok)
         }
-        let running = isProcessingNow ? job?.firedCount : nil
+        let running = job?.fireLog.last(where: { $0.phase == .running })?.index
         let rows = ScheduledTaskDetailModel.mergeHistory(persisted: persisted, memory: memory,
                                                          currentIndex: callback.fireIndex,
                                                          hostSessionId: hostSessionId,
                                                          runningIndex: running)
         if rows != history { history = rows }
+    }
+
+    func firePhase(index: Int) -> AgentJob.FirePhase? {
+        (job?.fireLog ?? result?.log)?.last(where: { $0.index == index })?.phase
     }
 }
 
@@ -484,6 +502,7 @@ struct ScheduledTaskDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var promptExpanded = false
     @State private var confirmCancel = false
+    @State private var showingEditor = false
     @State private var copiedToast: String?
     @State private var now = Date()
 
@@ -519,6 +538,9 @@ struct ScheduledTaskDetailView: View {
             }
         }
         .task { await store.load() }
+        .sheet(isPresented: $showingEditor) {
+            if let job = store.job { ScheduledTaskEditorView(job: job) }
+        }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { t in
             now = t
             store.rebuildHistory()
@@ -606,8 +628,7 @@ struct ScheduledTaskDetailView: View {
             row(AppLocalized("Next run"), value: nextRunText)
             row(AppLocalized("Remaining"), value: remainingText)
             if store.status == .stopped {
-                Text("Scheduled tasks only run while the app is running and don't resume after a relaunch.",
-                     comment: "Scheduled task detail: why a task shows as stopped")
+                Text("No active schedule was found on this device.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -758,7 +779,23 @@ struct ScheduledTaskDetailView: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if AgentJobRegistry.shared.isLiveScheduled(jobId: store.callback.jobId) {
+            if let job = store.job, job.state == .pending {
+                Button {
+                    AgentJobRegistry.shared.setEnabled(jobId: job.id, enabled: !job.isEnabled)
+                } label: {
+                    PsycheLabel(job.isEnabled ? AppLocalized("Pause") : AppLocalized("Resume"), systemName: job.isEnabled ? "pause.circle" : "play.circle", iconSize: 15)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(cardBackground)
+                }
+                .foregroundStyle(.primary)
+                Button { showingEditor = true } label: {
+                    PsycheLabel(AppLocalized("Edit"), systemName: "pencil", iconSize: 15)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(cardBackground)
+                }
+                .foregroundStyle(.primary)
                 Button(role: .destructive) { confirmCancel = true } label: {
                     PsycheLabel(AppLocalized("Cancel scheduled task"), systemName: "calendar.badge.minus", iconSize: 15)
                         .frame(maxWidth: .infinity)
@@ -814,15 +851,26 @@ struct ScheduledTaskDetailView: View {
             .foregroundStyle(ScheduledAccent.color)
     }
 
+    private func firePhase(_ row: ScheduledFireRow) -> AgentJob.FirePhase? {
+        guard let index = row.index else { return nil }
+        return store.firePhase(index: index)
+    }
+
     @ViewBuilder
     private func statusGlyph(_ r: ScheduledFireRow) -> some View {
-        if r.isRunning {
+        if firePhase(r) == .queued {
+            PsycheIconView(systemName: "clock", size: PsycheIconMetrics.inline).foregroundStyle(.secondary)
+        } else if firePhase(r) == .interrupted || firePhase(r) == .cancelled {
+            PsycheIconView(systemName: "pause.circle.fill", size: PsycheIconMetrics.inline).foregroundStyle(.secondary)
+        } else if r.isRunning || firePhase(r) == .running {
             Circle().fill(ScheduledAccent.color).frame(width: 8, height: 8)
                 .modifier(PulseModifier())
         } else if r.ok == false {
             PsycheIconView(systemName: "xmark.circle.fill", size: PsycheIconMetrics.inline).foregroundStyle(.red)
-        } else {
+        } else if r.ok == true {
             PsycheIconView(systemName: "checkmark.circle.fill", size: PsycheIconMetrics.inline).foregroundStyle(.green)
+        } else {
+            PsycheIconView(systemName: "questionmark.circle", size: PsycheIconMetrics.inline).foregroundStyle(.secondary)
         }
     }
 
@@ -851,6 +899,7 @@ struct ScheduledTaskDetailView: View {
         case .timedOut: return (AppLocalized("Timed out"), .red)
         case .completed: return (AppLocalized("Completed"), .green)
         case .stopped: return (AppLocalized("Stopped"), .secondary)
+        case .unknown: return (AppLocalized("Outcome unknown"), .secondary)
         }
     }
 
@@ -919,10 +968,16 @@ struct ScheduledTaskDetailView: View {
 
     private func historySubtitle(_ r: ScheduledFireRow) -> String {
         var parts = [Self.absoluteTime(r.at)]
-        if r.isRunning {
+        if firePhase(r) == .queued {
+            parts.append(AppLocalized("Queued"))
+        } else if firePhase(r) == .interrupted {
+            parts.append(AppLocalized("Interrupted"))
+        } else if firePhase(r) == .cancelled {
+            parts.append(AppLocalized("Cancelled"))
+        } else if r.isRunning || firePhase(r) == .running {
             parts.append(AppLocalized("Running now"))
         } else if r.ok == false {
-            parts.append(AppLocalized("Delivery failed"))
+            parts.append(AppLocalized("Failed"))
         }
         if r.isOtherSession, let sid = r.sessionId {
             let title = store.otherSessionTitles[sid] ?? ""
@@ -982,8 +1037,7 @@ private struct PulseModifier: ViewModifier {
 // MARK: - [T-scheduled-banner] Chat top banner
 
 /// [T-sched-pill-menu] Pills hidden with "Hide this countdown", per chat: the
-/// ids of the jobs live at the time. In memory only — the jobs themselves
-/// live only as long as the process, so there is nothing to outlast.
+/// ids of the jobs live at the time. Hiding a pill lasts until the next launch.
 @MainActor
 final class ScheduledBannerDismissals: ObservableObject {
     static let shared = ScheduledBannerDismissals()
@@ -1328,6 +1382,9 @@ struct ScheduledTaskBanner: View {
         // hold controls. UIKit feedback already honours the system haptics
         // switch; the app has no switch of its own.
         .onAppear { menuDidOpen() }
+        Button { registry.setEnabled(jobId: jobId, enabled: false) } label: {
+            PsycheLabel(AppLocalized("Pause"), systemName: "pause.circle")
+        }
         Button { skipNext(jobId) } label: {
             PsycheLabel(AppLocalized("Skip Next Run"), systemName: "forward.end")
         }
@@ -1366,7 +1423,7 @@ struct ScheduledTaskBanner: View {
         ScheduledJobRunner.skipNext(job)
     }
 
-    /// The Stop button's "Stop All" scope and call, without stopping a reply.
+    /// Only the explicit destructive action removes every schedule in this chat.
     private func cancelAll() {
         let n = registry.cancelScheduled(createdBy: sessionId, reason: "user cancelled all from the timer pill")
         logger.info("[SchedPill] cancel all session=\(sessionId.prefix(8)) cancelled=\(n)")
@@ -1405,6 +1462,262 @@ struct ScheduledTaskBanner: View {
         f.allowedUnits = seconds >= 86_400 ? [.day, .hour] : (seconds >= 3600 ? [.hour, .minute] : [.minute, .second])
         f.maximumUnitCount = 2
         return f.string(from: max(0, seconds.rounded(.up)))
+    }
+}
+
+
+// Device-local schedules remain discoverable before the first fire and while
+// paused, including tasks without a conversation card.
+struct ScheduledTaskListView: View {
+    @ObservedObject private var registry = AgentJobRegistry.shared
+    @State private var selectedJob: AgentJob?
+    @State private var now = Date()
+
+    private var schedules: [AgentJob] {
+        registry.list().filter {
+            $0.origin != .tool && $0.trigger != .immediate &&
+            ($0.state == .pending || $0.state == .running)
+        }
+    }
+
+    var body: some View {
+        PsycheSettingsScrollPage {
+            let tasks = schedules
+            PsycheSettingsNovaSection(footer: "Schedules are saved on this device. iOS may delay runs while Psyche is closed.") {
+                if tasks.isEmpty {
+                    Text(AppLocalized("No scheduled tasks"))
+                        .foregroundStyle(PsycheColors.textSecondary)
+                        .settingsNovaControlRow()
+                } else {
+                    ForEach(tasks) { job in
+                        if job.id != tasks.first?.id { PsycheSettingsNovaDivider() }
+                        Button { selectedJob = job } label: {
+                            HStack(spacing: 12) {
+                                PsycheIconView(systemName: "calendar", size: 20)
+                                    .foregroundStyle(ScheduledAccent.color)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if let id = job.scheduledBotId, let bot = BotStore.shared.bot(id: id) {
+                                        Text(verbatim: bot.name)
+                                            .font(.caption.weight(.medium)).foregroundStyle(PsycheColors.textSecondary)
+                                    }
+                                    Text(job.label ?? job.title)
+                                        .lineLimit(2)
+                                        .foregroundStyle(.primary)
+                                    if job.fireLog.last?.phase == .running {
+                                        Text(AppLocalized("Running now")).font(.caption).foregroundStyle(.secondary)
+                                    } else if job.fireLog.last?.phase == .interrupted {
+                                        Text(AppLocalized("Interrupted. Check what was completed before retrying."))
+                                            .font(.caption).foregroundStyle(PsycheColors.statusWarningText)
+                                    } else if !job.isEnabled {
+                                        Text(AppLocalized("Paused")).font(.caption).foregroundStyle(.secondary)
+                                    } else if job.hasPendingFire {
+                                        Text(AppLocalized("Queued")).font(.caption).foregroundStyle(.secondary)
+                                    } else if let next = job.nextFireAt {
+                                        if next <= now {
+                                            Text(AppLocalized("Due")).font(.caption).foregroundStyle(.secondary)
+                                        } else {
+                                            Text(next, style: .relative).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    } else {
+                                        Text(AppLocalized("Waiting")).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                PsycheIconView(systemName: "chevron.right", size: 12).foregroundStyle(.tertiary)
+                            }
+                            .settingsNovaControlRow()
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PsychePressableButtonStyle())
+                    }
+                }
+            }
+        }
+        .navigationTitle(AppLocalized("Scheduled tasks"))
+        .sheet(item: $selectedJob) { job in
+            ScheduledTaskDetailView(callback: ScheduledJobRunner.detailCallback(for: job), hostSessionId: nil)
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
+    }
+}
+
+private struct ScheduledTaskEditorView: View {
+    private enum Kind: String, CaseIterable {
+        case once, loop, cron, onCompletion
+    }
+
+    let job: AgentJob
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var prompt: String
+    @State private var kind: Kind
+    @State private var date: Date
+    @State private var intervalText: String
+    @State private var countText: String
+    @State private var unlimited: Bool
+    @State private var days: Set<Int>
+    @State private var failed = false
+
+    init(job: AgentJob) {
+        self.job = job
+        _title = State(initialValue: job.label ?? job.title)
+        _prompt = State(initialValue: job.prompt ?? "")
+        let now = Date()
+        let future = job.nextFireAt.flatMap { $0 > now ? $0 : nil } ?? now.addingTimeInterval(60)
+        switch job.trigger {
+        case .once:
+            _kind = State(initialValue: .once)
+            _date = State(initialValue: future)
+            _intervalText = State(initialValue: "60")
+            _countText = State(initialValue: "1")
+            _unlimited = State(initialValue: false)
+            _days = State(initialValue: Set(1...7))
+        case .loop(let interval, let count):
+            _kind = State(initialValue: .loop)
+            _date = State(initialValue: future)
+            _intervalText = State(initialValue: String(Int(interval)))
+            _countText = State(initialValue: String(count ?? max(1, job.firedCount + 1)))
+            _unlimited = State(initialValue: count == nil)
+            _days = State(initialValue: Set(1...7))
+        case .cron(let h, let m, let weekdays, _, _):
+            _kind = State(initialValue: .cron)
+            _date = State(initialValue: Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: now) ?? future)
+            _intervalText = State(initialValue: "60")
+            _countText = State(initialValue: "1")
+            _unlimited = State(initialValue: true)
+            _days = State(initialValue: weekdays.isEmpty ? Set(1...7) : weekdays)
+        case .onCompletion, .immediate:
+            _kind = State(initialValue: .onCompletion)
+            _date = State(initialValue: future)
+            _intervalText = State(initialValue: "60")
+            _countText = State(initialValue: "1")
+            _unlimited = State(initialValue: true)
+            _days = State(initialValue: Set(1...7))
+        }
+    }
+
+    private var isRerun: Bool {
+        if case .rerun = job.target { return true }
+        return false
+    }
+
+    private var choices: [Kind] {
+        if case .onCompletion = job.trigger { return [.onCompletion] }
+        return [.once, .loop, .cron]
+    }
+
+    private func label(_ kind: Kind) -> String {
+        switch kind {
+        case .once: return AppLocalized("Once")
+        case .loop: return AppLocalized("Interval")
+        case .cron: return AppLocalized("Calendar")
+        case .onCompletion: return AppLocalized("After task completes")
+        }
+    }
+
+    private var valid: Bool {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              isRerun || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        switch kind {
+        case .once: return date > Date()
+        case .loop:
+            guard let interval = Double(intervalText), interval >= 1, interval <= 31_536_000 else { return false }
+            return unlimited || (Int(countText).map { $0 > job.firedCount + job.skippedCount } ?? false)
+        case .cron: return !days.isEmpty
+        case .onCompletion: return true
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(AppLocalized("Title"), text: $title)
+                    if !isRerun {
+                        TextField(AppLocalized("Prompt"), text: $prompt, axis: .vertical)
+                            .lineLimit(3...12)
+                    }
+                }
+                Section {
+                    Picker(AppLocalized("Schedule"), selection: $kind) {
+                        ForEach(choices, id: \.self) { choice in Text(label(choice)).tag(choice) }
+                    }
+                    switch kind {
+                    case .once:
+                        DatePicker(AppLocalized("Next run"), selection: $date)
+                    case .loop:
+                        TextField(AppLocalized("Interval in seconds"), text: $intervalText)
+                            .keyboardType(.decimalPad)
+                        Toggle(AppLocalized("Unlimited"), isOn: $unlimited)
+                        if !unlimited {
+                            TextField(AppLocalized("Total runs"), text: $countText)
+                                .keyboardType(.numberPad)
+                        }
+                    case .cron:
+                        DatePicker(AppLocalized("Time"), selection: $date, displayedComponents: .hourAndMinute)
+                        ForEach(1...7, id: \.self) { day in
+                            Toggle(Calendar.current.weekdaySymbols[day - 1], isOn: Binding(
+                                get: { days.contains(day) },
+                                set: { if $0 { days.insert(day) } else { days.remove(day) } }
+                            ))
+                        }
+                    case .onCompletion:
+                        Text(AppLocalized("After task completes")).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle(AppLocalized("Edit scheduled task"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppLocalized("Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalized("Save")) { save() }.disabled(!valid)
+                }
+            }
+            .alert(AppLocalized("Could not save scheduled task"), isPresented: $failed) {
+                Button(AppLocalized("OK"), role: .cancel) {}
+            } message: {
+                Text(AppLocalized("Wait for the current run to finish and try again."))
+            }
+        }
+    }
+
+    private func save() {
+        guard valid else { return }
+        let now = Date()
+        var first: Date?
+        let trigger: AgentJobTrigger
+        switch kind {
+        case .once:
+            first = date
+            trigger = .once(after: date.timeIntervalSince(now))
+        case .loop:
+            guard let interval = Double(intervalText) else { return }
+            trigger = .loop(interval: interval, count: unlimited ? nil : Int(countText))
+            if case .loop(let previous, _) = job.trigger, previous == interval {
+                first = job.nextFireAt.flatMap { $0 > now ? $0 : nil }
+            }
+        case .cron:
+            let hm = Calendar.current.dateComponents([.hour, .minute], from: date)
+            var start: Date?
+            var end: Date?
+            if case .cron(_, _, _, let oldStart, let oldEnd) = job.trigger {
+                start = oldStart
+                end = oldEnd
+            }
+            trigger = .cron(hour: hm.hour ?? 0, minute: hm.minute ?? 0, days: days, start: start, end: end)
+        case .onCompletion:
+            guard case .onCompletion = job.trigger else { return }
+            trigger = job.trigger
+        }
+        if AgentJobRegistry.shared.editScheduled(jobId: job.id, title: title, prompt: prompt,
+                                                 trigger: trigger, firstFireAt: first) {
+            dismiss()
+        } else {
+            failed = true
+        }
     }
 }
 

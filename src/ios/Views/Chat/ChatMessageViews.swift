@@ -285,9 +285,13 @@ struct ChatMessageRow: View {
                         .accessibilityLabel(Text("Remove queued message"))
                     }
                     BubbleTextLayout {
-                        SearchHighlightText(text, key: searchKey())
-                            .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
-                            .foregroundStyle(.white)
+                        if PsycheTextBudget.needsReader(text) {
+                            PsycheLongMessage(text: text, outgoing: true).foregroundStyle(.white)
+                        } else {
+                            SearchHighlightText(text, key: searchKey())
+                                .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
+                                .foregroundStyle(.white)
+                        }
                     }
                     .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                     .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)

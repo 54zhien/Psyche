@@ -210,6 +210,7 @@ final class BackupBlobStore {
         defer { try? handle.close() }
         var hasher = SHA256()
         while true {
+            try Task.checkCancellation()
             // [T-backup-scan-jetsam] FileHandle.read returns AUTORELEASED
             // NSData. Without a per-chunk pool every 1MB chunk of a 400MB file
             // stays alive until the enclosing pool drains — the "streaming"

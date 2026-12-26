@@ -509,7 +509,7 @@ struct ServerPackageListView: View {
             } label: {
                 Text("Cancel").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(PsycheSecondaryActionStyle())
             .disabled(cancelFlag.value)
         }
         .padding(24)

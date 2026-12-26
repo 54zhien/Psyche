@@ -556,6 +556,7 @@ struct AIChatView: View {
     @State var previewMarkdownFile: URL?
     @State var previewHTMLFile: URL?
     @State var previewDocumentFile: URL?
+    @State var previewPDFFile: URL?
     @State var shareFile: URL?
     @State var safariURL: URL?
     @State var fullBrowserURL: URL?
@@ -1115,6 +1116,9 @@ struct AIChatView: View {
         // itself full-screen, which brings the standard toolbar (Done, share
         // sheet, markup where supported) exactly as in Files.app.
         .quickLookPreview($previewDocumentFile)
+        .sheet(item: $previewPDFFile) { url in
+            PsychePDFPreview(url: url)
+        }
         .sheet(item: $shareFile) { fileURL in
             PsycheShareSheet(url: fileURL)
         }

@@ -103,6 +103,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 availableWidth: UserMessageBubbleMetrics.contentWidth(cvWidth)
             )
 
+            if PsycheTextBudget.needsReader(text) { return attachH + 6 * fontSize * 1.3 + 48 }
             guard !text.isEmpty else {
                 // Attachment-only message: return tiles height if any, else nil
                 // so the caller uses the coarse estimate (covers oddball cases).

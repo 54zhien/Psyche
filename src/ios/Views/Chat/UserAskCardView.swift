@@ -443,6 +443,7 @@ extension UserAskNotSentGrouping {
 }
 
 struct UserAskCardView: View {
+    @ObservedObject private var questionFocus = PsycheQuestionFocus.shared
     @ObservedObject var block: AssistantBlock
     @ObservedObject private var center = UserAskCenter.shared
     @ObservedObject private var notSent = UserAskNotSentStore.shared
@@ -463,7 +464,16 @@ struct UserAskCardView: View {
         Group {
             switch phase {
             case .pending:
-                if let live { UserAskPendingCard(ask: live, blockId: block.id) }
+                if let live {
+                    UserAskPendingCard(ask: live, blockId: block.id)
+                        .overlay {
+                            if live.requestId == questionFocus.highlighted?.requestID {
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(PsycheColors.glassButtonGold, lineWidth: 2)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                }
             case .resolvedLive:
                 if let live {
                     UserAskResolvedCard(block: block, questions: live.questions,
@@ -606,7 +616,7 @@ enum UserAskPendingLayoutCache {
 }
 // END UserAskPendingLayoutCache
 
-private struct UserAskPendingCard: View {
+struct UserAskPendingCard: View {
     let ask: PendingAsk
     let blockId: UUID
     @ObservedObject private var fonts = FontSettings.shared
@@ -1429,7 +1439,7 @@ private struct UserAskInputSheet: View {
                                     systemName: voiceActive ? "keyboard" : "mic.fill",
                                     iconSize: 15)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(PsycheSecondaryActionStyle())
                     Spacer()
                     Text("\(text.count)/\(UserAskParser.maxInputLength)")
                         .font(.caption.monospacedDigit())

@@ -106,13 +106,12 @@ struct BotApprovalInboxView: View {
                 Button("Deny") {
                     center.deny(id: request.id)
                 }
-                .buttonStyle(.bordered)
-                .tint(PsycheColors.statusErrorText)
+                .buttonStyle(PsycheSecondaryActionStyle(destructive: true))
 
                 Button("Allow") {
                     center.approve(id: request.id)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PsychePrimaryCapsuleButtonStyle())
 
                 Spacer(minLength: 0)
             }

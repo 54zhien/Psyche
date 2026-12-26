@@ -162,11 +162,30 @@ extension ChatStore {
 
     /// Restore does not enqueue turns or grant membership to an existing room.
     func restoreRoom(_ room: BotRoom, messages: [BotRoomMessage], createOnly: Bool = false) -> Bool {
+        var iterator = messages.makeIterator()
+        return (try? restoreRoomRecords(room, createOnly: createOnly) { iterator.next() }) ?? false
+    }
+
+    /// Restore a staged history one record at a time inside the room savepoint.
+    /// A read error or invalid message rolls back the room and all of its rows.
+    func restoreRoom(_ room: BotRoom, historyFile: URL?) throws -> Bool {
+        let reader = historyFile.map { BackupJSONLReader<BotRoomMessage>(files: [$0], preciseDates: true) }
+        return try restoreRoomRecords(room, createOnly: true) {
+            let message = try reader?.next()
+            if message == nil, let reader, reader.unreadable > 0 {
+                throw BackupImporter.ImportError.unreadablePackage("Invalid staged room history")
+            }
+            return message
+        }
+    }
+
+    private func restoreRoomRecords(_ room: BotRoom, createOnly: Bool,
+                                    next: () throws -> BotRoomMessage?) throws -> Bool {
         guard !room.id.isEmpty, !room.id.contains("/"), !room.id.contains("\\"),
               room.id != ".", room.id != "..", !room.memberBotIds.isEmpty,
-              Set(room.memberBotIds).count == room.memberBotIds.count,
-              messages.allSatisfy({ $0.roomId == room.id && !$0.id.isEmpty }) else { return false }
-        return roomTransaction {
+              Set(room.memberBotIds).count == room.memberBotIds.count else { return false }
+        var failure: Error?
+        let restored = roomTransaction {
             if let existing = getRoom(room.id) {
                 guard !createOnly, Set(existing.memberBotIds) == Set(room.memberBotIds) else { return false }
             } else {
@@ -181,13 +200,21 @@ extension ChatStore {
                       roomWrite("DELETE FROM bot_room_cloud_accounts WHERE room_id = ?", [room.id]),
                       upsertRoom(restored), stampRoomEdit(room.id) else { return false }
             }
-            for message in messages {
-                if let existing = roomTrigger(roomId: room.id, messageId: message.id) {
-                    guard existing.senderKind == message.senderKind, existing.senderId == message.senderId,
-                          existing.text == message.text, existing.attachments == message.attachments else { return false }
-                } else if !insertRoomHistory(message) { return false }
+            do {
+                while let message = try next() {
+                    guard message.roomId == room.id, !message.id.isEmpty else { return false }
+                    if let existing = roomTrigger(roomId: room.id, messageId: message.id) {
+                        guard existing.senderKind == message.senderKind, existing.senderId == message.senderId,
+                              existing.text == message.text, existing.attachments == message.attachments else { return false }
+                    } else if !insertRoomHistory(message) { return false }
+                }
+            } catch {
+                failure = error
+                return false
             }
             return true
         }
+        if let failure { throw failure }
+        return restored
     }
 }

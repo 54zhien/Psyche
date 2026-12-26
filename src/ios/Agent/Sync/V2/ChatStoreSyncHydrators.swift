@@ -278,7 +278,7 @@ enum ChatStoreSyncHydrators {
               let sessionId = stringField(record, "sessionId"),
               let role = stringField(record, "role"),
               let createdAt = dateField(record, "createdAt") else { return }
-        let partsJson = stringField(record, "partsJson") ?? "[]"
+        guard let partsJson = stringField(record, "partsJson") else { return }
         let tokenUsageJson = optionalStringField(record, "tokenUsageJson")
         let reasoningContent = optionalStringField(record, "reasoningContent")
         let streamInterruptCount = intField(record, "streamInterruptCount") ?? 0
@@ -288,7 +288,7 @@ enum ChatStoreSyncHydrators {
         // [T-token-attribution-snapshot] Absent from a sender on an older
         // build; nil flows through to the COALESCE guards in
         // mergeRemoteMessage, which keep whatever this device already has.
-        await ChatStore.shared.mergeRemoteMessage(
+        let applied = await ChatStore.shared.mergeRemoteMessage(
             id: id, sessionId: sessionId, role: role,
             partsJson: partsJson, createdAt: createdAt,
             tokenUsageJson: tokenUsageJson, sortOrder: sortOrder,
@@ -300,6 +300,11 @@ enum ChatStoreSyncHydrators {
             providerType: optionalStringField(record, "providerType"),
             providerInstanceId: optionalStringField(record, "providerInstanceId")
         )
+        if applied {
+            await ChatStore.shared.clearTransferIssue(record.id, direction: "download")
+        } else {
+            await ChatStore.shared.noteMissingMessageBody(record.id, deferred: true)
+        }
     }
 
     private static func deleteMessage(id: String) async {

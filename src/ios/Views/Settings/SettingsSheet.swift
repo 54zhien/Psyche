@@ -351,6 +351,10 @@ private struct CustomSettingsView: View {
                 PsycheSettingsNovaNavRow("Sub Agents", icon: .navSubAgents, tint: .blue) {
                     HelperSettingsView()
                 }
+                PsycheSettingsNovaDivider()
+                PsycheSettingsNovaNavRow("Scheduled tasks", systemImage: "calendar", tint: .orange) {
+                    ScheduledTaskListView()
+                }
             }
 
             PsycheSettingsNovaSection("Advanced") {

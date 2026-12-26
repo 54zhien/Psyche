@@ -580,6 +580,8 @@ actor BackupExporter {
                              progress: (@Sendable (String, Bool) -> Void)? = nil) async throws
         -> BackupManifest.CategoryStat {
         let store = ChatStore.shared
+        let providerSettings = await MainActor.run { ProviderConfigStore.shared.config }
+        let modelReferences = BackupSessionModelReferences(providerSettings.modelEntries)
         let sessionIds = await store.allSessionIds()
         let tombstoned = Set(await store.tombstonedSessionIds())
         let rooms = await store.listRooms()
@@ -639,7 +641,10 @@ actor BackupExporter {
             try sessions.write(BackupRecordEnvelope(t: "SessionV2", d: SessionRecord(
                 session: session,
                 memoryEnabled: extras.memoryEnabled,
-                modelBinding: extras.modelBinding)))
+                modelBinding: extras.modelBinding,
+                sessionModelBinding: providerSettings.sessionBindings[sid].map { modelReferences.normalized($0) },
+                sessionInference: providerSettings.sessionInferenceConfigs[sid],
+                sessionPreferencesIncluded: true)))
 
             var sessionMessages = 0
             // [T-backup-scan-jetsam] Load, write, then drain per session: the
@@ -742,6 +747,10 @@ actor BackupExporter {
         let session: ChatSession
         let memoryEnabled: Bool
         let modelBinding: String?
+        /// Optional for packages written before session preferences were included.
+        let sessionModelBinding: SessionModelBinding?
+        let sessionInference: SessionInferenceConfig?
+        let sessionPreferencesIncluded: Bool?
     }
 
     // MARK: - Shared files

@@ -216,22 +216,40 @@ private let logger = AppLogger(category: "ScheduledOffload")
             }
             let destination = await Self.destination(for: target, callerSid: creatorSessionId,
                                                       label: label)
+            let bindingSessionId: String? = switch target {
+            case .followUp(let sid), .rerun(let sid, _): sid
+            case .childOfCurrent(let sid, _): sid
+            case .new: creatorSessionId
+            }
+            let botId: String
+            if let bindingSessionId {
+                guard let session = await ChatStore.shared.getSession(bindingSessionId) else {
+                    return error("The schedule's Bot conversation is unavailable")
+                }
+                botId = session.botId ?? BotProfile.defaultMainId
+            } else {
+                botId = BotStore.shared.mainBot?.id ?? BotProfile.defaultMainId
+            }
             let job = registry.register(title: label ?? String(prompt.prefix(40)), label: label,
                                         origin: .cli, trigger: trigger, target: target, prompt: prompt)
             job.modelEntryId = modelEntryId
             job.thinkingLevel = thinkingLevel
             job.presetToolCall = presetToolCall
-            // [T-scheduled-session-ownership] The conversation that ran the CLI.
             job.creatorSessionId = creatorSessionId
+            job.scheduledBotId = botId
             job.isEnabled = !disabled
             ScheduledJobRunner.arm(job)
+            if trigger != .immediate, !ScheduledJobPersistence.shared.saveNow() {
+                registry.cancel(jobId: job.id, reason: "Could not save schedule", silent: true)
+                return error("Could not save the schedule on this device. Check storage and retry.")
+            }
             logger.info("[psyche-scheduled] created \(job.logLabel)")
             let delivery = ScheduledTargetDelivery.sentence(destination, defaulted: targetDefaulted)
             logger.info("[psyche-scheduled] \(job.id.prefix(8)) \(delivery)")
             return ["created": registry.jobDict(job),
                     "delivery": delivery,
                     "deliveryTarget": ScheduledTargetDelivery.summary(destination, defaulted: targetDefaulted),
-                    "note": "Best effort: this timer lives only while the Psyche app process is alive. A reminder notification is registered as insurance; for guaranteed background execution use an Apple Shortcuts automation."] as NSDictionary
+                    "note": "Psyche restores schedules on this device after relaunch. iOS may delay a run. A reminder indicates that the task was due. Check the run history for its outcome."] as NSDictionary
         }
     }
 

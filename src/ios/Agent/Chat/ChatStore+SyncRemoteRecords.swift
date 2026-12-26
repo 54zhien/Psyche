@@ -332,6 +332,7 @@ extension ChatStore {
     func clearAllRemoteTables() {
         clearRemoteReferenceTables()
         exec("DELETE FROM sync_dirty_records")
+        exec("DELETE FROM sync_transfer_issues")
     }
 
     /// Clear remote reference/mirror tables only.

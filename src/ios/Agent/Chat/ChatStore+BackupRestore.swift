@@ -88,7 +88,8 @@ extension ChatStore {
                 WHERE id = ?
                 """
             var up: OpaquePointer?
-            if sqlite3_prepare_v2(db, sql, -1, &up, nil) == SQLITE_OK {
+            guard sqlite3_prepare_v2(db, sql, -1, &up, nil) == SQLITE_OK else { return .skippedNoParent }
+            do {
                 bindText(up, 1, session.title)
                 bindText(up, 2, session.category)
                 sqlite3_bind_text(up, 3, (session.modelId as NSString).utf8String, -1, nil)
@@ -102,12 +103,16 @@ extension ChatStore {
                 bindText(up, 10, session.parentToolUseId)
                 bindText(up, 11, session.source)
                 bindText(up, 12, session.botId)
-                sqlite3_bind_int(up, 13, Int32(max(1, session.segmentIndex ?? 1)))
+                sqlite3_bind_int(up, 13, Int32(clamping: max(1, session.segmentIndex ?? 1)))
                 sqlite3_bind_int(up, 14, (session.isArchivedSegment ?? false) ? 1 : 0)
                 sqlite3_bind_text(up, 15, (session.id as NSString).utf8String, -1, nil)
-                sqlite3_step(up)
+                let result = sqlite3_step(up)
+                sqlite3_finalize(up)
+                guard result == SQLITE_DONE else {
+                    logger.warning("[Restore] session update failed id=\(session.id.prefix(8))")
+                    return .skippedNoParent
+                }
             }
-            sqlite3_finalize(up)
             return .updated
         }
 
@@ -121,7 +126,8 @@ extension ChatStore {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
         var ins: OpaquePointer?
-        if sqlite3_prepare_v2(db, sql, -1, &ins, nil) == SQLITE_OK {
+        guard sqlite3_prepare_v2(db, sql, -1, &ins, nil) == SQLITE_OK else { return .skippedNoParent }
+        do {
             sqlite3_bind_text(ins, 1, (session.id as NSString).utf8String, -1, nil)
             bindText(ins, 2, session.title)
             bindText(ins, 3, session.category)
@@ -137,11 +143,15 @@ extension ChatStore {
             bindText(ins, 12, session.parentToolUseId)
             bindText(ins, 13, session.source)
             bindText(ins, 14, session.botId)
-            sqlite3_bind_int(ins, 15, Int32(max(1, session.segmentIndex ?? 1)))
+            sqlite3_bind_int(ins, 15, Int32(clamping: max(1, session.segmentIndex ?? 1)))
             sqlite3_bind_int(ins, 16, (session.isArchivedSegment ?? false) ? 1 : 0)
-            sqlite3_step(ins)
+            let result = sqlite3_step(ins)
+            sqlite3_finalize(ins)
+            guard result == SQLITE_DONE else {
+                logger.warning("[Restore] session insert failed id=\(session.id.prefix(8))")
+                return .skippedNoParent
+            }
         }
-        sqlite3_finalize(ins)
         return .inserted
     }
 
@@ -217,9 +227,9 @@ extension ChatStore {
             sqlite3_bind_text(ins, 4, (partsJson as NSString).utf8String, -1, nil)
             sqlite3_bind_double(ins, 5, createdAt.timeIntervalSince1970)
             bindText(ins, 6, tokenUsageJson)
-            sqlite3_bind_int(ins, 7, Int32(sortOrder))
+            sqlite3_bind_int(ins, 7, Int32(clamping: sortOrder))
             bindText(ins, 8, reasoningContent)
-            sqlite3_bind_int(ins, 9, Int32(streamInterruptCount))
+            sqlite3_bind_int(ins, 9, Int32(clamping: streamInterruptCount))
             sqlite3_bind_double(ins, 10, incoming)
             bindText(ins, 11, modelId)
             bindText(ins, 12, modelDisplayName)

@@ -92,12 +92,15 @@ extension AIChatViewModel {
     }
 
     func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil, fromComposer: Bool? = nil) async throws {
-        if activeBotId == BotProfile.defaultMainId && BotStore.shared.needsMainBotAccessChoice {
-            throw BotAccessChoiceRequired()
-        }
+        beginScheduledExecutionFromHistory()
         do {
+            if activeBotId == BotProfile.defaultMainId && BotStore.shared.needsMainBotAccessChoice {
+                throw BotAccessChoiceRequired()
+            }
             try await runAgentLoopCore(resumingAt: existingMsgIdx, committedBlocks: committedBlocks, fromComposer: fromComposer)
+            finishScheduledExecutionFromHistory()
         } catch {
+            finishScheduledExecution(phase: Task.isCancelled || turnWasStopped ? .cancelled : .failed)
             // [T-ctx-measure-outbound] A context-length rejection is the one
             // ground truth that our size estimate was too low (a borrowed ratio
             // after a model switch, a stale one on a legacy session, content the
@@ -1367,7 +1370,7 @@ extension AIChatViewModel {
                     msgIdx: msgIdx,
                     blockIdx: textBlockIdx,
                     text: assistantText,
-                    parsedMarkdown: MarkdownContent(prepareMarkdownForRender(assistantText)),
+                    parsedMarkdown: PsycheTextBudget.parsed(assistantText),
                     cacheAttributedString: true,
                     requestScroll: true
                 )
@@ -1431,7 +1434,7 @@ extension AIChatViewModel {
                         msgIdx: msgIdx,
                         blockIdx: echoIdx,
                         text: assistantText,
-                        parsedMarkdown: MarkdownContent(prepareMarkdownForRender(assistantText)),
+                        parsedMarkdown: PsycheTextBudget.parsed(assistantText),
                         cacheAttributedString: true,
                         requestScroll: false
                     )
@@ -2138,7 +2141,7 @@ extension AIChatViewModel {
         // to avoid re-parsing and re-rendering on cell recycling / SwiftUI refreshes.
         for i in messages[msgIdx].blocks.indices {
             if case .text = messages[msgIdx].blocks[i].kind, !messages[msgIdx].blocks[i].content.isEmpty {
-                messages[msgIdx].blocks[i].cachedMarkdown = MarkdownContent(prepareMarkdownForRender(messages[msgIdx].blocks[i].content))
+                messages[msgIdx].blocks[i].cachedMarkdown = PsycheTextBudget.parsed(messages[msgIdx].blocks[i].content)
                 cacheAttributedString(for: messages[msgIdx].blocks[i])
             }
         }

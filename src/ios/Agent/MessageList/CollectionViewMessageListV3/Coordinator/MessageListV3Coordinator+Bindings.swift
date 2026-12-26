@@ -85,7 +85,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         guard case .assistantBlock(let mid, let bid) = item,
                               let index = self.messageIndex[mid], vm.messages.indices.contains(index),
                               let block = vm.messages[index].blocks.first(where: { $0.id == bid }),
-                              block.kind == .text, PsycheUIParser.candidate(block.content),
+                              block.kind == .text, !PsycheTextBudget.needsReader(block.content), PsycheUIParser.candidate(block.content),
                               let ip = ds.indexPath(for: item) else { return false }
                         layout.invalidateHeight(at: ip.item)
                         layout.clearPrecalcHeight(at: ip.item)
@@ -104,6 +104,17 @@ extension CollectionViewMessageListV3.Coordinator {
                 .sink { [weak self] in self?.navigateToHistoryMessage() }
                 .store(in: &subscriptions)
             // [T-in-chat-search] Search results scroll this list.
+            PsycheQuestionFocus.shared.$target
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] link in
+                    guard let self, let link, link.roomID == nil, link.sessionID == self.vm?.sessionId else { return }
+                    self.revealInboxQuestion()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                        self?.revealInboxQuestion()
+                    }
+                }
+                .store(in: &subscriptions)
+
             bindChatSearch(vm)
             if replyOnly {
                 refreshPeerRows()
@@ -327,6 +338,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         self.applySnapshot(messages: msgs, caller: "bind3-sessionLoad")
                     }
                     if isFirstLoad, self.vm?.pendingHistoryMessageId == nil,
+                       PsycheQuestionFocus.shared.highlighted.map({ $0.sessionID != self.vm?.sessionId }) ?? true,
                        self.vm?.highlightedHistoryMessageId == nil {
                         // First load: scroll to bottom and clamp.
                         // 8s window (was 2s) so async video thumbnail

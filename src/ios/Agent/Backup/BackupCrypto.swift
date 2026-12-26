@@ -256,6 +256,7 @@ enum BackupCrypto {
 
         var index = 0
         while true {
+            try Task.checkCancellation()
             // [T-backup-scan-jetsam] Same per-segment pool as encryptFile.
             let done = try autoreleasepool { () -> Bool in
                 guard let lenData = try input.read(upToCount: 4), !lenData.isEmpty else { return true }

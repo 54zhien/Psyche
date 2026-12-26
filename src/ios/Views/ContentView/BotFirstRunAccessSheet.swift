@@ -61,7 +61,7 @@ struct BotFirstRunAccessSheet: View {
                     Toggle(AppLocalized("Shell"), isOn: $tools.shellEnabled)
                     Toggle(AppLocalized("Browser"), isOn: $tools.browserEnabled)
                     Toggle(AppLocalized("Memory"), isOn: $tools.memoryEnabled)
-                    Toggle(AppLocalized("Sub-agents"), isOn: $tools.subAgentsEnabled)
+                    Toggle(AppLocalized("Sub Agents"), isOn: $tools.subAgentsEnabled)
                     Text(AppLocalized("Other tools follow the configured tool and skill settings. Shell access can run commands and access files within its permissions."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: {

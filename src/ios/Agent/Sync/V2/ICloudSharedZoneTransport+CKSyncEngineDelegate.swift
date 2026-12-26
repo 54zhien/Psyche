@@ -12,7 +12,7 @@ private let logger = AppLogger(category: "SyncTransport")
 
 @available(iOS 17.0, *)
 extension ICloudSharedZoneTransport: CKSyncEngineDelegate {
-    nonisolated func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) {
+    nonisolated func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
         switch event {
         case .stateUpdate(let stateUpdate):
             Task { @MainActor [weak self] in
@@ -24,13 +24,10 @@ extension ICloudSharedZoneTransport: CKSyncEngineDelegate {
                 self?.serverRecordCache.removeAll()
             }
         case .fetchedRecordZoneChanges(let zoneChanges):
-            Task { @MainActor [weak self] in
-                self?.handleFetchedZoneChanges(zoneChanges)
-            }
+            await handleFetchedZoneChanges(zoneChanges)
         case .sentRecordZoneChanges(let sent):
-            Task { @MainActor [weak self] in
-                self?.handleSentRecordZoneChanges(sent)
-            }
+            // Finish recording outcomes before sendChanges() can release its staged files.
+            await handleSentRecordZoneChanges(sent)
         case .fetchedDatabaseChanges, .didSendChanges, .didFetchChanges,
              .didFetchRecordZoneChanges, .willSendChanges, .willFetchChanges,
              .willFetchRecordZoneChanges, .sentDatabaseChanges:
@@ -360,61 +357,20 @@ extension ICloudSharedZoneTransport: CKSyncEngineDelegate {
                 serverRecordCache[server.recordID] = server
                 etagCacheDirty = true
                 pendingOutcomes[failed.record.recordID.recordName] = .conflict(id, serverRecord: portable)
-                // Re-queue with the fresh etag. CKSyncEngine consults
-                // both engine.state AND nextRecordZoneChangeBatch — only
-                // adding to engine.state without re-appending the record
-                // body silently drops the retry. So rebuild a fresh
-                // CKRecord on top of the server's system fields, copy
-                // failed.record's known fields onto it, and re-append
-                // to pendingRecords so the next batch ships the merge.
-                let mergedRecord = server   // server has correct etag + system fields
-                for key in failed.record.allKeys() {
-                    mergedRecord[key] = failed.record[key]
-                }
-                pendingRecords.append(mergedRecord)
-                syncEngine?.state.add(pendingRecordZoneChanges: [.saveRecord(failed.record.recordID)])
+                // SyncCore merges the server version first, then rebuilds a dirty local
+                // record with this change tag. Never mutate or requeue the server object.
             } else if Self.isTransientCKError(failed.error) {
                 pendingOutcomes[failed.record.recordID.recordName] = .transientFailure(id, retryAfter: failed.error.retryAfterSeconds)
-                // Same C1 fix: re-append the record body so the engine
-                // actually has something to send next pass. The record
-                // already has the correct etag (it just transiently
-                // failed, server didn't change anything).
-                pendingRecords.append(failed.record)
-                syncEngine?.state.add(pendingRecordZoneChanges: [.saveRecord(failed.record.recordID)])
+                // The next send restages any CKAsset from the latest local message.
             } else if failed.error.code == .unknownItem,
                       unknownItemRecreateAttempted.insert(failed.record.recordID.recordName).inserted {
-                // NOT_FOUND (Code 11 UnknownItem / "recordChangeTag specified,
-                // but record not found"): our cached etag points at a server
-                // record that no longer exists — typically peer-deleted or the
-                // device zone was wiped. The old behavior permanent-failed and
-                // moved on, BUT the stale etag stayed in serverRecordCache, so
-                // every subsequent send rebuilt the same update-with-stale-etag
-                // request and CloudKit kept returning NOT_FOUND — a forever
-                // retry loop (observed: one device's ProviderConfig + SyncDevice
-                // looping every few seconds for ~47 min).
-                //
-                // Fix [T-icloud-notfound-retry-loop]: drop the stale cache entry
-                // and re-queue the record as a FRESH create — a brand-new
-                // CKRecord carrying NO recordChangeTag — so CloudKit accepts it
-                // as a new record instead of a doomed update. Guarded by
-                // unknownItemRecreateAttempted so each record only triggers this
-                // once; if the create itself fails it falls through to a real
-                // permanent failure next time rather than re-looping.
+                // Drop the stale change tag once; the next send rebuilds a fresh create.
                 let recordID = failed.record.recordID
                 let rtype = failed.record.recordType
                 let cachedTag = (serverRecordCache[recordID]?.recordChangeTag).map { String($0.prefix(12)) } ?? "nil"
                 logger.error("[iCloudTrace] NOT_FOUND code=11 type=\(rtype) id=\(recordID.recordName.prefix(40)) cachedTag=\(cachedTag) — clearing stale etag and re-queuing as fresh create.")
                 serverRecordCache.removeValue(forKey: recordID)
                 etagCacheDirty = true
-                // Rebuild an etag-less CKRecord and copy the failed record's
-                // fields onto it (failed.record may itself carry the stale etag
-                // via system fields, so we must start from a clean instance).
-                let freshRecord = CKRecord(recordType: rtype, recordID: recordID)
-                for key in failed.record.allKeys() {
-                    freshRecord[key] = failed.record[key]
-                }
-                pendingRecords.append(freshRecord)
-                syncEngine?.state.add(pendingRecordZoneChanges: [.saveRecord(recordID)])
                 pendingOutcomes[recordID.recordName] = .transientFailure(id, retryAfter: nil)
             } else {
                 if failed.error.code == .unknownItem {
@@ -431,6 +387,17 @@ extension ICloudSharedZoneTransport: CKSyncEngineDelegate {
             let id = parseRecordName(deletedID.recordName)
             pendingOutcomes[deletedID.recordName] = .success(id)
             serverRecordCache.removeValue(forKey: deletedID)
+        }
+        for (recordID, error) in sent.failedRecordDeletes {
+            let id = parseRecordName(recordID.recordName)
+            if error.code == .unknownItem {
+                serverRecordCache.removeValue(forKey: recordID)
+                pendingOutcomes[recordID.recordName] = .success(id)
+            } else if Self.isTransientCKError(error) {
+                pendingOutcomes[recordID.recordName] = .transientFailure(id, retryAfter: error.retryAfterSeconds)
+            } else {
+                pendingOutcomes[recordID.recordName] = .permanentFailure(id, reason: error.localizedDescription)
+            }
         }
         if !sent.deletedRecordIDs.isEmpty {
             let head = sent.deletedRecordIDs.prefix(5)

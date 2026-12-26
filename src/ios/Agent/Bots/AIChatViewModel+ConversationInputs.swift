@@ -104,6 +104,7 @@ extension AIChatViewModel {
                 errorMessage = bubble.error
                 continue
             }
+            finishScheduledExecution(phase: .interrupted)
             agentHistory.append(prepared.message)
             bubble.historyAnchorId = prepared.message.anchorId
             bubble.historySourceIds.insert(prepared.raw.id)

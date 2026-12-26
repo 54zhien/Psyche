@@ -325,6 +325,8 @@ extension ChatStore {
 
     /// Merge a remote message into local messages table if the session exists locally.
     /// Uses conditional upsert: INSERT if new, UPDATE if remote updated_at is newer.
+    /// False means the incoming version still needs to be fetched or applied.
+    @discardableResult
     func mergeRemoteMessage(
         id: String, sessionId: String, role: String, partsJson: String,
         createdAt: Date, tokenUsageJson: String?, sortOrder: Int,
@@ -336,7 +338,7 @@ extension ChatStore {
         // that case. See the COALESCE note there.
         modelId: String? = nil, modelDisplayName: String? = nil,
         providerType: String? = nil, providerInstanceId: String? = nil
-    ) {
+    ) -> Bool {
         // PER-SESSION: a remote message lands in one known session. If that
         // session does not exist locally yet it arrives through
         // mergeRemoteSession first, which invalidates fully.
@@ -354,7 +356,7 @@ extension ChatStore {
         // tracker clears. [T-sync-clobbers-running-session]
         if SessionActivityTracker.isActiveThreadSafe(sessionId) {
             iCloudLogger.info("[iCloud] mergeRemoteMessage DEFER (session running locally): id=\(id.prefix(8)) sid=\(sessionId.prefix(8))")
-            return
+            return false
         }
 
         // Only merge if the session exists in local sessions table
@@ -373,7 +375,7 @@ extension ChatStore {
             // batches parents-first so this should be rare, and when it is
             // not, the log is what tells us why a session looks empty.
             iCloudLogger.info("[iCloud] mergeRemoteMessage SKIP (session row not present yet): id=\(id.prefix(8)) sid=\(sessionId.prefix(8)) — will apply on next fetch")
-            return
+            return false
         }
 
         // [T-icloud-deleted-session-resurrection] Defence in depth: even if the
@@ -385,7 +387,7 @@ extension ChatStore {
         let msgUpdatedAt = updatedAt ?? createdAt
         if isResurrectionOfDeleted(sessionId, remoteUpdatedAt: msgUpdatedAt) {
             iCloudLogger.info("[iCloud] mergeRemoteMessage SKIP (parent session recently deleted — resurrection blocked): id=\(id.prefix(8)) sid=\(sessionId.prefix(8))")
-            return
+            return true
         }
         // [T-sync-message-resurrection] Same guard at message granularity.
         // Retry / edit / delete-from remove rows locally and queue delete
@@ -394,7 +396,7 @@ extension ChatStore {
         // newer re-create (remote updated after the local delete) still merges.
         if isRecentlyDeletedRecord(type: "Message", id: id, remoteUpdatedAt: msgUpdatedAt) {
             iCloudLogger.info("[iCloud] mergeRemoteMessage SKIP (message recently deleted locally — resurrection blocked): id=\(id.prefix(8)) sid=\(sessionId.prefix(8))")
-            return
+            return true
         }
 
         // Effective updated_at: use provided value, or fall back to created_at
@@ -403,16 +405,21 @@ extension ChatStore {
 
         // Check if message already exists locally and its updated_at
         var localUpdatedAt: Double?
-        let existSql = "SELECT COALESCE(updated_at, created_at) FROM messages WHERE id = ?"
+        let existSql = "SELECT COALESCE(updated_at, created_at), session_id FROM messages WHERE id = ?"
         var existStmt: OpaquePointer?
         if sqlite3_prepare_v2(db, existSql, -1, &existStmt, nil) == SQLITE_OK {
             sqlite3_bind_text(existStmt, 1, (id as NSString).utf8String, -1, nil)
             if sqlite3_step(existStmt) == SQLITE_ROW {
+                guard let owner = sqlite3_column_text(existStmt, 1), String(cString: owner) == sessionId else {
+                    sqlite3_finalize(existStmt)
+                    return false
+                }
                 localUpdatedAt = sqlite3_column_double(existStmt, 0)
             }
         }
         sqlite3_finalize(existStmt)
 
+        var saved = false
         if let localTs = localUpdatedAt {
             // Message exists — only update if remote is strictly newer
             guard effectiveUpdatedAt > localTs else {
@@ -431,7 +438,7 @@ extension ChatStore {
                 // rank on insert, and `repairSession` fixes any rank inversions on
                 // session open. See sessionNeedsRepair / mergeRemoteMessage insert path.
                 iCloudLogger.info("[iCloud] mergeRemoteMessage SKIP (local newer): id=\(id) localTs=\(localTs) remoteTs=\(effectiveUpdatedAt) delta=\(String(format: "%+.3f", delta))s")
-                return
+                return true
             }
             iCloudLogger.info("[iCloud] mergeRemoteMessage UPDATE (remote newer): id=\(id) remoteTs=\(effectiveUpdatedAt) localTs=\(localTs)")
             // Don't overwrite local sort_order from remote — receivers own ordering
@@ -469,7 +476,7 @@ extension ChatStore {
                 else { sqlite3_bind_null(stmt, 2) }
                 if let r = reasoningContent { sqlite3_bind_text(stmt, 3, (r as NSString).utf8String, -1, nil) }
                 else { sqlite3_bind_null(stmt, 3) }
-                sqlite3_bind_int(stmt, 4, Int32(streamInterruptCount))
+                sqlite3_bind_int(stmt, 4, Int32(clamping: streamInterruptCount))
                 sqlite3_bind_double(stmt, 5, effectiveUpdatedAt)
                 sqlite3_bind_int64(stmt, 6, Int64(partFlags))
                 // 7-10 feed the COALESCE guards: binding NULL leaves the
@@ -480,7 +487,7 @@ extension ChatStore {
                 bindOptionalText(stmt, index: 9, value: providerType)
                 bindOptionalText(stmt, index: 10, value: providerInstanceId)
                 sqlite3_bind_text(stmt, 11, (id as NSString).utf8String, -1, nil)
-                sqlite3_step(stmt)
+                saved = sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) == 1
             }
             sqlite3_finalize(stmt)
         } else {
@@ -575,7 +582,7 @@ extension ChatStore {
                 sqlite3_bind_int(stmt, 7, Int32(finalSortOrder))
                 if let r = reasoningContent { sqlite3_bind_text(stmt, 8, (r as NSString).utf8String, -1, nil) }
                 else { sqlite3_bind_null(stmt, 8) }
-                sqlite3_bind_int(stmt, 9, Int32(streamInterruptCount))
+                sqlite3_bind_int(stmt, 9, Int32(clamping: streamInterruptCount))
                 sqlite3_bind_double(stmt, 10, effectiveUpdatedAt)
                 sqlite3_bind_int64(stmt, 11, Int64(partFlags))
                 // [T-token-attribution-snapshot] Carried through so a message
@@ -586,7 +593,7 @@ extension ChatStore {
                 bindOptionalText(stmt, index: 13, value: modelDisplayName)
                 bindOptionalText(stmt, index: 14, value: providerType)
                 bindOptionalText(stmt, index: 15, value: providerInstanceId)
-                sqlite3_step(stmt)
+                saved = sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) == 1
             }
             sqlite3_finalize(stmt)
         }
@@ -603,12 +610,14 @@ extension ChatStore {
         // rewrite an existing row's parts, so recompute rather than fold
         // forward. Sync batches are far rarer than agent appends, so the extra
         // query is not on a hot path.
+        guard saved else { return false }
         recomputeStoredPreview(sessionId: sessionId)
 
         let sid = sessionId
         Task { @MainActor in
             ViewModelCache.shared.markStale(sessionId: sid)
         }
+        return true
     }
 
     func deleteRemoteSession(id: String, deviceId: String) {

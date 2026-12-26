@@ -36,36 +36,28 @@ extension ProviderConfigStore {
     }
 
     func checkedEntry(_ entry: ModelEntry?) -> Result<ModelEntry, ChatModelIssue> {
-        guard let entry, !entry.isHidden,
+        guard let entry, !entry.isHidden, !entry.isUnavailableFromProvider,
               let instance = instance(for: entry.providerInstanceId) else { return .failure(.unavailable) }
         guard instance.isEnabled else { return .failure(.disabled) }
         guard instance.hasAnyCredential else { return .failure(.missingCredential) }
         return .success(entry)
     }
 
-    /// Session overrides are provider-specific. Only inherited choices and
-    /// unresolvable pre-migration bindings may follow a configured default.
+    /// Session overrides are provider-specific. An unresolved selection must
+    /// remain visible to the caller until the user chooses a model.
     func chatModel(sessionId: String?, botModelId: String?) -> Result<ModelEntry, ChatModelIssue> {
-        var legacyIssue: ChatModelIssue?
         if let sessionId, let binding = binding(for: sessionId), binding.inheritsPrimary != true {
-            let selected = checkedEntry(entry(for: binding.primarySource.preferredReference))
-            guard binding.inheritsPrimary == nil, case .failure(let issue) = selected else {
-                return selected
-            }
-            legacyIssue = issue
+            return checkedEntry(entry(for: binding.primarySource.preferredReference))
         }
         if let id = botModelId?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
             if let exact = entry(for: id) { return checkedEntry(exact) }
-            // Early Bot profiles held just the wire model name. Never pick an
-            // arbitrary account when more than one provider offers that name.
-            let matches = chatEntries.filter { $0.model.id == id }
-            if matches.count == 1 { return .success(matches[0]) }
-            if let primary = defaultPrimaryEntry, primary.model.id == id { return .success(primary) }
+            // A wire name does not identify a provider. Legacy references are
+            // normalized during restore when the package supplies that identity.
             return .failure(.unavailable)
         }
         if let id = defaultPrimaryEntryId { return checkedEntry(entry(for: id)) }
         if instances.isEmpty { return .failure(.noProvider) }
-        return .failure(legacyIssue ?? .noSelection)
+        return .failure(.noSelection)
     }
 
     /// Upgrade only legacy values that match the defaults *before* a Bot edit.

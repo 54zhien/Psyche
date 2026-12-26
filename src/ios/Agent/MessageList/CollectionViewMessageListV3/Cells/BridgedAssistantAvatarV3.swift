@@ -28,9 +28,9 @@ struct BridgedAssistantAvatarV3: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(AppLocalized("Open Soul settings"))
+        .accessibilityLabel(botID == nil ? AppLocalized("Open Soul settings") : AppLocalized("Edit Bot"))
         .accessibilityValue(name)
-        .accessibilityHint(AppLocalized("Change the assistant's name and personality"))
+        .accessibilityHint(Text(verbatim: botID == nil ? AppLocalized("Change the assistant's name and personality") : ""))
         .accessibilityIdentifier("assistantAvatar")
     }
 }

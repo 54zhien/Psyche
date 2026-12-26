@@ -979,7 +979,12 @@ extension CollectionViewMessageListV3.Coordinator {
             // skip-return below so it stays in lockstep with messageIndex.
             // [T-ios-blocks-lost-render]
             snapshotMessages = messages
-            defer { navigateToHistoryMessage() }
+            defer {
+                navigateToHistoryMessage()
+                if PsycheQuestionFocus.shared.target != nil {
+                    DispatchQueue.main.async { [weak self] in self?.revealInboxQuestion() }
+                }
+            }
             // Skip diffable-data-source apply when items haven't changed —
             // avoids expensive UIKit cell creation/layout on redundant snapshots.
             if newItems == previousSnapshotIds {

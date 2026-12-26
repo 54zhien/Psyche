@@ -98,7 +98,10 @@ extension CloudSyncEngine {
         //    suppress anything in the tombstone union.
         var instanceMap = Dictionary(local.instances.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for ri in remote.instances where !tombstonedInstanceIds.contains(ri.id) {
-            instanceMap[ri.id] = ri  // remote wins for existing; adds new
+            // A manual backup restore must not replace an existing local
+            // endpoint or its authentication settings with a stale copy.
+            if isRestore, instanceMap[ri.id] != nil { continue }
+            instanceMap[ri.id] = ri
         }
         for tid in tombstonedInstanceIds {
             instanceMap.removeValue(forKey: tid)
@@ -199,7 +202,25 @@ extension CloudSyncEngine {
             }
         }
 
+        // A newly restored provider can have no locally fetched catalog yet.
+        // Keep the backed-up model rows needed to resolve explicit session
+        // selections until the next provider refresh. This is limited to a
+        // user-initiated restore; ordinary sync still uses local API metadata.
+        let restoreReferences: Set<String> = isRestore ? Set(remote.sessionBindings.values.flatMap { binding in
+            [binding.primarySource.preferredReference, binding.subModelSource?.preferredReference].compactMap { $0 }
+        }) : []
         for re in remote.modelEntries {
+            let neededForRestore = isRestore && localIndex[EntryKey(instanceId: re.providerInstanceId,
+                                                                     modelId: re.baseModel.id)] == nil
+                && (restoreReferences.contains(re.id) || restoreReferences.contains(re.uuid)
+                    || restoreReferences.contains(re.legacyColonCompositeKey)
+                    || !localInstanceIds.contains(re.providerInstanceId))
+            if neededForRestore, !tombstonedInstanceIds.contains(re.providerInstanceId),
+               !tombstonedEntryIds.contains(re.id), instanceMap[re.providerInstanceId] != nil {
+                localIndex[EntryKey(instanceId: re.providerInstanceId, modelId: re.baseModel.id)] = local.modelEntries.count
+                local.modelEntries.append(re)
+                continue
+            }
             // Suppress entries the union of tombstones marks as deleted,
             // including any entries that hung off an instance the user
             // deleted on this device.

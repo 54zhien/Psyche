@@ -104,7 +104,7 @@ struct ChatSendButton: View {
     /// Busy = own loop running, a sub agent still working for us, or — since
     /// [T-scheduled-active-session] — a scheduled follow-up of ours still due:
     /// the conversation is ACTIVE (`SessionActivityTracker.isBusy`), so it
-    /// keeps Stop, which also cancels those timers.
+    /// keeps the control available for pausing future runs.
     private var isBusy: Bool {
         vm.isProcessing || hasRunningSubAgent || (vm.sessionId.map(tracker.isBusy) ?? false)
     }
@@ -134,16 +134,12 @@ struct ChatSendButton: View {
                 // [T-stop-mode-longpress] Tap stops; long-press picks between
                 // stopping at once and confirming first.
                 stopModeMenu(primaryAction: {
-                    // [T-scheduled-stop-confirm] Stop now also cancels this
-                    // conversation's scheduled tasks (see AIChatViewModel.cancel),
-                    // which is a bigger, less reversible action than stopping a
-                    // reply — a loop the user set up hours ago disappears, so that
-                    // stronger warning wins over the plain one below.
-                    // [T-stop-confirm] Otherwise the plain "Stop this task?"
-                    // confirmation, unless Confirm Before Stopping is off.
+                    // A scheduled conversation can stop its current run independently of future timers.
                     switch StopConfirmPolicy.onTap(hasLiveScheduled: hasLiveScheduled,
                                                    confirmEnabled: confirmBeforeStopping) {
                     case .confirmScheduled:
+                        stopConfirmOpenedWhileProcessing = vm.isProcessing
+                        stopConfirmEndCount = processingEndCount
                         showScheduledStopConfirm = true
                     case .confirmStop:
                         stopConfirmOpenedWhileProcessing = vm.isProcessing
@@ -163,10 +159,24 @@ struct ChatSendButton: View {
                 // can never contend — they are driven by separate flags and
                 // separate user gestures.
                 .alert(AppLocalized("Scheduled Tasks Planned"), isPresented: $showScheduledStopConfirm) {
-                    Button(AppLocalized("Stop All"), role: .destructive) { vm.stopByUser() }
+                    if vm.isProcessing || hasRunningSubAgent {
+                        Button(AppLocalized("Stop current run")) {
+                            guard StopConfirmPolicy.confirmStillApplies(
+                                openedWhileProcessing: stopConfirmOpenedWhileProcessing,
+                                endCountAtOpen: stopConfirmEndCount,
+                                endCountNow: processingEndCount, isBusy: isBusy) else { return }
+                            vm.stopByUser()
+                        }
+                    }
+                    Button(AppLocalized("Pause scheduled tasks")) {
+                        guard let session = vm.sessionId else { return }
+                        for job in jobs.liveScheduledJobs(createdBy: session) {
+                            jobs.setEnabled(jobId: job.id, enabled: false)
+                        }
+                    }
                     Button(AppLocalized("Cancel"), role: .cancel) {}
                 } message: {
-                    Text(AppLocalized("This conversation has scheduled tasks planned. Stopping will also cancel them."))
+                    Text(AppLocalized("Stopping a run keeps the schedule. Pausing future runs lets the current reply finish."))
                 }
                 .alert(AppLocalized("Stop this task?"), isPresented: $showStopConfirm) {
                     Button(AppLocalized("Stop"), role: .destructive) {
@@ -189,7 +199,7 @@ struct ChatSendButton: View {
                     ? Text("Stop generating", comment: "VoiceOver label for the stop button")
                     : hasRunningSubAgent
                         ? Text("Stop sub agents", comment: "VoiceOver label for the stop button while only background sub agents are running")
-                        : Text("Stop scheduled tasks", comment: "VoiceOver label for the stop button while the conversation only waits on its scheduled tasks"))
+                        : Text("Pause scheduled tasks", comment: "VoiceOver label for the stop button while the conversation only waits on its scheduled tasks"))
                 .accessibilityHint(Text("Stops the reply that is being generated", comment: "VoiceOver hint for the stop button"))
             } else {
                 // Typing while a sub agent runs must still be sendable: the user
@@ -387,7 +397,7 @@ enum StopConfirmPolicy {
     static let defaultValue = false
 
     enum TapAction: Equatable {
-        /// Stopping would also cancel planned scheduled tasks: that warning.
+        /// Let the user choose between stopping this run and pausing future runs.
         case confirmScheduled
         /// Ask "Stop this task?" first.
         case confirmStop

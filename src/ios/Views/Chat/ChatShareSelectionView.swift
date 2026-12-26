@@ -120,7 +120,7 @@ struct ChatShareSelectionView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PsychePrimaryCapsuleButtonStyle())
                 .disabled(selection.isEmpty)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
