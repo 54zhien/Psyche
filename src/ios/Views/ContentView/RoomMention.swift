@@ -37,9 +37,9 @@ struct RoomMention: Equatable, Identifiable {
     init(_ bot: BotProfile) {
         id = bot.id
         name = bot.name
-        hex = bot.flatColor ?? "#8B5CF6"
-        shape = bot.flatShape ?? .ghost
-        expression = bot.flatExpression ?? .curious
+        hex = bot.flatColor ?? bot.flatShape.avatarHex
+        shape = bot.flatShape.olympusShape ?? bot.flatShape
+        expression = bot.flatExpression
     }
 
     var rosterMember: BotRosterMember { BotRosterMember(id: id, name: name) }
@@ -67,9 +67,10 @@ struct RoomMention: Equatable, Identifiable {
 
     func portrait(dark: Bool, scale: CGFloat, size: CGFloat) async -> UIImage {
         let style = BloubStyle(shape: shape, expression: expression, ink: BloubStyle.color(hex),
-                               paper: BloubStyle.paper(for: hex, dark: dark), size: size,
+                               paper: BloubStyle.paper(for: hex, dark: dark, shape: shape), size: size,
                                scale: scale, border: .clear, width: 0,
-                               lightParticles: dark && BloubStyle.isBlack(hex))
+                               lightParticles: dark && BloubStyle.isBlack(hex),
+                               contrastEdge: BloubStyle.needsContrastEdge(hex, dark: dark))
         return await BloubEngine.Still(style, .idle).load()
     }
 }

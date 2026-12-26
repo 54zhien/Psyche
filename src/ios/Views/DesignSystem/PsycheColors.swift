@@ -26,8 +26,8 @@ enum PsycheUIColors {
 
     // MARK: - Surfaces
 
-    static let bgCanvas = dynamic(light: 0xFFFFFF, dark: 0x191A1E)
-    static let bgCanvasSubtle = dynamic(light: 0xFCFCFC, dark: 0x17181C)
+    static let bgCanvas = dynamic(light: 0xFFFFFF, dark: 0x141414)
+    static let bgCanvasSubtle = dynamic(light: 0xFCFCFC, dark: 0x171717)
     static let bgPrimary = dynamic(light: 0xFFFFFF, dark: 0x212121)
     static let bgSecondary = dynamic(light: 0xE8E8E8, dark: 0x303030)
     static let bgTertiary = dynamic(light: 0xF3F3F3, dark: 0x414141)
@@ -73,8 +73,7 @@ enum PsycheUIColors {
     // The solid gold swatch stays identical in both appearances.
     static let glassButtonGold = rgb(0xFDD017, alpha: 1)
     static let glassButtonLabel = rgb(0x1B1B18, alpha: 1)
-    // Foreground only. Small symbols need darker ink in light mode.
-    static let glassAction = dynamic(light: 0x363633, dark: 0xFDD017)
+    static let glassAction = iconPrimary
     static let interactivePrimaryBg = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let interactivePrimaryLabel = dynamic(light: 0xFFFFFF, dark: 0x0D0D0D)
     static let interactiveSecondaryBg = dynamic(light: 0xF3F3F3, dark: 0x303030)

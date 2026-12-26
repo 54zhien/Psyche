@@ -30,7 +30,7 @@ import WebKit
 enum PsycheComposerGeometry {
     static let baseHeight: CGFloat = 48
     static let cornerRadius: CGFloat = baseHeight / 2
-    static let sendSize = CGSize(width: 48, height: 34)
+    static let sendSize = CGSize(width: 36, height: 36)
     static let verticalPadding = (baseHeight - sendSize.height) / 2
     static let horizontalPadding = verticalPadding
     static let controlSpacing: CGFloat = PsycheMetrics.Composer.buttonSpacing
@@ -53,17 +53,18 @@ enum PsycheComposerGeometry {
         RoundedRectangle(cornerRadius: cornerRadius, style: .circular)
     }
 
-    /// Hold the side margins steady across phones. The lower edge follows
-    /// the screen curvature at rest and the keyboard when raised.
+    /// Both resting arcs share the display's corner centers. Keep this width
+    /// when the keyboard rises, so the text caret never jumps horizontally.
     @MainActor
     static func outerInsets(edgeToEdge: Bool, raised: Bool) -> EdgeInsets {
-        let horizontal = PsycheMetrics.Composer.outerMarginH
+        let horizontal = edgeToEdge
+            ? PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: baseHeight)
+            : PsycheMetrics.Composer.outerMarginH
         let bottom: CGFloat
         if raised {
             bottom = raisedBottomSpacing
         } else if edgeToEdge {
-            bottom = PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: baseHeight)
-                - PsycheDisplayGeometry.bottomSafeAreaInset
+            bottom = horizontal - PsycheDisplayGeometry.bottomSafeAreaInset
         } else {
             bottom = PsycheMetrics.Composer.outerMarginBottom
         }
@@ -82,7 +83,7 @@ enum PsycheComposerGeometry {
 ///
 /// Sizing & reveal:
 /// - Static layout, NOT `Animatable`: the send-reveal motion is carried by the
-///   mic's and send button's own `.offset` / `.opacity` / `.scaleEffect`
+///   mic's and overlaid button's own `.offset` / `.opacity` / `.scaleEffect`
 ///   transitions. An animatable layout re-ran `sizeThatFits` (TextKit
 ///   `ensureLayout`) and re-placed every subview on every spring frame, which
 ///   is what made the send-button animation visibly janky.
@@ -304,9 +305,11 @@ struct FloatingCircleButtonSurface: ViewModifier {
 struct ComposerSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = PsycheComposerGeometry.shape
-        content
-            .clipShape(shape)
-            .modifier(PsycheFloatingGlassSurface(shape: shape))
+        PsycheLiquidGlassContainer(spacing: 0) {
+            content
+                .clipShape(shape)
+                .modifier(PsycheFloatingGlassSurface(shape: shape))
+        }
     }
 }
 

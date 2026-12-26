@@ -290,7 +290,10 @@ extension AIChatView {
                 .frame(maxWidth: .infinity)
                 .modifier(PsycheSurfaceModifier(radius: PsycheRadius.surface))
                 .frame(maxWidth: maxContentWidth)
-                .padding(.horizontal, PsycheMetrics.Composer.outerMarginH)
+                .padding(.horizontal, PsycheComposerGeometry.outerInsets(
+                    edgeToEdge: UIDevice.current.userInterfaceIdiom == .phone && maxContentWidth == nil,
+                    raised: true
+                ).leading)
         }
     }
 

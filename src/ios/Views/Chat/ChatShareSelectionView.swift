@@ -113,18 +113,20 @@ struct ChatShareSelectionView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
+                let edgeInset = PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: 44)
                 Button {
                     showOptions = true
                 } label: {
                     PsycheLabel(String(format: AppLocalized("Share (%lld)"), selection.count), icon: .share, iconSize: 17)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(selection.isEmpty ? Color.secondary : Color.primary)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PsychePressableButtonStyle())
+                .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                 .disabled(selection.isEmpty)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.bar)
+                .padding(.horizontal, edgeInset)
+                .padding(.bottom, max(0, edgeInset - PsycheDisplayGeometry.bottomSafeAreaInset))
             }
             .sheet(isPresented: $showOptions) {
                 ChatSharePreviewSheet(
@@ -258,7 +260,7 @@ struct ChatShareSelectionView: View {
     private func floatingLabel(_ title: String, systemImage: String) -> some View {
         HStack(spacing: 4) {
             PsycheIconView(systemName: systemImage, size: 16)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.primary)
             Text(title)
                 .foregroundStyle(.primary)
         }
@@ -795,7 +797,7 @@ private struct ChatShareFormatSwitch: View {
         } label: {
             PsycheLabel(title, systemName: icon, iconSize: 13)
                 .font(.footnote.weight(isOn ? .semibold : .medium))
-                .foregroundStyle(isOn ? PsycheColors.glassButtonLabel : Color.primary)
+                .foregroundStyle(Color.primary)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 14)
@@ -803,7 +805,7 @@ private struct ChatShareFormatSwitch: View {
                 .background {
                     if isOn {
                         Capsule()
-                            .fill(PsycheColors.glassButtonGold)
+                            .fill(Color.primary.opacity(0.12))
                             .matchedGeometryEffect(id: "pill", in: pill)
                     }
                 }

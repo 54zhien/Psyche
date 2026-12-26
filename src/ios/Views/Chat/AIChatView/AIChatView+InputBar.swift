@@ -154,13 +154,13 @@ extension AIChatView {
                         .fill(PsycheColors.statusWarningBg)
                 }
                 .frame(maxWidth: maxContentWidth)
-                .padding(.horizontal, PsycheMetrics.Composer.outerMarginH)
+                .padding(.horizontal, insets.leading)
             }
 
             // [T-ios-chat-body-stack-erase] Same as body: erase the composer
             // before its modifier chain so each opaque step copies a pointer,
             // not the whole composer (30 dynamic stack buffers in this closure).
-            PsycheLiquidGlassContainer(spacing: 12) {
+            Group {
                 AnyView(
                     VStack(spacing: PsycheSpacing.xs) {
                         moveToSharePill
@@ -201,6 +201,9 @@ extension AIChatView {
                     inputFocused = true
                 }
                 .modifier(ComposerSurface())
+                .overlay(alignment: .bottomTrailing) {
+                    sendButtonOverlay(visible: showsSend)
+                }
                 // [T-ios-de-voice-toolbar] Observe the usable control row width.
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.width - 2 * PsycheComposerGeometry.horizontalPadding

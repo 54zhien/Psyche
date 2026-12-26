@@ -192,7 +192,7 @@ struct HomeInboxView: View {
     private var emptyState: some View {
         VStack(spacing: PsycheSpacing.smPlus) {
             PsycheIconView(systemName: "checkmark.circle", size: 32)
-                .foregroundStyle(HomeGold.accent)
+                .foregroundStyle(PsycheColors.iconPrimary)
                 .accessibilityHidden(true)
             Text("You're All Caught Up")
                 .font(PsycheTypography.titleMedium)

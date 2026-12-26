@@ -26,7 +26,7 @@ extension AIChatView {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
-    /// Whether the send ellipse must be shown: typed content, a ready
+    /// Whether the send control must be shown: typed content, a ready
     /// attachment, a busy / stop / queue state, or voice input that still owes
     /// text (or is being sent). When false the control is hidden so the mic
     /// takes the trailing slot next to the field; typing reveals Send with a
@@ -85,20 +85,10 @@ extension AIChatView {
         .accessibilityLabel(menuExpanded ? Text("Close menu") : Text("Add attachment"))
     }
 
-    /// Single-capsule row in text mode: `[+ | field | edit-exit | mic | send]`.
-    ///
-    /// [T-composer-send-spring] The layout is static (no animatable layout, no
-    /// container `.animation`): Send fades/scales IN PLACE in its final slot
-    /// and the mic / edit-exit slots slide left with a single under-damped
-    /// spring applied as `.offset`, so the mic overshoots left a touch and
-    /// settles ("q弹"). Only transforms + opacity animate — TextKit never
-    /// re-measures per frame, which is what removed the send-button jank.
-    /// The field width snaps to each state in one layout pass.
+    /// The send surface lives above the capsule. The row only reserves its
+    /// final bounds, so the field is measured once per state, not per frame.
     func composerRow(showsSend: Bool) -> AnyView {
-        let pushSpring = Animation.spring(response: 0.36, dampingFraction: 0.68)
-        let push = PsycheMotion.resolved(pushSpring, reduceMotion: reduceMotion)
-        let revealSpring = Animation.spring(response: 0.26, dampingFraction: 0.82)
-        let reveal = PsycheMotion.resolved(revealSpring, reduceMotion: reduceMotion)
+        let push = ComposerSendReveal.motion(reduceMotion: reduceMotion)
         let hiddenShift = showsSend ? 0 : PsycheComposerGeometry.sendRevealShift
         return AnyView(
             ComposerInputRowLayout(showsSend: showsSend, expanded: composerExpanded) {
@@ -110,12 +100,7 @@ extension AIChatView {
                 micButtonContainer
                     .offset(x: hiddenShift)
                     .animation(push, value: showsSend)
-                sendButton
-                    .opacity(showsSend ? 1 : 0)
-                    .scaleEffect(showsSend ? 1 : 0.55)
-                    .animation(reveal, value: showsSend)
-                    .allowsHitTesting(showsSend)
-                    .accessibilityHidden(!showsSend)
+                ComposerSendSlot()
             }
             .frame(maxWidth: .infinity)
             .onChange(of: vm.inputText) { [expansion = $composerExpanded] value in
@@ -141,12 +126,7 @@ extension AIChatView {
     /// Voice / recording layout: full-width panel or waveform above a control
     /// row `[+ | read-aloud/edit | mic | send]` inside the same capsule.
     func stackedComposerRow(showsSend: Bool) -> AnyView {
-        let push = PsycheMotion.resolved(
-            Animation.spring(response: 0.36, dampingFraction: 0.68),
-            reduceMotion: reduceMotion)
-        let reveal = PsycheMotion.resolved(
-            Animation.spring(response: 0.26, dampingFraction: 0.82),
-            reduceMotion: reduceMotion)
+        let push = ComposerSendReveal.motion(reduceMotion: reduceMotion)
         let hiddenShift = showsSend ? 0 : PsycheComposerGeometry.sendRevealShift
         return AnyView(
             VStack(spacing: 0) {
@@ -166,12 +146,7 @@ extension AIChatView {
                     micButtonContainer
                         .offset(x: hiddenShift)
                         .animation(push, value: showsSend)
-                    sendButton
-                        .opacity(showsSend ? 1 : 0)
-                        .scaleEffect(showsSend ? 1 : 0.55)
-                        .animation(reveal, value: showsSend)
-                        .allowsHitTesting(showsSend)
-                        .accessibilityHidden(!showsSend)
+                    ComposerSendSlot()
                 }
                 .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
                 .padding(.top, PsycheSpacing.sm)
@@ -183,7 +158,7 @@ extension AIChatView {
     /// Width occupied by the leading `+`, mic, send and their gaps inside the
     /// stacked control row (the "Read replies" capsule takes the remaining
     /// width). Row: `[+ | Spacer | toggle | mic | send]` → two 32pt icons, the
-    /// shared send capsule and four control gaps.
+    /// shared send slot and four control gaps.
     private static let readAloudRowFixedWidth: CGFloat =
         PsycheMetrics.Composer.buttonVisualSize * 2 + PsycheComposerGeometry.sendSize.width
         + PsycheMetrics.Composer.buttonSpacing * 4
@@ -365,12 +340,15 @@ extension AIChatView {
     /// `AgentJobRegistry` without adding another `@StateObject` to
     /// `AIChatView` — the same reason `SessionLockGateOverlay` was split out
     /// (this body's generic depth already blew iOS 26's metadata budget once).
-    private var sendButton: some View {
-        ChatSendButton(vm: vm,
-                       canSend: canSend,
-                       isWaitingToSendVoice: isWaitingToSendVoice,
-                       onSend: { performSend() },
-                       onBusyChange: { composerExternalSendBusy = $0 })
+    func sendButtonOverlay(visible: Bool) -> AnyView {
+        AnyView(
+            ChatSendButton(vm: vm,
+                           canSend: canSend,
+                           isWaitingToSendVoice: isWaitingToSendVoice,
+                           onSend: { performSend() },
+                           onBusyChange: { composerExternalSendBusy = $0 })
+                .modifier(ComposerSendReveal(visible: visible))
+        )
     }
 
     /// The multi-line text field for text mode. Its own `AnyView` erases the

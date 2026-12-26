@@ -181,14 +181,3 @@ struct HomeBotRunningDot: View {
             .accessibilityHidden(true)
     }
 }
-
-struct HomeGlass: ViewModifier {
-    let radius: CGFloat
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        content
-            .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: true))
-    }
-}
-

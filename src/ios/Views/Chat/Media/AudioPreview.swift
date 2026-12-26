@@ -97,7 +97,7 @@ struct PsycheAudioPreviewView: View {
                     .foregroundStyle(ChatColors.primaryText)
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
-                    .background(.ultraThinMaterial, in: Circle())
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
 
@@ -111,7 +111,7 @@ struct PsycheAudioPreviewView: View {
                     .foregroundStyle(ChatColors.primaryText)
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
-                    .background(.ultraThinMaterial, in: Circle())
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
 
@@ -124,7 +124,7 @@ struct PsycheAudioPreviewView: View {
                     .foregroundStyle(ChatColors.primaryText)
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
-                    .background(.ultraThinMaterial, in: Circle())
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
         }
@@ -266,10 +266,9 @@ struct PsycheAudioPreviewView: View {
             } label: {
                 ZStack(alignment: .topTrailing) {
                     Circle()
-                        .fill(artworkImage != nil
-                            ? Color.white.opacity(0.2)
-                            : Color(UIColor.secondarySystemBackground))
+                        .fill(.clear)
                         .frame(width: 44, height: 44)
+                        .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                     PsycheIconView(.speedometer, size: 22)
                         .foregroundColor(artworkImage != nil ? .white : Color(UIColor.label))
                         .frame(width: 44, height: 44)
@@ -277,10 +276,10 @@ struct PsycheAudioPreviewView: View {
                 .overlay(alignment: .topTrailing) {
                     Text(rateLabel(player.rate))
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
                         .padding(.horizontal, 3)
                         .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.accentColor))
+                        .background(Capsule().fill(Color.primary.opacity(0.14)))
                         .offset(x: 4, y: -2)
                 }
                 .frame(width: 56, height: 56)
@@ -295,18 +294,19 @@ struct PsycheAudioPreviewView: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(artworkImage != nil
-                            ? Color.white.opacity(0.2)
-                            : Color(UIColor.secondarySystemBackground))
+                        .fill(.clear)
                         .frame(width: 44, height: 44)
+                        .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                     PsycheIconView(.pictureInPicture, size: 18)
                         .foregroundColor(artworkImage != nil ? .white : Color(UIColor.label))
                 }
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 36)
-        .padding(.bottom, 24)
+        .padding(.leading, max(0, PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: 44) - 6))
+        .padding(.trailing, PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: 44))
+        .padding(.bottom, max(0, PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: 44)
+                              - PsycheDisplayGeometry.bottomSafeAreaInset))
     }
 
     // MARK: - Helpers

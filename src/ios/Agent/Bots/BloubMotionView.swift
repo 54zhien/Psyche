@@ -288,11 +288,75 @@ private final class BloubVectorLayer {
     }
 }
 
-/// Complex poses include the original gradient arcs. Render those on a
-/// shared clock, dropping work when a view has scrolled out of the window.
+/// Paths are interpolated at display time. Reuse the layers across frames
+/// so no image allocations or JavaScript calls are needed during playback.
 @MainActor
-private final class BloubRasterClock: NSObject {
-    static let shared = BloubRasterClock()
+private final class OlympusLayer {
+    private let canvas = CALayer()
+    private var layers: [CAShapeLayer] = []
+    private let motion: OlympusMotion
+    private let scale: CGFloat
+    private let idleOffset: Double?
+    private let start: Double
+
+    init(parent: CALayer, motion: OlympusMotion, style: BloubStyle, identity: String,
+         activity: BloubActivity, start: Double) {
+        self.motion = motion
+        self.scale = style.scale
+        self.start = start
+        // Overlays and their cutouts share the same phase. Editor previews
+        // and all work states always enter at the beginning of the clip.
+        idleOffset = activity == .idle && !identity.isEmpty
+            ? BloubMotionSeed.unit(BloubMotionSeed.value(identity)) * 36 : nil
+        canvas.bounds = CGRect(x: -158, y: -158, width: 316, height: 316)
+        parent.addSublayer(canvas)
+        layout(in: parent.bounds)
+    }
+
+    func remove() { canvas.removeFromSuperlayer() }
+
+    func layout(in bounds: CGRect) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        canvas.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        canvas.setAffineTransform(CGAffineTransform(scaleX: bounds.width / 316, y: bounds.height / 316))
+        CATransaction.commit()
+    }
+
+    func display(at localTime: Double) {
+        let time = idleOffset.map { localTime + $0 } ?? max(0, localTime - start)
+        let parts = motion.parts(elapsed: time)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while layers.count < parts.count {
+            let layer = CAShapeLayer()
+            layer.bounds = canvas.bounds
+            layer.position = .zero
+            layer.contentsScale = scale
+            layer.lineCap = .round
+            layer.lineJoin = .round
+            layers.append(layer)
+            canvas.addSublayer(layer)
+        }
+        for (index, layer) in layers.enumerated() {
+            guard index < parts.count else { layer.isHidden = true; continue }
+            let part = parts[index]
+            layer.isHidden = false
+            layer.path = part.path
+            layer.opacity = Float(part.alpha)
+            layer.fillColor = part.width == 0 ? part.color : nil
+            layer.strokeColor = part.width > 0 ? part.color : nil
+            layer.lineWidth = part.width
+        }
+        CATransaction.commit()
+    }
+}
+
+/// Share one clock across Olympus paths and legacy gradient poses.
+/// Offscreen views skip drawing, and inactive scenes release the clock.
+@MainActor
+private final class BloubFrameClock: NSObject {
+    static let shared = BloubFrameClock()
     private let views = NSHashTable<BloubMotionView>.weakObjects()
     private var link: CADisplayLink?
 
@@ -300,7 +364,7 @@ private final class BloubRasterClock: NSObject {
         views.add(view)
         guard link == nil else { return }
         let clock = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        clock.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+        clock.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         clock.add(to: .main, forMode: .common)
         link = clock
     }
@@ -313,7 +377,7 @@ private final class BloubRasterClock: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let visibleViews = views.allObjects
         guard !visibleViews.isEmpty else { link.invalidate(); self.link = nil; return }
-        for view in visibleViews { view.renderRaster(at: link.timestamp) }
+        for view in visibleViews { view.renderFrame(at: link.timestamp) }
     }
 }
 
@@ -321,7 +385,9 @@ private final class BloubRasterClock: NSObject {
 final class BloubMotionView: UIView {
     private let engine = BloubEngine()
     private let raster = UIImageView()
-    private var vector: BloubVectorLayer!
+    private var vector: BloubVectorLayer?
+    private var olympus: OlympusLayer?
+    private var phaseStart: Double?
     private var style: BloubStyle?
     private var activity: BloubActivity = .idle
     private var thinkingPose = false
@@ -332,7 +398,7 @@ final class BloubMotionView: UIView {
     private var pending = false
     private var started: Double?
     private var lastRaster: Double = -Double.infinity
-    private var isRaster = false
+    private var usesClock = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -341,7 +407,6 @@ final class BloubMotionView: UIView {
         raster.contentMode = .scaleToFill
         raster.isHidden = true
         addSubview(raster)
-        vector = BloubVectorLayer(parent: layer)
         BloubSequences.configure()
     }
 
@@ -350,9 +415,14 @@ final class BloubMotionView: UIView {
     func update(style: BloubStyle, activity: BloubActivity, identity: String, thinkingPose: Bool, enabled: Bool) {
         let changed = self.style != style || self.activity != activity || self.identity != identity
             || self.thinkingPose != thinkingPose
+        if self.identity != identity || self.activity != activity || self.style?.shape != style.shape {
+            phaseStart = nil
+        }
         // A recycled row must never display the previous Bot during a cache miss.
         if self.style != nil, self.identity != identity {
-            vector.hide()
+            vector?.hide()
+            olympus?.remove()
+            olympus = nil
             raster.image = nil
             raster.isHidden = true
         }
@@ -365,31 +435,32 @@ final class BloubMotionView: UIView {
         if enabledChanged { setPlayback(enabled: enabled) }
         // UIKit may discard animations during a long suspension. Reinstall
         // them only when missing, keeping the existing paths visible.
-        if changed || (enabledChanged && enabled && !needsRefresh && !isRaster && !vector.hasMotion) {
+        if changed || (enabledChanged && enabled && !needsRefresh && !usesClock && vector?.hasMotion != true) {
             needsRefresh = true
             refresh()
         }
-        if enabledChanged, isRaster {
-            if enabled, window != nil { BloubRasterClock.shared.add(self) }
-            else { BloubRasterClock.shared.remove(self) }
+        if enabledChanged, usesClock {
+            if enabled, window != nil { BloubFrameClock.shared.add(self) }
+            else { BloubFrameClock.shared.remove(self) }
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         raster.frame = bounds
-        vector.layout(in: bounds)
+        vector?.layout(in: bounds)
+        olympus?.layout(in: bounds)
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
             generation &+= 1
-            BloubRasterClock.shared.remove(self)
+            BloubFrameClock.shared.remove(self)
         } else {
             setPlayback(enabled: enabled)
-            if needsRefresh || (enabled && !isRaster && !vector.hasMotion) { refresh() }
-            else if isRaster, enabled { BloubRasterClock.shared.add(self) }
+            if needsRefresh || (enabled && !usesClock && vector?.hasMotion != true) { refresh() }
+            else if usesClock, enabled { BloubFrameClock.shared.add(self) }
         }
     }
 
@@ -414,15 +485,37 @@ final class BloubMotionView: UIView {
     private func refresh() {
         generation &+= 1
         let request = generation
-        BloubRasterClock.shared.remove(self)
-        isRaster = false
+        BloubFrameClock.shared.remove(self)
+        usesClock = false
         started = nil
         lastRaster = -Double.infinity
         guard window != nil, let style else { return }
         let activity = activity
+        if style.shape.olympusShape != nil {
+            if let motion = OlympusMotion(style, activity, cachedOnly: true) {
+                show(motion, style: style)
+                return
+            }
+            // The serial frame queue coalesces cold loads with still images.
+            // Leave the previous pose visible until the new clip is ready.
+            BloubEngine.queue.async { [weak self] in
+                let motion = OlympusMotion(style, activity)
+                DispatchQueue.main.async {
+                    guard let self, self.generation == request, self.window != nil else { return }
+                    guard let motion else {
+                        assertionFailure("Missing Olympus animation for \(style.shape).\(activity)")
+                        return
+                    }
+                    self.show(motion, style: style)
+                }
+            }
+            return
+        }
+        olympus?.remove()
+        olympus = nil
         if !BloubSequences.supports(activity) {
-            isRaster = true
-            if enabled { BloubRasterClock.shared.add(self) }
+            usesClock = true
+            if enabled { BloubFrameClock.shared.add(self) }
             return
         }
         if let sequence = BloubSequences.cached(style: style, activity: activity) {
@@ -433,33 +526,54 @@ final class BloubMotionView: UIView {
             let sequence = await BloubSequences.load(style: style, activity: activity)
             guard let self, self.generation == request, self.window != nil else { return }
             guard let sequence else {
-                self.isRaster = true
-                if self.enabled { BloubRasterClock.shared.add(self) }
+                self.usesClock = true
+                if self.enabled { BloubFrameClock.shared.add(self) }
                 return
             }
             self.show(sequence, style: style, activity: activity)
         }
     }
 
+    private func show(_ motion: OlympusMotion, style: BloubStyle) {
+        vector?.hide()
+        raster.isHidden = true
+        raster.image = nil
+        olympus?.remove()
+        let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+        let start = phaseStart ?? now
+        phaseStart = start
+        let player = OlympusLayer(parent: layer, motion: motion, style: style, identity: identity,
+                                  activity: activity, start: start)
+        player.display(at: now)
+        olympus = player
+        needsRefresh = false
+        usesClock = true
+        if enabled { BloubFrameClock.shared.add(self) }
+    }
+
     private func show(_ sequence: BloubVectorSequence, style: BloubStyle, activity: BloubActivity) {
-        vector.layout(in: bounds)
-        vector.show(sequence, style: style, activity: activity, thinkingPose: thinkingPose,
+        if vector == nil { vector = BloubVectorLayer(parent: layer) }
+        vector?.layout(in: bounds)
+        vector?.show(sequence, style: style, activity: activity, thinkingPose: thinkingPose,
                     seed: BloubMotionSeed.value(identity))
         raster.isHidden = true
         needsRefresh = false
     }
 
-    fileprivate func renderRaster(at time: Double) {
-        guard isRaster, let style, let window, !isHidden,
+    fileprivate func renderFrame(at time: Double) {
+        guard usesClock, let style, let window, !isHidden,
               window.bounds.intersects(convert(bounds, to: window)) else {
             started = nil
             return
         }
-        // Complex raster poses are limited to 60 samples per second. The
-        // common poses use compositor interpolation up to the screen rate.
+        let localTime = layer.convertTime(time, from: nil)
+        if let olympus {
+            olympus.display(at: localTime)
+            return
+        }
+        // Complex legacy raster poses are limited to 60 samples per second.
         guard !pending, time - lastRaster >= 1.0 / 60.0 - 0.001 else { return }
         lastRaster = time
-        let localTime = layer.convertTime(time, from: nil)
         if started == nil { started = localTime }
         let elapsed = max(0, localTime - (started ?? localTime)) + BloubMotionSeed.unit(BloubMotionSeed.value(identity)) * 12
         let activity = activity
@@ -470,11 +584,11 @@ final class BloubMotionView: UIView {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pending = false
-                if self.generation == request, self.isRaster {
+                if self.generation == request, self.usesClock {
                     self.raster.image = frame
                     self.needsRefresh = false
                     if self.raster.isHidden {
-                        self.vector.hide()
+                        self.vector?.hide()
                         self.raster.isHidden = false
                     }
                 }

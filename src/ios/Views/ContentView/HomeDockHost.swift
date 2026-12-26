@@ -44,8 +44,12 @@ struct HomeDockHost<Dock: View>: UIViewControllerRepresentable {
 private final class DockOverlayView: UIView {
     weak var controls: UIView?
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard let controls else { return nil }
-        return controls.hitTest(convert(point, to: controls), with: event)
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, let controls else { return nil }
+        // The hosting controller occupies the bottom row only. The rest of
+        // this transparent overlay belongs to the roster and temple gesture.
+        let local = convert(point, to: controls)
+        guard controls.bounds.contains(local) else { return nil }
+        return controls.hitTest(local, with: event)
     }
 }
 
@@ -130,6 +134,7 @@ final class HomeDockController<Dock: View>: UIViewController {
         self.focused = focused && isHome
         host.rootView = root
         resting.constant = -restingInset
+        raised.constant = -min(12, restingInset)
         if #available(iOS 17.0, *) {
             raised.isActive = isHome
         } else if !isHome {
@@ -172,12 +177,12 @@ struct HomeSettingsChrome: ViewModifier {
                     Button { dismiss() } label: {
                         let icon = PsycheIconView(.chevronLeft, size: PsycheIconMetrics.action)
                             .flipsForRightToLeftLayoutDirection(true)
-                            .foregroundStyle(HomeGold.ink)
+                            .foregroundStyle(PsycheColors.iconPrimary)
                         if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive {
                             icon
                         } else {
                             icon.frame(width: 44, height: 44)
-                                .modifier(HomeGlass(radius: 16))
+                                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
                         }
                     }
                     .accessibilityLabel(Text("Back"))

@@ -7,6 +7,7 @@ struct BloubAvatar: View {
     var botID: String? = nil
     var ringColor: Color? = nil
     var ringWidth: CGFloat? = nil
+    var keepsRingOnBlack = false
     var activity: BloubActivity = .idle
     var live: Bool? = nil
     var thinkingPose = false
@@ -24,21 +25,26 @@ struct BloubAvatar: View {
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
         let ring = UIColor(ringColor ?? PsycheColors.bgCanvas).resolvedColor(with: traits)
         let bot = botID.flatMap { BotStore.shared.bot(id: $0) }
-        let color = hex ?? bot?.flatColor ?? "#8B5CF6"
+        let requestedShape = shape ?? bot?.flatShape ?? .nephele
+        let appearance = requestedShape.olympusShape ?? requestedShape
+        let color = hex ?? bot?.flatColor ?? appearance.avatarHex
         let black = BloubStyle.isBlack(color)
-        let width = black && (ringWidth ?? 0) > 0 && Self.isLightRing(ring) ? 0 : (ringWidth ?? 0)
+        let hideRing = black && !keepsRingOnBlack && (ringWidth ?? 0) > 0 && Self.isLightRing(ring)
+        let width = hideRing ? 0 : (ringWidth ?? 0)
         // Preserve the full 316-unit viewBox. Small controls reserve less layout
         // space than the transparent orbit margins.
         let canvas = playground ? size : size * 1.34
-        let style = BloubStyle(shape: shape ?? bot?.flatShape ?? .ghost,
+        let style = BloubStyle(shape: appearance,
                                expression: expression ?? bot?.flatExpression ?? .curious,
-                               ink: BloubStyle.color(color), paper: BloubStyle.paper(for: color, dark: scheme == .dark),
+                               ink: BloubStyle.color(color),
+                               paper: BloubStyle.paper(for: color, dark: scheme == .dark, shape: appearance),
                                size: canvas, scale: displayScale, border: ring, width: width,
-                               lightParticles: scheme == .dark && black)
+                               lightParticles: scheme == .dark && black,
+                               contrastEdge: BloubStyle.needsContrastEdge(color, dark: scheme == .dark))
         Group {
             if !snapshot && !reduceMotion && (live ?? (size >= 40 || activity != .idle)) {
-                AnimatedPortrait(style: style, activity: activity, identity: botID ?? name, thinkingPose: thinkingPose,
-                                 enabled: scene == .active)
+                AnimatedPortrait(style: style, activity: activity, identity: playground ? "" : (botID ?? name),
+                                 thinkingPose: thinkingPose, enabled: scene == .active)
             } else if snapshot {
                 Image(uiImage: BloubEngine.Still(style, activity).snapshot()).resizable()
             } else {
@@ -124,13 +130,14 @@ private struct AnimatedPortrait: UIViewRepresentable {
     }
 }
 
-/// The speaking member's capsule retains its silhouette. The transcript
-/// owns the separate three-dot waiting indicator.
+/// Older Flat portraits use their compact listening pose in the title.
+/// Olympus portraits play the same activity as the corresponding message.
 struct BloubPillPortrait: View {
     let bot: BotProfile
     let size: CGFloat
     let mode: BloubActivity
     private var thinking: Bool {
+        guard bot.flatShape.olympusShape == nil else { return false }
         switch mode {
         case .thinking, .play, .orbit, .hexagon, .swirl, .comet: return true
         default: return false

@@ -108,7 +108,7 @@ struct PsycheSettingsRowSurface: ViewModifier {
         } else if field {
             content
                 .padding(.horizontal, PsycheSpacing.mdPlus)
-                .background(PsycheSettingsGold.recess, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(PsycheSettingsPalette.recess, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
             content
         }
@@ -117,14 +117,12 @@ struct PsycheSettingsRowSurface: ViewModifier {
 
 struct PsycheSettingsControlRow: ViewModifier {
     let minHeight: CGFloat
-    @Environment(\.isPsycheSettings) private var settings
 
     func body(content: Content) -> some View {
-        let compact = settings && minHeight == PsycheMetrics.Settings.rowMinHeight
         content
             .padding(.vertical, PsycheSpacing.sm)
             .font(PsycheTypography.bodyLarge)
-            .frame(maxWidth: .infinity, minHeight: compact ? PsycheMetrics.Settings.compactRowHeight : minHeight,
+            .frame(maxWidth: .infinity, minHeight: minHeight,
                    alignment: .leading)
             .contentShape(Rectangle())
     }
@@ -206,7 +204,7 @@ struct PsycheSettingsNovaDivider: View {
     var body: some View {
         let textInset = settings ? PsycheMetrics.Settings.lineInset : 40
         Rectangle()
-            .fill(settings ? PsycheSettingsGold.separator : PsycheSettingsHairline.dividerColor)
+            .fill(settings ? PsycheSettingsPalette.separator : PsycheSettingsHairline.dividerColor)
             .frame(height: settings ? 1 / scale : 0.5)
             .padding(.leading, leadingInset ?? (showsLeadingIcons ? textInset : 0))
             .allowsHitTesting(false)
@@ -383,10 +381,9 @@ struct PsycheSettingsNovaToggleRow: View {
     }
 
     @Environment(\.psycheSettingsShowsLeadingIcons) private var showsLeadingIcons
-    @Environment(\.isPsycheSettings) private var settings
 
     var body: some View {
-        HStack(spacing: settings ? PsycheMetrics.Settings.iconSpacing : 14) {
+        HStack(spacing: PsycheMetrics.Settings.iconSpacing) {
             if showsLeadingIcons, let systemImage {
                 SettingsLeadingIcon(systemImage: systemImage)
             }
@@ -426,7 +423,6 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
     @ViewBuilder let trailing: () -> Trailing
 
     @Environment(\.psycheSettingsShowsLeadingIcons) private var showsLeadingIcons
-    @Environment(\.isPsycheSettings) private var settings
 
     init(
         title: LocalizedStringKey,
@@ -449,29 +445,23 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
     }
 
     private var leadingIcon: PsycheIconView? {
-        let size: CGFloat = settings ? 17 : PsycheIconMetrics.action
-        if let icon { return PsycheIconView(icon, size: size) }
-        return systemImage.map { PsycheIconView(systemName: $0, size: size) }
+        if let icon { return PsycheIconView(icon, size: PsycheIconMetrics.action) }
+        return systemImage.map { PsycheIconView(systemName: $0, size: PsycheIconMetrics.action) }
     }
 
     var body: some View {
         let destructive = titleColor == PsycheColors.statusErrorText
-        let rowHeight = settings ? PsycheMetrics.Settings.compactRowHeight : PsycheControlHeight.settingsRow
-        HStack(spacing: settings ? PsycheMetrics.Settings.iconSpacing : 14) {
+        HStack(spacing: PsycheMetrics.Settings.iconSpacing) {
             if showsLeadingIcons, let leadingIcon {
-                if settings {
-                    leadingIcon.modifier(PsycheSettingsIconTile(destructive: destructive))
-                } else {
-                    leadingIcon
-                        .foregroundStyle(destructive ? PsycheColors.statusErrorText : (tint?.color ?? PsycheColors.iconPrimary))
-                        .frame(width: 26, height: 26)
-                        .accessibilityHidden(true)
-                }
+                leadingIcon
+                    .foregroundStyle(destructive ? PsycheColors.statusErrorText : (tint?.color ?? PsycheColors.iconPrimary))
+                    .frame(width: PsycheMetrics.Settings.iconSize, height: PsycheMetrics.Settings.iconSize)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(PsycheTypography.bodyLarge)
-                    .foregroundStyle(settings && titleColor == PsycheColors.textPrimary ? HomeGold.ink : titleColor)
+                    .foregroundStyle(titleColor)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if let subtitle {
@@ -485,16 +475,16 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
             Spacer(minLength: PsycheSpacing.sm)
             trailing()
             if showsDisclosure {
-                PsycheIconView(.chevronRight, size: settings ? 14 : 16)
-                    .foregroundStyle(settings ? HomeGold.timestamp.opacity(0.82) : PsycheColors.iconDisclosure.opacity(0.75))
+                PsycheIconView(.chevronRight, size: 16)
+                    .foregroundStyle(PsycheColors.iconDisclosure.opacity(0.75))
                     .flipsForRightToLeftLayoutDirection(true)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, settings ? 10 : (subtitle == nil ? 16 : 14))
+        .padding(.vertical, subtitle == nil ? 16 : 14)
         .frame(
             maxWidth: .infinity,
-            minHeight: subtitle == nil ? rowHeight : PsycheControlHeight.settingsNavMultiLine,
+            minHeight: subtitle == nil ? PsycheControlHeight.settingsRow : PsycheControlHeight.settingsNavMultiLine,
             alignment: .leading
         )
         .contentShape(Rectangle())

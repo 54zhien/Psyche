@@ -22,7 +22,8 @@ struct BridgedAssistantAvatarV3: View {
                 .frame(width: BotBubbleMetrics.avatarSize, height: BotBubbleMetrics.avatarSize)
                 .overlay {
                     BloubAvatar(name: name, size: BotBubbleMetrics.avatarSize, botID: botID,
-                                activity: mode, live: mode != .idle, shape: profile?.flatShape,
+                                activity: mode, live: mode != .idle || (isActive && profile?.flatShape.olympusShape != nil),
+                                shape: profile?.flatShape,
                                 expression: profile?.flatExpression, hex: profile?.flatColor)
                 }
                 .contentShape(Rectangle())

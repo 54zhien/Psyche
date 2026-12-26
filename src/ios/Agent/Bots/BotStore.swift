@@ -211,7 +211,7 @@ final class BotStore: ObservableObject {
         flatColor: String? = nil,
         roleSummary: String = "",
         isPrivate: Bool = false,
-        flatShape: BotAvatarShape = .ghost,
+        flatShape: BotAvatarShape = .nephele,
         flatExpression: BotAvatarExpression = .curious,
         modelIdOverride: String? = nil,
         thinkingLevelOverride: ThinkingLevel? = nil,

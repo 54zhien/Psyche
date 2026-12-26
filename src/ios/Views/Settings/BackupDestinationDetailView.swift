@@ -287,7 +287,7 @@ struct BackupDestinationDetailView: View {
                 Label {
                     Text("Edit Connection…")
                 } icon: {
-                    BackupActionIcon(systemName: "pencil", tint: HomeGold.accent)
+                    BackupActionIcon(systemName: "pencil", tint: .blue)
                 }
             }
         } header: {

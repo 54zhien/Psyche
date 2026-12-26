@@ -239,16 +239,24 @@ private struct ChatTitlePortrait: View {
     /// Balance the visible outlines in the 44 pt pill. Bloub's canvas also
     /// includes transparent space for motion, which varies by silhouette.
     private var portraitMetrics: (size: CGFloat, offsetY: CGFloat) {
-        switch bot.flatShape {
+        switch bot.flatShape.olympusShape ?? bot.flatShape {
         case .square, .squircle: return (29, 0)
         case .circle, .diamond, .hexagon: return (31, 0)
         case .pentagon: return (31, 0.5)
         case .pebble: return (32, 0)
-        case .capsule, .droplet: return (33, 0)
+        case .capsule, .droplet, .iris, .chronos: return (33, 0)
         case .triangle: return (33, 1)
         case .cloud: return (33, -1)
         case .ghost: return (33, -0.5)
         case .jellyfish, .octopus: return (33, 0.5)
+        case .nephele: return (33, -0.5)
+        case .poseidon: return (31, -0.5)
+        case .hermes: return (30, 0)
+        case .helios, .atlas, .psyche: return (29, 0)
+        case .nyx, .eros, .callisto: return (32, 0)
+        case .hestia, .gaia: return (32, -0.5)
+        case .persephone, .asteria, .thetis, .ariadne, .dionysus, .zeus: return (31, 0)
+        case .orpheus: return (32, -1)
         }
     }
 

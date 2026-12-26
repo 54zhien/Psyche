@@ -894,17 +894,16 @@ struct FileBrowserBreadcrumb: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previousDepth = 0
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: compact ? 11 : 13, style: .continuous)
-    }
+    private var shape: Capsule { Capsule() }
 
     var body: some View {
         HStack(spacing: 12) {
             if components.count > 1 {
                 Button(action: onBack) {
                     PsycheIconView(.chevronLeft)
-                        .frame(width: 40, height: 38)
-                        .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
+                        .foregroundStyle(PsycheColors.iconPrimary)
+                        .frame(width: 40, height: 40)
+                        .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }

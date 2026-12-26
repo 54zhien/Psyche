@@ -11,8 +11,37 @@
 import Foundation
 
 enum BotAvatarShape: String, CaseIterable, Codable, Sendable {
+    case nephele, poseidon, hermes, helios, iris, nyx, hestia
+    case psyche, eros, persephone, atlas, chronos
+    case asteria, thetis, callisto, dionysus, gaia, zeus, ariadne, orpheus
+
+    // Keep the stored identifiers readable in existing profiles, rooms and backups.
     case circle, pebble, squircle, capsule, triangle, hexagon, cloud
     case droplet, square, diamond, pentagon, ghost, jellyfish, octopus
+
+    static let olympusChoices = allCases.filter { $0.olympusShape == $0 }
+
+    var olympusShape: Self? {
+        switch self {
+        case .cloud: return .nephele
+        case .droplet: return .iris
+        case .jellyfish: return .poseidon
+        case .octopus: return .hermes
+        // Resolve every legacy shape at display time. Keep the stored value
+        // intact until the user explicitly selects a new portrait.
+        case .circle: return .helios
+        case .pebble: return .gaia
+        case .squircle: return .atlas
+        case .capsule: return .chronos
+        case .triangle: return .zeus
+        case .hexagon: return .asteria
+        case .square: return .hestia
+        case .diamond: return .eros
+        case .pentagon: return .nyx
+        case .ghost: return .psyche
+        default: return self
+        }
+    }
 }
 
 enum BotAvatarExpression: String, CaseIterable, Codable, Sendable {
@@ -279,7 +308,7 @@ struct BotProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         isMain: Bool = false,
         isPrivate: Bool = false,
         pinnedAt: Date? = nil,
-        flatShape: BotAvatarShape = .ghost,
+        flatShape: BotAvatarShape = .nephele,
         flatExpression: BotAvatarExpression = .curious,
         modelIdOverride: String? = nil,
         thinkingLevelOverrideRaw: String? = nil,

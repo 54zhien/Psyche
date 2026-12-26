@@ -182,7 +182,7 @@ struct RcloneAddServerView: View {
                     if displayName.isEmpty { displayName = defaultName(for: b) }
                 } label: {
                     HStack(spacing: 12) {
-                        BackupActionIcon(systemName: b.icon, tint: backend?.type == b.type ? HomeGold.accent : PsycheColors.textSecondary)
+                        BackupActionIcon(systemName: b.icon, tint: backend?.type == b.type ? .blue : .gray)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(b.title).foregroundStyle(.primary)
                             Text(b.subtitle)
@@ -191,7 +191,7 @@ struct RcloneAddServerView: View {
                         }
                         Spacer()
                         if backend?.type == b.type {
-                            PsycheIconView(systemName: "checkmark").foregroundStyle(HomeGold.accent)
+                            PsycheIconView(systemName: "checkmark").foregroundStyle(.blue)
                         }
                     }
                 }
@@ -300,7 +300,7 @@ struct RcloneAddServerView: View {
                     if isConnecting {
                         ProgressView().frame(width: 21, height: 21)
                     } else {
-                        BackupActionIcon(systemName: "bolt.horizontal.fill", tint: HomeGold.accent)
+                        BackupActionIcon(systemName: "bolt.horizontal.fill", tint: .blue)
                     }
                 }
             }

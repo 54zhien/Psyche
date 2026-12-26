@@ -5,6 +5,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 private enum BotFeatureDestination: String, Identifiable {
     case routines
@@ -17,12 +18,40 @@ private enum BotFeatureDestination: String, Identifiable {
 }
 
 enum BotEditorAppearanceDefaults {
-    static func shape(for bot: BotProfile?) -> BotAvatarShape { bot?.flatShape ?? BotAvatarShape.allCases[0] }
-    static func color(for bot: BotProfile?) -> String {
-        bot == nil ? BloubStyle.palette[0] : (bot?.flatColor ?? "#8B5CF6")
+    static func shape(for bot: BotProfile?) -> BotAvatarShape {
+        guard let bot else { return .nephele }
+        return bot.flatShape.olympusShape ?? bot.flatShape
     }
+
+    static func color(for bot: BotProfile?) -> String {
+        bot?.flatColor ?? shape(for: bot).avatarHex
+    }
+
+    static func colorFollowsShape(for bot: BotProfile?) -> Bool {
+        bot?.flatColor == nil
+    }
+
     static func savedColor(current: String?, draft: String, edited: Bool) -> String? {
         edited ? draft : current
+    }
+
+    static func normalizedHex(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
+        guard digits.count == 6,
+              digits.unicodeScalars.allSatisfy({
+                  CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0)
+              }) else { return nil }
+        return "#" + digits.uppercased()
+    }
+
+    static func hex(_ color: Color) -> String? {
+        let uiColor = UIColor(color)
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard uiColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
+        // UIColor can return extended sRGB values for a Display P3 swatch.
+        func byte(_ channel: CGFloat) -> Int { Int((min(1, max(0, channel)) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
     }
 }
 
@@ -43,7 +72,12 @@ struct BotEditorSheet: View {
     @State private var soulLang: String
     @State private var flatShape: BotAvatarShape
     @State private var flatColor: String
+    @State private var partialHex: String?
     @State private var colorEdited = false
+    @State private var colorFollowsShape: Bool
+    @State private var avatarShapeEdited = false
+    @State private var avatarPreviewActivity: BloubActivity = .idle
+    @State private var avatarPreviewRun = 0
     @State private var modelEntryId: String?
     @State private var creationError: String?
     @State private var thinkingLevel: ThinkingLevel?
@@ -79,6 +113,7 @@ struct BotEditorSheet: View {
         _soulLang = State(initialValue: "auto")
         _flatShape = State(initialValue: BotEditorAppearanceDefaults.shape(for: existingBot))
         _flatColor = State(initialValue: BotEditorAppearanceDefaults.color(for: existingBot))
+        _colorFollowsShape = State(initialValue: BotEditorAppearanceDefaults.colorFollowsShape(for: existingBot))
         let modelReference = existingBot?.modelIdOverride
         let currentModel = modelReference.flatMap { id in
             try? ProviderConfigStore.shared.chatModel(sessionId: nil, botModelId: id).get()
@@ -102,6 +137,13 @@ struct BotEditorSheet: View {
 
     private var isMain: Bool { existingBot?.isMain ?? botStore.bots.isEmpty }
 
+    private var avatarChoices: [BotAvatarShape] {
+        guard let existingBot, existingBot.flatShape.olympusShape == nil else {
+            return BotAvatarShape.olympusChoices
+        }
+        return BotAvatarShape.olympusChoices + [existingBot.flatShape]
+    }
+
     private var modelIsValid: Bool {
         BotCreationRules.canSave(isNew: existingBot == nil, selectedID: modelEntryId,
                                  availableIDs: providerStore.chatEntries.map(\.id))
@@ -114,7 +156,7 @@ struct BotEditorSheet: View {
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isOverTokenLimit
-            && flatColor.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil
+            && partialHex == nil && BotEditorAppearanceDefaults.normalizedHex(flatColor) != nil
             && !isSaving && modelIsValid
             && (existingBot == nil || didLoadSoul)
     }
@@ -184,10 +226,29 @@ struct BotEditorSheet: View {
 
     private var identitySection: some View {
         VStack(spacing: 2) {
-            BloubAvatar(name: name, size: 128, activity: .idle, live: true,
-                        shape: flatShape, expression: .curious, hex: flatColor, playground: true)
-                .frame(height: 106)
-                .accessibilityHidden(true)
+            Button { startAvatarPreview(.wink) } label: {
+                Color.clear.frame(width: 128, height: 106)
+                    .overlay {
+                        BloubAvatar(name: name, size: 128, activity: avatarPreviewActivity, live: true,
+                                    shape: flatShape, expression: existingBot?.flatExpression ?? .curious,
+                                    hex: flatColor, playground: true)
+                            .id(avatarPreviewRun)
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Preview avatar animation"))
+            .task(id: avatarPreviewRun) {
+                let activity = avatarPreviewActivity
+                guard activity == .wink || activity == .burst else { return }
+                do {
+                    try await Task.sleep(for: .seconds(activity.duration))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                avatarPreviewActivity = .idle
+            }
             TextField("Enter Bot name", text: $name)
                 .font(.title2.weight(.semibold))
                 .multilineTextAlignment(.center)
@@ -201,40 +262,85 @@ struct BotEditorSheet: View {
     private var avatarSection: some View {
         outlinedSection {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Shape").font(.headline)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 7), spacing: 4) {
-                    ForEach(BotAvatarShape.allCases, id: \.self) { shape in
-                        Button { flatShape = shape } label: {
-                            BloubAvatar(name: name, size: 32, live: false, shape: shape,
-                                        expression: .curious, hex: flatColor)
-                                .frame(maxWidth: .infinity, minHeight: 42)
-                                .background {
-                                    if flatShape == shape {
-                                        RoundedRectangle(cornerRadius: 10).strokeBorder(.primary, lineWidth: 1.5)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: shape.rawValue.capitalized))
-                        .accessibilityIdentifier("bot.editor.shape." + shape.rawValue)
-                        .accessibilityAddTraits(flatShape == shape ? .isSelected : [])
-                    }
-                }
-                HStack {
-                    Text("Color").font(.headline)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Shape").font(.headline)
                     Spacer()
-                    TextField("#8B5CF6", text: Binding(
-                        get: { flatColor }, set: { flatColor = $0; colorEdited = true }))
+                    Text(verbatim: flatShape.avatarTitle)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(PsycheColors.textSecondary)
+                }
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 5), spacing: 5) {
+                    ForEach(avatarChoices, id: \.self) { shape in avatarChoice(shape) }
+                }
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Preview avatar animation")
+                            .font(.subheadline.weight(.medium))
+                        Text(verbatim: previewTitle(avatarPreviewActivity))
+                            .font(.caption)
+                            .foregroundStyle(PsycheColors.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    Menu {
+                        ForEach(BloubActivity.allCases, id: \.self) { activity in
+                            Button {
+                                startAvatarPreview(activity)
+                            } label: {
+                                if avatarPreviewActivity == activity {
+                                    PsycheLabel(previewTitle(activity), icon: .check)
+                                } else {
+                                    Text(verbatim: previewTitle(activity))
+                                }
+                            }
+                            .accessibilityIdentifier("bot.editor.avatar.preview." + activity.rawValue)
+                        }
+                    } label: {
+                        PsycheLabel("Preview", icon: .playCircle)
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 40)
+                            .background(PsycheColors.bgSecondary, in: Capsule())
+                    }
+                    .accessibilityIdentifier("bot.editor.avatar.preview.menu")
+                }
+
+                HStack(spacing: 8) {
+                    Text("Color").font(.headline)
+                    ColorPicker("Choose avatar color", selection: avatarColorBinding, supportsOpacity: false)
+                        .labelsHidden()
+                        .frame(width: 38, height: 38)
+                        .accessibilityLabel(Text(verbatim: BotAvatarShape.usesChineseNames
+                            ? "自定义头像颜色" : AppLocalized("Choose avatar color")))
+                    TextField(flatShape.avatarHex, text: Binding(
+                        get: { partialHex ?? flatColor },
+                        set: { value in
+                            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let normalized = BotEditorAppearanceDefaults.normalizedHex(trimmed) {
+                                setAvatarColor(normalized)
+                            } else {
+                                // Keep the last complete colour on the portrait while typing.
+                                partialHex = trimmed
+                            }
+                        }))
+                        .keyboardType(.asciiCapable)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .font(.system(.body, design: .monospaced))
                         .multilineTextAlignment(.trailing)
-                        .frame(width: 106)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(Text(verbatim: BotAvatarShape.usesChineseNames
+                            ? "头像颜色十六进制值" : AppLocalized("Avatar color in RGB hex")))
+                    if !colorFollowsShape || partialHex != nil {
+                        Button("Reset") { resetAvatarColor() }
+                            .font(.subheadline.weight(.medium))
+                            .accessibilityIdentifier("bot.editor.avatar.color.reset")
+                    }
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6)) {
                     ForEach(BloubStyle.palette, id: \.self) { hex in
-                        Button { flatColor = hex; colorEdited = true } label: {
+                        Button { setAvatarColor(hex) } label: {
                             Circle().fill(Color(uiColor: BloubStyle.color(hex)))
                                 .frame(width: 30, height: 30)
                                 .padding(4)
@@ -251,6 +357,104 @@ struct BotEditorSheet: View {
             }
             .padding(16)
         }
+    }
+
+    private func avatarChoice(_ shape: BotAvatarShape) -> some View {
+        let isSelected = flatShape == shape
+        let color = isSelected ? flatColor : shape.avatarHex
+        return Button { selectAvatar(shape) } label: {
+            VStack(spacing: 2) {
+                BloubAvatar(name: name, size: 36, live: false, shape: shape,
+                            expression: existingBot?.flatExpression ?? .curious, hex: color, playground: true)
+                    .frame(height: 37)
+                Text(verbatim: shape.avatarTitle)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+                    .foregroundStyle(isSelected ? PsycheColors.textPrimary : PsycheColors.textSecondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .padding(.horizontal, 2)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(PsycheColors.interactivePrimaryBg.opacity(0.12))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(PsycheColors.interactivePrimaryBg.opacity(0.7), lineWidth: 1.5)
+                        }
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: shape.avatarTitle))
+        .accessibilityIdentifier("bot.editor.shape." + shape.rawValue)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func selectAvatar(_ shape: BotAvatarShape) {
+        guard flatShape != shape else { return }
+        flatShape = shape
+        avatarShapeEdited = true
+        partialHex = nil
+        if colorFollowsShape {
+            flatColor = shape.avatarHex
+            colorEdited = true
+        }
+        avatarPreviewActivity = .idle
+        avatarPreviewRun &+= 1
+    }
+
+    private func setAvatarColor(_ color: String) {
+        partialHex = nil
+        flatColor = color
+        colorEdited = true
+        colorFollowsShape = false
+    }
+
+    private var avatarColorBinding: Binding<Color> {
+        Binding(
+            get: { Color(uiColor: BloubStyle.color(flatColor)) },
+            set: { color in
+                guard let hex = BotEditorAppearanceDefaults.hex(color) else { return }
+                setAvatarColor(hex)
+            }
+        )
+    }
+
+    private func resetAvatarColor() {
+        partialHex = nil
+        flatColor = flatShape.avatarHex
+        colorEdited = true
+        colorFollowsShape = true
+    }
+
+    private func startAvatarPreview(_ activity: BloubActivity) {
+        avatarPreviewActivity = activity
+        avatarPreviewRun &+= 1
+    }
+
+    private func previewTitle(_ activity: BloubActivity) -> String {
+        let (key, chineseFallback): (String, String) = switch activity {
+        case .idle: ("Idle", "待机")
+        case .thinking: ("Thinking", "思考")
+        case .wink: ("Reading finished", "朗读结束")
+        case .wide: ("Image and audio", "看图与听音")
+        case .alert: ("Error", "错误")
+        case .notify: ("Waiting for reply", "等待回复")
+        case .exclaim: ("Task interrupted", "任务中断")
+        case .sleep: ("Scheduled wait", "定时等待")
+        case .egg: ("Loading session", "加载会话")
+        case .hexagon: ("Read and write files", "读写文件")
+        case .play: ("Reply and narration", "回复与朗读")
+        case .orbit: ("Calling tools", "调用工具")
+        case .burst: ("Reply complete", "回复完成")
+        case .comet: ("Delegating task", "委派任务")
+        case .swirl: ("Organizing memory", "整理记忆")
+        }
+        if BotAvatarShape.usesChineseNames { return chineseFallback }
+        return AppLocalized(String.LocalizationValue(stringLiteral: key))
     }
 
     // MARK: - Personality
@@ -663,9 +867,11 @@ struct BotEditorSheet: View {
             var updated = botStore.bot(id: existingBot.id) ?? existingBot
             updated.name = trimmedName
             updated.isPrivate = isMain ? existingBot.isPrivate : isPrivate
-            updated.flatShape = flatShape
-            updated.flatColor = BotEditorAppearanceDefaults.savedColor(current: updated.flatColor,
-                                                                       draft: flatColor, edited: colorEdited)
+            if avatarShapeEdited { updated.flatShape = flatShape }
+            updated.flatColor = colorFollowsShape && colorEdited
+                ? nil
+                : BotEditorAppearanceDefaults.savedColor(current: updated.flatColor,
+                                                         draft: flatColor, edited: colorEdited)
             updated.modelIdOverride = modelEntryId
             updated.thinkingLevelOverride = savedThinkingLevel
             updated.toolPolicy = policy
@@ -682,7 +888,7 @@ struct BotEditorSheet: View {
         } else {
             guard let created = await botStore.createBot(
                 name: trimmedName,
-                flatColor: flatColor,
+                flatColor: colorFollowsShape ? nil : flatColor,
                 isPrivate: isPrivate,
                 flatShape: flatShape,
                 flatExpression: .curious,

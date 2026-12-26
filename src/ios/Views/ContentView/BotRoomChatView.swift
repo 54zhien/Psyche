@@ -186,7 +186,7 @@ struct BotRoomChatView: View {
     }
 
     /// The stop-round control only wins while there is nothing to send; a
-    /// ready draft attachment (even with empty text) flips the ellipse to Send.
+    /// ready draft attachment (even with empty text) switches the trailing action to Send.
     private var showsRoomStopControl: Bool {
         isRoundActive && trimmedDraft.isEmpty && !draftAttachments.hasReadyAttachments
             && !voiceOwesText && !isSubmittingDraft
@@ -609,7 +609,7 @@ struct BotRoomChatView: View {
     /// send]` in text mode and a stacked inline voice panel above `[+ | mic |
     /// send]` in voice mode. Reuses the main chat's 48pt resting capsule,
     /// concentric inset, surface material, floating attachment panel, MicButton
-    /// voice controls and send ellipse.
+    /// voice controls and send button.
     private var composerBar: some View {
         let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
         let raised = keyboard.isVisible
@@ -636,6 +636,9 @@ struct BotRoomChatView: View {
             isComposerFocused = true
         }
         .modifier(ComposerSurface())
+        .overlay(alignment: .bottomTrailing) {
+            roomTrailingControl.modifier(ComposerSendReveal(visible: showsTrailing))
+        }
         .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
         .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
         .padding(.horizontal, insets.leading)
@@ -664,12 +667,7 @@ struct BotRoomChatView: View {
     }
 
     private func textComposerRow(showsTrailing: Bool) -> some View {
-        let push = PsycheMotion.resolved(
-            Animation.spring(response: 0.36, dampingFraction: 0.68),
-            reduceMotion: reduceMotion)
-        let reveal = PsycheMotion.resolved(
-            Animation.spring(response: 0.26, dampingFraction: 0.82),
-            reduceMotion: reduceMotion)
+        let push = ComposerSendReveal.motion(reduceMotion: reduceMotion)
         let hiddenShift = showsTrailing ? 0 : PsycheComposerGeometry.sendRevealShift
         return ComposerInputRowLayout(showsSend: showsTrailing, expanded: composerExpanded) {
             attachmentGlyphButton
@@ -693,8 +691,7 @@ struct BotRoomChatView: View {
             micButtonContainer
                 .offset(x: hiddenShift)
                 .animation(push, value: showsTrailing)
-            roomTrailingControl(shows: showsTrailing)
-                .animation(reveal, value: showsTrailing)
+            ComposerSendSlot()
         }
         .frame(maxWidth: .infinity)
         .onChange(of: draft.text) { value in
@@ -703,12 +700,7 @@ struct BotRoomChatView: View {
     }
 
     private func voiceComposerContent(showsTrailing: Bool) -> some View {
-        let push = PsycheMotion.resolved(
-            Animation.spring(response: 0.36, dampingFraction: 0.68),
-            reduceMotion: reduceMotion)
-        let reveal = PsycheMotion.resolved(
-            Animation.spring(response: 0.26, dampingFraction: 0.82),
-            reduceMotion: reduceMotion)
+        let push = ComposerSendReveal.motion(reduceMotion: reduceMotion)
         let hiddenShift = showsTrailing ? 0 : PsycheComposerGeometry.sendRevealShift
         return VStack(spacing: 0) {
             RoomVoiceComposerView(viewModel: voiceVM, inputText: $draft.text)
@@ -718,8 +710,7 @@ struct BotRoomChatView: View {
                 micButtonContainer
                     .offset(x: hiddenShift)
                     .animation(push, value: showsTrailing)
-                roomTrailingControl(shows: showsTrailing)
-                    .animation(reveal, value: showsTrailing)
+                ComposerSendSlot()
             }
             .padding(.horizontal, PsycheComposerGeometry.horizontalPadding)
             .padding(.top, PsycheSpacing.xs)
@@ -792,24 +783,12 @@ struct BotRoomChatView: View {
         )
     }
 
-    /// Trailing send / busy / stop-round control on the shared theme ellipse.
     @ViewBuilder
-    private func roomTrailingControl(shows: Bool) -> some View {
+    private var roomTrailingControl: some View {
         Group {
             if isWaitingToSendVoice {
-                ZStack {
-                    Capsule().fill(PsycheColors.glassButtonGold)
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(PsycheColors.glassButtonLabel)
-                }
-                .frame(
-                    width: PsycheComposerGeometry.sendSize.width,
-                    height: PsycheComposerGeometry.sendSize.height
-                )
-                .contentShape(ComposerControlHitShape())
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("Transcribing, then sending…"))
+                ComposerTranscribingIndicator()
+                    .accessibilityLabel(Text("Transcribing, then sending…"))
             } else if showsRoomStopControl {
                 Button {
                     orchestrator.stopRound(roomId: roomId)
@@ -827,11 +806,7 @@ struct BotRoomChatView: View {
                 .accessibilityLabel(Text("Send Message"))
             }
         }
-        .buttonStyle(PsychePressableButtonStyle())
-        .opacity(shows ? 1 : 0)
-        .scaleEffect(shows ? 1 : 0.72, anchor: .trailing)
-        .allowsHitTesting(shows)
-        .accessibilityHidden(!shows)
+        .buttonStyle(.plain)
     }
 
     // MARK: - Actions & Helpers
@@ -1423,9 +1398,10 @@ struct BotRoomSettingsSheet: View {
             showingCandidates = true
         } label: {
             VStack(spacing: 8) {
-                PsycheIconView(.plus, size: 24)
+                PsycheIconView(.plus, size: PsycheIconMetrics.action)
+                    .foregroundStyle(PsycheColors.iconPrimary)
                     .frame(width: 56, height: 56)
-                    .background(PsycheColors.bgSecondary, in: Circle())
+                    .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                 Text("Add Bots").font(.subheadline.weight(.medium)).lineLimit(1)
             }
             .frame(width: 80).padding(.vertical, 4)

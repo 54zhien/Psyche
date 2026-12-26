@@ -39,12 +39,21 @@ struct BloubStyle: Equatable {
         return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
 
-    static func paper(for hex: String, dark: Bool) -> UIColor {
-        color(luminance(of: hex) > (dark ? 0.12 : 0.4) ? "#222431" : "#F1F3FE")
+    static func paper(for hex: String, dark: Bool, shape: BotAvatarShape? = nil) -> UIColor {
+        if let avatar = shape?.olympusShape {
+            // The eyes sit on the avatar itself, independent of the surrounding theme.
+            if hex.caseInsensitiveCompare(avatar.avatarHex) == .orderedSame { return .white }
+            return luminance(of: hex) > 0.37 ? color("#222431") : .white
+        }
+        return color(luminance(of: hex) > (dark ? 0.12 : 0.4) ? "#222431" : "#F1F3FE")
     }
 
     static func isBlack(_ hex: String) -> Bool {
         luminance(of: hex) < 0.032
+    }
+
+    static func needsContrastEdge(_ hex: String, dark: Bool) -> Bool {
+        dark ? luminance(of: hex) < 0.06 : luminance(of: hex) > 0.8
     }
 
     let shape: BotAvatarShape
@@ -56,6 +65,7 @@ struct BloubStyle: Equatable {
     let border: UIColor
     let width: CGFloat
     var lightParticles = false
+    var contrastEdge = false
 
     var particleInk: UIColor { lightParticles ? paper : ink }
 }

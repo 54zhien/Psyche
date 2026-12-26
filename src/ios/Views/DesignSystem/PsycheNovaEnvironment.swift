@@ -431,7 +431,8 @@ enum PsycheDisplayGeometry {
         guard screenRadius > capsuleRadius else {
             return 16
         }
-        return max(12, screenRadius - capsuleRadius)
+        let concentric = screenRadius - capsuleRadius
+        return UIDevice.current.userInterfaceIdiom == .phone ? concentric : max(12, concentric)
     }
 
     /// Current active window's bottom safe area inset (0 on Home-button devices, ~34pt on Face ID iPhones).

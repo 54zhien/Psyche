@@ -492,17 +492,14 @@ struct UnifiedModelPicker: View {
                                 } label: {
                                     Text(filter.title)
                                         .font(PsycheTypography.labelMedium)
-                                        .foregroundStyle(isSelected && usesSettingsChrome ? PsycheColors.glassButtonLabel :
+                                        .foregroundStyle(usesSettingsChrome ? PsycheColors.textPrimary :
                                             (isSelected ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary))
                                         .padding(.horizontal, PsycheSpacing.md)
                                         .frame(minHeight: PsycheControlHeight.sm)
-                                        .background(
-                                            usesSettingsChrome ? (isSelected ? HomeGold.accent : PsycheSettingsGold.recess) :
-                                                (isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.bgSecondary),
-                                            in: Capsule()
-                                        )
+                                        .modifier(ModelPickerFilterSurface(settings: usesSettingsChrome, selected: isSelected))
                                 }
                                 .buttonStyle(PsychePressableButtonStyle())
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
                         .padding(.vertical, PsycheSpacing.xxs)
@@ -821,10 +818,9 @@ struct UnifiedModelPicker: View {
                         }
                     } label: {
                         PsycheIconView(systemName: collapsed ? "chevron.down" : "chevron.up", size: 11)
-                            .foregroundStyle(usesSettingsChrome ? HomeGold.onGlass : PsycheColors.iconSecondary)
+                            .foregroundStyle(PsycheColors.iconSecondary)
                             .frame(width: 28, height: 28)
-                            .background(usesSettingsChrome ? HomeGold.accent.opacity(0.14) : PsycheColors.bgSecondary)
-                            .clipShape(Circle())
+                            .modifier(ModelPickerCircleSurface(settings: usesSettingsChrome))
                     }
                     .buttonStyle(.plain)
                     .textCase(nil)
@@ -859,7 +855,7 @@ struct UnifiedModelPicker: View {
         // taps in SwiftUI.
         return HStack(spacing: PsycheSpacing.md) {
                 PsycheIconView(systemName: isSelected ? "checkmark.circle.fill" : "circle", size: 20)
-                .foregroundStyle(isSelected ? (usesSettingsChrome ? HomeGold.accent : PsycheColors.interactivePrimaryBg) : PsycheColors.iconTertiary)
+                .foregroundStyle(isSelected ? PsycheColors.interactivePrimaryBg : PsycheColors.iconTertiary)
                     .accessibilityHidden(true)
 
                 ModelBrandMark(
@@ -1055,5 +1051,35 @@ struct UnifiedModelPicker: View {
             ids.insert(item.instance.id)
         }
         collapsedInstanceIds = ids
+    }
+}
+
+private struct ModelPickerFilterSurface: ViewModifier {
+    let settings: Bool
+    let selected: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if settings {
+            content
+                .fontWeight(selected ? .semibold : .regular)
+                .foregroundStyle(PsycheColors.textPrimary)
+                .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
+        } else {
+            content.background(selected ? PsycheColors.interactivePrimaryBg : PsycheColors.bgSecondary, in: Capsule())
+        }
+    }
+}
+
+private struct ModelPickerCircleSurface: ViewModifier {
+    let settings: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if settings {
+            content.modifier(PsycheFloatingGlassSurface(shape: Circle()))
+        } else {
+            content.background(PsycheColors.bgSecondary, in: Circle())
+        }
     }
 }

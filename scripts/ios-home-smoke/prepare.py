@@ -25,7 +25,8 @@ for part in ["ContentView/HomeDockHost", "ContentView/HomeDockSurfaces",
              "DesignSystem/PsycheIcons", "DesignSystem/PsycheKeylineIcons"]:
     shutil.copy(views / (part + ".swift"), app)
 
-for name in ["BotModels", "BotRoomModels", "BotRoomEngine", "BotPeerRoster", "BloubAvatar", "BloubFlatCore", "BloubMotionView", "BloubPortrait", "BloubStyle"]:
+shutil.copy(views / "ContentView/HomeTemple.metal", app)
+for name in ["BotModels", "BotRoomModels", "BotRoomEngine", "BotPeerRoster", "BloubAvatar", "BloubFlatCore", "BloubMotionView", "BloubPortrait", "BloubStyle", "OlympusMotion"]:
     shutil.copy(ios / "Agent/Bots" / (name + ".swift"), app)
 for source_file in sorted((views / "Chat/Markdown/IntelligentUI").glob("*.swift")):
     shutil.copy(source_file, app)

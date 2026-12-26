@@ -202,7 +202,7 @@ struct VoiceSettingsView: View {
                         in: AVSpeechUtteranceMinimumSpeechRate...AVSpeechUtteranceMaximumSpeechRate,
                         step: 0.05
                     )
-                    .tint(PsycheSettingsGold.control)
+                    .tint(PsycheColors.interactiveProgressFill)
                     .accessibilityLabel(Text("Rate"))
                 }
                 .settingsNovaControlRow()
@@ -217,7 +217,7 @@ struct VoiceSettingsView: View {
                             .monospacedDigit()
                     }
                     Slider(value: $keepAlive.speechPitch, in: 0.5...2.0, step: 0.1)
-                        .tint(PsycheSettingsGold.control)
+                        .tint(PsycheColors.interactiveProgressFill)
                         .accessibilityLabel(Text("Pitch"))
                 }
                 .settingsNovaControlRow()
@@ -232,7 +232,7 @@ struct VoiceSettingsView: View {
                             .monospacedDigit()
                     }
                     Slider(value: $keepAlive.speechVolume, in: 0.0...1.0, step: 0.1)
-                        .tint(PsycheSettingsGold.control)
+                        .tint(PsycheColors.interactiveProgressFill)
                         .accessibilityLabel(Text("Volume"))
                 }
                 .settingsNovaControlRow()

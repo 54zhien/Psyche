@@ -34,8 +34,6 @@ private let psycheLogger = AppLogger(category: "PsycheURL")
 /// idle composer there tells the user it is finished when it is not, and takes
 /// away the control that stops it.
 struct ChatSendButton: View {
-    nonisolated static let visualSize: CGFloat = PsycheMetrics.Composer.buttonVisualSize
-
     @ObservedObject var vm: AIChatViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let canSend: Bool
@@ -45,7 +43,7 @@ struct ChatSendButton: View {
     var isWaitingToSendVoice: Bool = false
     let onSend: () -> Void
     /// Reports the full busy state (own loop, sub agents, scheduled follow-up)
-    /// upward so the composer can decide when the send ellipse must stay
+    /// upward so the composer can decide when the send control must stay
     /// visible even though the input is empty (Stop takes its place there).
     var onBusyChange: ((Bool) -> Void)? = nil
 
@@ -118,14 +116,7 @@ struct ChatSendButton: View {
             // nothing to press, so nothing to press twice. Same footprint as
             // the glyphs below, so the row does not move.
             if isWaitingToSendVoice {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(PsycheColors.glassButtonLabel)
-                    .frame(width: PsycheComposerGeometry.sendSize.width,
-                           height: PsycheComposerGeometry.sendSize.height)
-                    .background(PsycheColors.glassButtonGold, in: Capsule())
-                    .contentShape(ComposerControlHitShape())
-                    .accessibilityElement(children: .ignore)
+                ComposerTranscribingIndicator()
                     .accessibilityLabel(Text("Transcribing, then sending…", comment: "Voice input: status while a tapped Send waits for speech recognition to finish"))
             } else if isBusy && !canSend {
                 // Stop. When only a sub agent is running, cancelling stops it
@@ -207,7 +198,7 @@ struct ChatSendButton: View {
         // must never stop the next turn. Also clears the flags, which live
         // on this struct and would otherwise re-present the alert the next
         // time the stop button appears.
-        .buttonStyle(ComposerSendPressStyle())
+        .buttonStyle(.plain)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: canSend)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isBusy)
         .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: isWaitingToSendVoice)
@@ -240,16 +231,6 @@ struct ChatSendButton: View {
     /// iOS 26, since a keyboard shortcut on a Menu would open the menu.
     private func actionGlyph(_ icon: PsycheIcon, enabled: Bool = true) -> some View {
         ComposerSendIcon(icon: icon, enabled: enabled)
-    }
-
-    private struct ComposerSendPressStyle: ButtonStyle {
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .opacity(configuration.isPressed ? PsycheMotion.pressedOpacity : 1)
-                .animation(PsycheMotion.resolved(PsycheMotion.quick, reduceMotion: reduceMotion), value: configuration.isPressed)
-        }
     }
 
     @ViewBuilder
@@ -414,24 +395,101 @@ enum StopConfirmPolicy {
 }
 // END StopConfirmPolicy
 
-// MARK: - Shared send glyph
+// MARK: - Composer action
 
-/// Theme-colored horizontal ellipse for the send control, shared by the main
-/// chat composer and group chat rooms so send / queue / stop / round-stop all
-/// keep the same capsule shape instead of morphing circle ↔ ellipse.
-///
-/// Only the solid capsule inside the glass composer carries the accent.
+/// A noninteractive layout reservation for the overlaid action. Text, voice
+/// and attachment states all leave the same space at the lower trailing arc.
+struct ComposerSendSlot: View {
+    var body: some View {
+        Color.clear
+            .frame(width: PsycheComposerGeometry.sendSize.width,
+                   height: PsycheComposerGeometry.sendSize.height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ComposerActionVisibility: EnvironmentKey {
+    static let defaultValue = true
+}
+
+private extension EnvironmentValues {
+    var composerActionVisible: Bool {
+        get { self[ComposerActionVisibility.self] }
+        set { self[ComposerActionVisibility.self] = newValue }
+    }
+}
+
+/// Keep the glass outside the capsule's clipping and glass container. Only
+/// this layer moves. The menu and the field retain their SwiftUI identities.
+struct ComposerSendReveal: ViewModifier {
+    let visible: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func motion(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84)
+    }
+
+    func body(content: Content) -> some View {
+        let diameter = PsycheComposerGeometry.sendSize.height
+        let hit = PsycheMetrics.Composer.buttonHitSize
+        let inset = (PsycheComposerGeometry.baseHeight - hit) / 2
+        PsycheLiquidGlassContainer(spacing: 0) {
+            content
+                .environment(\.composerActionVisible, visible)
+                .frame(width: hit, height: hit)
+                .modifier(PsycheFloatingGlassSurface(shape: Circle().inset(by: (hit - diameter) / 2)))
+                .contentShape(Circle())
+        }
+        .frame(width: hit, height: hit)
+        .scaleEffect(visible || reduceMotion ? 1 : 0.001)
+        .offset(x: visible || reduceMotion ? 0 : diameter * 0.5 - 3)
+        .animation(Self.motion(reduceMotion: reduceMotion), value: visible)
+        .opacity(visible ? 1 : 0)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: visible)
+        .allowsHitTesting(visible)
+        .accessibilityHidden(!visible)
+        .padding(.trailing, inset)
+        .padding(.bottom, inset)
+    }
+}
+
+/// The glyph comes into focus independently of the glass and the microphone.
+/// Apply blur only to the glyph, never to the menu, field, or glass backdrop.
+private struct ComposerActionGlyph: ViewModifier {
+    @Environment(\.composerActionVisible) private var visible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let resting = visible || reduceMotion
+        content
+            .blur(radius: resting ? 0 : 4)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: visible)
+            .offset(x: resting ? 0 : -22, y: resting ? 0 : 18)
+            .animation(ComposerSendReveal.motion(reduceMotion: reduceMotion), value: visible)
+            .frame(width: PsycheMetrics.Composer.buttonHitSize, height: PsycheMetrics.Composer.buttonHitSize)
+            .contentShape(Circle())
+    }
+}
+
+struct ComposerTranscribingIndicator: View {
+    var body: some View {
+        ProgressView()
+            .controlSize(.small)
+            .tint(PsycheColors.iconPrimary)
+            .modifier(ComposerActionGlyph())
+            .accessibilityElement(children: .ignore)
+    }
+}
+
 struct ComposerSendIcon: View {
     let icon: PsycheIcon
     var enabled: Bool = true
 
     var body: some View {
         PsycheIconView(icon, size: PsycheIconMetrics.menu)
-            .foregroundStyle(PsycheColors.glassButtonLabel)
-            .frame(width: PsycheComposerGeometry.sendSize.width,
-                   height: PsycheComposerGeometry.sendSize.height)
-            .background(PsycheColors.glassButtonGold, in: Capsule())
+            .foregroundStyle(PsycheColors.iconPrimary)
             .opacity(enabled ? 1 : PsycheMotion.disabledOpacity)
-            .contentShape(ComposerControlHitShape())
+            .modifier(ComposerActionGlyph())
     }
 }

@@ -387,7 +387,7 @@ private struct TestCard: View {
         VStack(alignment: .leading, spacing: PsycheSpacing.smPlus) {
             HStack(spacing: PsycheSpacing.sm) {
                 PsycheInlineIcon(run.kind.icon)
-                    .foregroundStyle(settingsChrome ? HomeGold.accent : PsycheCategoryTint.blue.color)
+                    .foregroundStyle(PsycheCategoryTint.blue.color)
                     .accessibilityHidden(true)
                 Text(run.kind.title)
                     .font(PsycheTypography.labelLarge)
@@ -410,7 +410,7 @@ private struct TestCard: View {
         }
         .overlay(alignment: .top) {
             if settingsChrome {
-                HomeGold.rule.frame(height: PsycheSpacing.px)
+                PsycheSettingsHairline.dividerColor.frame(height: PsycheSpacing.px)
                     .accessibilityHidden(true)
             }
         }

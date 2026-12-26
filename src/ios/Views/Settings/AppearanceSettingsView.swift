@@ -7,97 +7,6 @@
 
 import SwiftUI
 
-enum SettingsAppearance: Int, CaseIterable {
-    case system = 0, light, dark
-
-    init(mode: Int) {
-        self = Self(rawValue: mode) ?? .system
-    }
-
-    var label: LocalizedStringKey {
-        switch self {
-        case .system: "System"
-        case .light: "Light"
-        case .dark: "Dark"
-        }
-    }
-
-    var icon: PsycheIcon {
-        switch self {
-        case .system: .layers
-        case .light: .sun
-        case .dark: .moon
-        }
-    }
-
-    /// UIKit-backed previews also read the window's interface style.
-    @MainActor
-    static func applyToWindows(_ mode: Int) {
-        let style: UIUserInterfaceStyle = mode == 1 ? .light : mode == 2 ? .dark : .unspecified
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-        for window in scene.windows where window.overrideUserInterfaceStyle != style {
-            window.overrideUserInterfaceStyle = style
-        }
-    }
-}
-
-struct SettingsAppearancePicker: View {
-    @Binding var mode: Int
-    @Namespace private var selection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 0))
-            : AnyLayout(HStackLayout(spacing: 0))
-        let track = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        layout {
-            ForEach(SettingsAppearance.allCases, id: \.rawValue) { option in
-                segment(option)
-            }
-        }
-        .padding(4)
-        .background(PsycheSettingsGold.recess, in: track)
-        .animation(PsycheMotion.resolved(PsycheMotion.house, reduceMotion: reduceMotion), value: mode)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Appearance"))
-    }
-
-    private func segment(_ option: SettingsAppearance) -> some View {
-        let selected = option == SettingsAppearance(mode: mode)
-        let label: LocalizedStringKey = option == .system ? "System Theme" : option.label
-        return Button {
-            if !selected { mode = option.rawValue }
-        } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 5) {
-                    PsycheIconView(option.icon, size: 17)
-                    Text(label)
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                Text(label).multilineTextAlignment(.center)
-            }
-            .font(.subheadline.weight(selected ? .semibold : .regular))
-            .foregroundStyle(selected ? PsycheColors.glassButtonLabel : HomeGold.secondary)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                if selected {
-                    let plate = RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    plate.fill(HomeGold.accent)
-                        .matchedGeometryEffect(id: "appearance", in: selection)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(option.label))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
 private struct LanguageOption: Identifiable {
     let id: String   // language code, "" = system
     let name: String  // native name
@@ -161,7 +70,7 @@ private struct FontScaleRow: View {
                 stepButton(1, icon: .plusCircle, title: "Increase Font Size")
             }
             .fixedSize()
-            .background(PsycheSettingsGold.recess, in: Capsule())
+            .background(PsycheColors.bgSecondary, in: Capsule())
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(label))
@@ -236,18 +145,29 @@ struct AppearanceSettingsView: View {
     }
 
     private var themeSection: some View {
-        PsycheSettingsNovaSection("Appearance") {
-            SettingsMenuPicker("Theme", value: Text(SettingsAppearance(mode: appearanceMode).label), selection: $appearanceMode) {
-                ForEach(SettingsAppearance.allCases, id: \.rawValue) { option in
-                    Text(option.label).tag(option.rawValue)
-                }
+        PsycheSettingsNovaSection {
+            SettingsMenuPicker("Appearance", value: Text(appearanceLabel), selection: $appearanceMode) {
+                Text("System").tag(0)
+                Text("Light").tag(1)
+                Text("Dark").tag(2)
             }
 
             PsycheSettingsNovaDivider()
             languagePicker
         }
-        .onChange(of: appearanceMode) { mode in
-            SettingsAppearance.applyToWindows(mode)
+        .onChange(of: appearanceMode) { _ in
+            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+            windowScene.windows.forEach { window in
+                window.overrideUserInterfaceStyle = appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : .unspecified
+            }
+        }
+    }
+
+    private var appearanceLabel: LocalizedStringKey {
+        switch appearanceMode {
+        case 1: "Light"
+        case 2: "Dark"
+        default: "System"
         }
     }
 

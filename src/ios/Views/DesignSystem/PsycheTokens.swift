@@ -113,10 +113,9 @@ enum PsycheMetrics {
     enum Settings {
         static let sectionGap = PsycheSpacing.xl
         static let pageInset: CGFloat = 22
-        static let iconSize: CGFloat = 28
-        static let iconSpacing: CGFloat = 11
+        static let iconSize: CGFloat = 26
+        static let iconSpacing: CGFloat = 14
         static let lineInset = iconSize + iconSpacing
-        static let compactRowHeight: CGFloat = 52
         static let sectionRadius = PsycheRadius.section
         static let rowMinHeight = PsycheControlHeight.settingsRow
         static let rowPaddingV = PsycheSpacing.lg

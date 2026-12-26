@@ -30,7 +30,7 @@ final class BloubEngine: @unchecked Sendable {
         init(_ style: BloubStyle, _ face: BloubActivity) {
             self.style = style
             self.face = face
-            key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width):\(style.lightParticles)"
+            key = "\(style.shape.rawValue):\(style.expression.rawValue):\(face.rawValue):\(style.ink):\(style.paper):\(style.size):\(style.scale):\(style.border):\(style.width):\(style.lightParticles):\(style.contrastEdge)"
         }
 
         var cached: UIImage? { BloubEngine.cache.object(forKey: key as NSString) }
@@ -75,7 +75,6 @@ final class BloubEngine: @unchecked Sendable {
     }
 
     func render(_ style: BloubStyle, _ face: BloubActivity, time: Double) -> UIImage {
-        guard let frame = frame(style, face, time: time) else { return UIImage() }
         if renderer == nil || rendererSize != style.size || rendererScale != style.scale {
             let format = UIGraphicsImageRendererFormat()
             format.scale = style.scale
@@ -83,6 +82,10 @@ final class BloubEngine: @unchecked Sendable {
             rendererScale = style.scale
             rendererSize = style.size
         }
+        if let motion = OlympusMotion(style, face) {
+            return renderer?.image { motion.draw(in: $0.cgContext, elapsed: time < 0 ? nil : time) } ?? UIImage()
+        }
+        guard let frame = frame(style, face, time: time) else { return UIImage() }
         return renderer?.image { frame.draw(in: $0.cgContext, style: style) } ?? UIImage()
     }
 }

@@ -15,8 +15,8 @@ struct HomeStarStrip: View {
     let onDeleteRoom: (BotRoom) -> Void
     let onToggleRoomPin: (BotRoom) -> Void
     @State private var page = 0
-    @State private var pulse = HomeTemplePulse()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var previousIDs: Set<String> = []
+    @State private var previousCapacity = 1
     @ScaledMetric(relativeTo: .footnote) private var labelHeight: CGFloat = 22
 
     var body: some View {
@@ -28,12 +28,7 @@ struct HomeStarStrip: View {
             let ids = items.map(\.id)
             VStack(spacing: 0) {
                 Color.clear
-                    .frame(height: HomeTempleBackdrop.headroom)
-                    .contentShape(Rectangle())
-                    .onTapGesture { location in
-                        guard !reduceMotion else { return }
-                        pulse = HomeTemplePulse(origin: location)
-                    }
+                    .frame(height: HomeTempleScene.headroom)
                     .accessibilityHidden(true)
                 if count <= 1 {
                     tiles(items[...], width: tileWidth)
@@ -49,7 +44,7 @@ struct HomeStarStrip: View {
                         HStack(spacing: 5) {
                             ForEach(0..<count, id: \.self) { index in
                                 Circle()
-                                    .fill(index == page ? HomeGold.Star.engraving : HomeGold.rule)
+                                    .fill(index == page ? PsycheColors.iconPrimary : HomeGold.rule)
                                     .frame(width: 5, height: 5)
                             }
                         }
@@ -57,47 +52,42 @@ struct HomeStarStrip: View {
                     }
                 }
             }
-            .background(alignment: .top) {
-                HomeTempleBackdrop(pulse: pulse)
-                    .equatable()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            .onAppear {
+                previousIDs = Set(ids)
+                previousCapacity = capacity
             }
-            .onChange(of: page) { _ in
-                if !reduceMotion { pulse = HomeTemplePulse() }
+            .onChange(of: capacity) { newCapacity in
+                page = min(max(0, count - 1), page * previousCapacity / newCapacity)
+                previousCapacity = newCapacity
             }
-            .onChange(of: count) { total in page = min(page, max(0, total - 1)) }
-            .onChange(of: ids) { [previous = ids] current in
-                let existing = Set(previous)
-                if let added = current.firstIndex(where: { !existing.contains($0) }) {
+            .onChange(of: ids) { current in
+                if let added = current.firstIndex(where: { !previousIDs.contains($0) }) {
                     page = added / capacity
                 } else {
                     page = min(page, max(0, count - 1))
                 }
+                previousIDs = Set(current)
             }
         }
-        .frame(height: HomeTempleBackdrop.headroom + HomeDockMetrics.starAvatarSize + labelHeight + 22)
+        .frame(height: HomeTempleScene.headroom + HomeDockMetrics.starAvatarSize + labelHeight + 22)
     }
 
     private func tiles(_ items: ArraySlice<HomeChatItem>, width: CGFloat) -> some View {
         HStack(alignment: .top, spacing: HomeDockMetrics.starTileSpacing) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                let center = Double(items.count - 1) / 2
-                let delay = 0.12 + abs(Double(index) - center) * 0.2
+            ForEach(items) { item in
                 switch item {
-                case .bot(let bot): botTile(bot, width: width, delay: delay)
-                case .room(let room): roomTile(room, width: width, delay: delay)
+                case .bot(let bot): botTile(bot, width: width)
+                case .room(let room): roomTile(room, width: width)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
-    private func botTile(_ bot: BotProfile, width: CGFloat, delay: Double) -> some View {
+    private func botTile(_ bot: BotProfile, width: CGFloat) -> some View {
         let main = bot.isMain || bot.id == BotProfile.defaultMainId
         return HomeStarTile(title: bot.name, width: width, action: { onOpenBot(bot) }) {
-            HomeBotPortrait(bot: bot, status: statusForBot(bot), size: 48)
-                .modifier(HomeMedallion(bot: bot, pulse: pulse.start, delay: delay))
+            HomeBotPortrait(bot: bot, status: statusForBot(bot), size: HomeDockMetrics.starAvatarSize)
                 .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
         }
         .accessibilityIdentifier("home.star." + bot.id)
@@ -111,7 +101,7 @@ struct HomeStarStrip: View {
         }
     }
 
-    private func roomTile(_ room: BotRoom, width: CGFloat, delay: Double) -> some View {
+    private func roomTile(_ room: BotRoom, width: CGFloat) -> some View {
         HomeStarTile(
             title: room.name,
             width: width,
@@ -121,9 +111,8 @@ struct HomeStarStrip: View {
                 room: room,
                 members: memberBots(room),
                 statusForBot: statusForBot,
-                size: 50
+                size: HomeDockMetrics.starAvatarSize
             )
-            .modifier(HomeMedallion(bot: nil, pulse: pulse.start, delay: delay))
             .matchedGeometryEffect(id: HomeChatItem.room(room).id, in: motion)
         }
         .contextMenu {

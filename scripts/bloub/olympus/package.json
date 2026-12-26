@@ -1,0 +1,10 @@
+{
+  "name": "psyche-olympus",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "devDependencies": {
+    "svgpath": "2.6.0"
+  }
+}

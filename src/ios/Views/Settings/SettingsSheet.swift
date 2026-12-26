@@ -48,9 +48,6 @@ struct SettingsSheet<Actions: View>: View {
 
     var body: some View {
         PsycheSettingsScrollPage {
-            SettingsAppearancePicker(mode: $appearanceMode)
-                .padding(.horizontal, -PsycheSpacing.xs)
-                .padding(.bottom, PsycheSpacing.xs)
             everydaySection
             modelSection
             privacySection
@@ -154,9 +151,6 @@ struct SettingsSheet<Actions: View>: View {
         .onChange(of: deepLink.pendingSettingsTarget) { _ in
             applyPendingDeepLink()
         }
-        .onChange(of: appearanceMode) { mode in
-            SettingsAppearance.applyToWindows(mode)
-        }
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
     }
@@ -171,7 +165,7 @@ struct SettingsSheet<Actions: View>: View {
             PsycheIconView(systemName: systemName, size: PsycheIconMetrics.action)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: 44, height: 44)
-                .modifier(HomeGlass(radius: 16))
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: false))
                 .accessibilityHidden(true)
         }
     }
@@ -179,7 +173,7 @@ struct SettingsSheet<Actions: View>: View {
     @ViewBuilder
     private var modelSection: some View {
         PsycheSettingsNovaSection("Models & Services") {
-            PsycheSettingsNovaNavRow("Model Providers", icon: .layers) {
+            PsycheSettingsNovaNavRow("Model Providers", icon: .navProviders) {
                 value(Text(providers.instances.count, format: .number))
                     .accessibilityLabel(Text("\(providers.instances.count) providers"))
             } destination: {
@@ -200,7 +194,7 @@ struct SettingsSheet<Actions: View>: View {
     private var everydaySection: some View {
         PsycheSettingsNovaSection("Everyday Settings") {
             PsycheSettingsNovaNavRow("General", icon: .settings) {
-                value(Text(SettingsAppearance(mode: appearanceMode).label))
+                value(Text(LocalizedStringKey(appearanceMode == 1 ? "Light" : appearanceMode == 2 ? "Dark" : "System")))
             } destination: {
                 AppearanceSettingsView()
             }
@@ -209,7 +203,7 @@ struct SettingsSheet<Actions: View>: View {
                 VoiceSettingsView()
             }
             PsycheSettingsNovaDivider()
-            PsycheSettingsNovaNavRow("Background & Awake", icon: .moon) {
+            PsycheSettingsNovaNavRow("Background & Awake", icon: .sun) {
                 EnhancedBackgroundSettingsView()
             }
         }
@@ -263,8 +257,8 @@ struct SettingsSheet<Actions: View>: View {
 
     private func value(_ text: Text) -> some View {
         text
-            .font(PsycheTypography.bodyMedium)
-            .foregroundStyle(HomeGold.timestamp)
+            .font(PsycheTypography.bodyLarge)
+            .foregroundStyle(PsycheColors.textSecondary)
             .lineLimit(2)
             .multilineTextAlignment(.trailing)
     }
@@ -516,7 +510,7 @@ private struct SettingsListRows: ViewModifier {
                 .listRowInsets(EdgeInsets(top: gap, leading: inset, bottom: gap, trailing: inset))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.visible)
-                .listRowSeparatorTint(PsycheSettingsGold.separator)
+                .listRowSeparatorTint(PsycheSettingsPalette.separator)
         } else {
             let shape = RoundedRectangle(cornerRadius: PsycheSettingsHairline.capsuleRadius, style: .continuous)
             content
@@ -583,11 +577,9 @@ struct SettingsNovaEditorActions: View {
 
 struct SettingsNovaDisclosure: View {
     var systemImage = "chevron.forward"
-    @Environment(\.isPsycheSettings) private var settings
-
     var body: some View {
-        PsycheIconView(systemName: systemImage, size: settings ? 14 : 16)
-            .foregroundStyle(settings ? HomeGold.timestamp.opacity(0.82) : PsycheColors.iconDisclosure.opacity(0.75))
+        PsycheIconView(systemName: systemImage, size: 16)
+            .foregroundStyle(PsycheColors.iconDisclosure.opacity(0.75))
             .accessibilityHidden(true)
     }
 }
@@ -602,7 +594,7 @@ struct SettingsNavBarChromeModifier: ViewModifier {
             content
         } else {
             content
-                .toolbarBackground(Color(uiColor: HomeGold.canvasUI), for: .navigationBar)
+                .toolbarBackground(PsycheColors.bgCanvas, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
         }
     }
@@ -612,7 +604,6 @@ struct SettingsNavBarChromeModifier: ViewModifier {
 /// The title is a sibling, so opening the menu cannot resize or lift it.
 struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.isPsycheSettings) private var settings
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey?
     let value: Text
@@ -651,7 +642,7 @@ struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
             } label: {
                 HStack(spacing: PsycheSpacing.xs) {
                     value.lineLimit(2).multilineTextAlignment(.trailing)
-                        .foregroundStyle(settings ? HomeGold.secondary : PsycheColors.textPrimary)
+                        .foregroundStyle(PsycheColors.textPrimary)
                         .fixedSize(horizontal: subtitle != nil, vertical: true)
                     SettingsNovaDisclosure(systemImage: "chevron.up.chevron.down")
                 }
@@ -667,7 +658,7 @@ struct SettingsMenuPicker<Selection: Hashable, Options: View>: View {
         .font(PsycheTypography.bodyLarge)
         .foregroundStyle(PsycheColors.textPrimary)
         .frame(maxWidth: .infinity,
-               minHeight: settings ? PsycheMetrics.Settings.compactRowHeight : PsycheControlHeight.settingsRow,
+               minHeight: PsycheControlHeight.settingsRow,
                alignment: .leading)
     }
 }

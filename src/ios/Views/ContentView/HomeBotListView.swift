@@ -8,7 +8,7 @@ import SwiftUI
 import UIKit
 
 enum HomeDockMetrics {
-    static let pillHeight: CGFloat = 44
+    static let pillHeight: CGFloat = 56
     static let topBarControlSize: CGFloat = 44
     static let topBarInsetHeight: CGFloat = 56
     static let rowInset: CGFloat = 20
@@ -96,6 +96,7 @@ extension ContentView {
                 focused: searchFocused,
                 clearance: $homeDockClearance,
                 dock: HomeBottomSearchDock(
+                    concentricEdgeInset: restingInset,
                     controls: homeControls,
                     externalFocused: $searchFocused,
                     onOpenInbox: { openInbox() },
@@ -149,11 +150,12 @@ extension ContentView {
     private var homeProfileButton: some View {
         Button(action: presentSettings) {
             PsycheIconView(systemName: "gearshape", size: PsycheIconMetrics.action)
-                .foregroundStyle(HomeGold.ink)
+                .foregroundStyle(HomeGold.onGlass)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .modifier(HomeGlass(radius: 16))
+        .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         .accessibilityIdentifier("home.settings")
         .accessibilityLabel(Text("Settings"))
     }
@@ -174,9 +176,9 @@ extension ContentView {
             PsycheIconView(systemName: "plus", size: PsycheIconMetrics.action)
                 .foregroundStyle(HomeGold.onGlass)
                 .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
-                .modifier(HomeGlass(radius: 16))
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
-        .buttonStyle(PsychePressableButtonStyle())
+        .buttonStyle(.plain)
         .frame(width: HomeDockMetrics.topBarControlSize, height: HomeDockMetrics.topBarControlSize)
         .accessibilityIdentifier("home.create")
         .accessibilityLabel(Text("Create"))
@@ -418,6 +420,7 @@ private struct HomeBotListScrollBody: View {
                 reader.scrollTo("home.roster.start", anchor: .top)
             }
         }
+        .modifier(HomeTempleScene(visible: !isSearching && !result.stars.isEmpty, topInset: topInset))
         .onReceive(NotificationCenter.default.publisher(for: .botRoutinesDidChange).receive(on: RunLoop.main)) { _ in
             routineRevision &+= 1
         }
@@ -542,6 +545,7 @@ private struct HomeBottomSearchDock: View {
         static let gap: CGFloat = 10
     }
 
+    let concentricEdgeInset: CGFloat
     @ObservedObject var controls: HomeListControls
     @Binding var externalFocused: Bool
     @FocusState private var fieldFocused: Bool
@@ -554,11 +558,21 @@ private struct HomeBottomSearchDock: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            dockRow(availableWidth: geo.size.width)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        // The text field and inbox must have disjoint layout and hit regions,
+        // including while the keyboard is changing the hosting view's position.
+        HStack(spacing: Layout.gap) {
+            searchCapsule
+                .frame(maxWidth: .infinity)
+            if !isSearchExpanded {
+                inboxButton
+                    .fixedSize()
+                    .transition(.opacity)
+            }
         }
         .frame(height: HomeDockMetrics.pillHeight)
+        .padding(.horizontal, concentricEdgeInset)
+        .animation(PsycheMotion.resolved(.easeInOut(duration: 0.24), reduceMotion: reduceMotion),
+                   value: isSearchExpanded)
         .onChange(of: fieldFocused) { focused in
             externalFocused = focused
         }
@@ -566,43 +580,23 @@ private struct HomeBottomSearchDock: View {
             if fieldFocused != focused { fieldFocused = focused }
         }
     }
-    private func dockRow(availableWidth: CGFloat) -> some View {
-        let rowWidth = max(0, availableWidth - 2 * PsycheSpacing.lg)
-        let collapsedSearchWidth = max(0, rowWidth - HomeDockMetrics.pillHeight - Layout.gap)
-        let searchWidth = isSearchExpanded ? rowWidth : collapsedSearchWidth
-
-        return ZStack(alignment: .leading) {
-            inboxButton
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .opacity(isSearchExpanded ? 0 : 1)
-                .allowsHitTesting(!isSearchExpanded)
-                .accessibilityHidden(isSearchExpanded)
-                .animation(PsycheMotion.resolved(.easeOut(duration: 0.12), reduceMotion: reduceMotion),
-                           value: isSearchExpanded)
-            searchCapsule
-                .frame(width: searchWidth, height: HomeDockMetrics.pillHeight)
-                .animation(PsycheMotion.resolved(.easeInOut(duration: 0.24), reduceMotion: reduceMotion),
-                           value: isSearchExpanded)
-        }
-        .frame(width: rowWidth, height: HomeDockMetrics.pillHeight)
-        .frame(maxWidth: .infinity)
-    }
 
     private var inboxButton: some View {
         Button(action: onOpenInbox) {
             PsycheIconView(systemName: "tray", size: PsycheIconMetrics.action)
                 .foregroundStyle(HomeGold.onGlass)
                 .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
-                .modifier(HomeGlass(radius: 16))
+                .contentShape(Circle())
+                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
         }
-        .buttonStyle(PsychePressableButtonStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel(Text("Inbox"))
         .accessibilityIdentifier("home.inbox")
     }
 
     private var searchCapsule: some View {
         HStack(spacing: PsycheSpacing.sm) {
-            PsycheIconView(systemName: "magnifyingglass", size: PsycheIconMetrics.menu)
+            PsycheIconView(systemName: "magnifyingglass", size: PsycheIconMetrics.action)
                 .foregroundStyle(HomeGold.onGlass)
                 .accessibilityHidden(true)
                 .onTapGesture {
@@ -610,9 +604,9 @@ private struct HomeBottomSearchDock: View {
                 }
 
             TextField("Search", text: $controls.searchText)
-                .font(.body)
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(HomeGold.ink)
-                .tint(HomeGold.accent)
+                .tint(HomeGold.onGlass)
                 .focused($fieldFocused)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("home.search")

@@ -591,12 +591,11 @@ private struct BrowserAddressBarIcon: View {
 
 // MARK: - Agent Browsing Overlay
 
-/// Breathing-light overlay shown when the agent is controlling the browser.
+/// Overlay shown when the agent is controlling the browser.
 /// Blocks all user interaction on the webview while providing a visual cue.
 private struct AgentBrowsingOverlay: View {
     var onTakeover: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var breathing = false
 
     var body: some View {
@@ -604,50 +603,34 @@ private struct AgentBrowsingOverlay: View {
             // Semi-transparent backdrop that blocks touches
             PsycheColors.bgScrim
 
-            // Centered indicator with breathing glow
+            // The indicator pulses while the browser is in use.
             HStack(spacing: PsycheSpacing.md) {
                 Circle()
                     .fill(PsycheColors.streamingHighlight)
                     .frame(width: PsycheSpacing.sm, height: PsycheSpacing.sm)
                     .opacity(!reduceMotion && breathing ? 1.0 : 0.65)
-                    .shadow(
-                        color: PsycheColors.streamingHighlight.opacity(!reduceMotion && breathing ? 0.8 : 0),
-                        radius: !reduceMotion && breathing ? 8 : 0
-                    )
                     .accessibilityHidden(true)
 
                 Text("Psyche is browsing")
                     .font(PsycheTypography.labelLarge)
-                    .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                    .foregroundStyle(PsycheColors.textPrimary)
 
                 if let onTakeover {
                     Divider()
                         .frame(height: 14)
-                        .overlay(PsycheColors.interactivePrimaryLabel.opacity(0.3))
+                        .overlay(PsycheColors.separator.opacity(0.65))
 
                     Button("Takeover") {
                         onTakeover()
                     }
                     .font(PsycheTypography.labelLarge)
-                    .foregroundStyle(PsycheColors.textAccent)
+                    .foregroundStyle(PsycheColors.textPrimary)
                     .buttonStyle(PsychePressableButtonStyle())
                 }
             }
             .padding(.horizontal, PsycheSpacing.xl)
             .padding(.vertical, PsycheSpacing.md)
-            .background(
-                Capsule()
-                    .fill(
-                        reduceTransparency
-                            ? PsycheColors.interactivePrimaryBg
-                            : PsycheColors.interactivePrimaryBg.opacity(0.88)
-                    )
-            )
-            .overlay {
-                Capsule()
-                    .strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
-            }
+            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: false))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle()) // capture all touches

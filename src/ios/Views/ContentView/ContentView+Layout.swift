@@ -50,29 +50,6 @@ extension ContentView {
     var homeNavigationLayout: some View {
         NavigationStack(path: $navigationPath) {
             homeListHost
-                .allowsHitTesting(!showHomeInbox)
-                .accessibilityHidden(showHomeInbox)
-                .overlay {
-                    HomeInboxPresentation(
-                        isPresented: showHomeInbox,
-                        sessions: sessions,
-                        onDismiss: { showHomeInbox = false },
-                        onOpenBot: { botId in
-                            guard let bot = botStore.bot(id: botId) else { return }
-                            showHomeInbox = false
-                            openBot(bot)
-                        },
-                        onOpenRoom: { roomId in
-                            showHomeInbox = false
-                            openRoom(roomId)
-                        },
-                        onOpenSession: { sessionId in
-                            showHomeInbox = false
-                            switchToSession(sessionId, animated: true)
-                        }
-                    )
-                    .allowsHitTesting(showHomeInbox)
-                }
                 .onChange(of: navigationPath.count) { _ in
                     if !navigationPath.isEmpty { showHomeInbox = false }
                 }
@@ -83,6 +60,29 @@ extension ContentView {
                 .navigationDestination(for: HomeNavRoute.self) { route in
                     homeNavDestination(route)
                 }
+        }
+        .allowsHitTesting(!showHomeInbox)
+        .accessibilityHidden(showHomeInbox)
+        .overlay {
+            HomeInboxPresentation(
+                isPresented: showHomeInbox,
+                sessions: sessions,
+                onDismiss: { showHomeInbox = false },
+                onOpenBot: { botId in
+                    guard let bot = botStore.bot(id: botId) else { return }
+                    showHomeInbox = false
+                    openBot(bot)
+                },
+                onOpenRoom: { roomId in
+                    showHomeInbox = false
+                    openRoom(roomId)
+                },
+                onOpenSession: { sessionId in
+                    showHomeInbox = false
+                    switchToSession(sessionId, animated: true)
+                }
+            )
+            .allowsHitTesting(showHomeInbox)
         }
         .appFontScale()
         .overlay {

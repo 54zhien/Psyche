@@ -349,10 +349,10 @@ struct ServerPackageListView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSettings ? Color(uiColor: HomeGold.canvasUI) : PsycheColors.bgCanvas)
+            .background(PsycheColors.bgCanvas)
 
             Rectangle()
-                .fill(isSettings ? PsycheSettingsGold.separator : PsycheSettingsHairline.dividerColor)
+                .fill(isSettings ? PsycheSettingsPalette.separator : PsycheSettingsHairline.dividerColor)
                 .frame(height: 0.5)
         }
     }

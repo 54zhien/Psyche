@@ -617,12 +617,12 @@ struct StorageManagementView: View {
                 .foregroundStyle(PsycheColors.textSecondary)
 
                 Capsule()
-                    .fill(isSettings ? PsycheSettingsGold.recess : PsycheColors.bgUserBubble)
+                    .fill(isSettings ? PsycheSettingsPalette.recess : PsycheColors.bgUserBubble)
                     .frame(height: 10)
                     .overlay(alignment: .leading) {
                         GeometryReader { proxy in
                             Capsule()
-                                .fill(isSettings ? PsycheSettingsGold.control : PsycheColors.textPrimary)
+                                .fill(PsycheColors.textPrimary)
                                 .frame(width: proxy.size.width * CGFloat(fraction))
                         }
                     }
@@ -950,7 +950,7 @@ struct StorageManagementView: View {
             }
         }
         .padding(.vertical, PsycheSpacing.xs)
-        .background(isSettings ? Color(uiColor: HomeGold.canvasUI) : PsycheColors.bgCanvas)
+        .background(PsycheColors.bgCanvas)
     }
 
     private func confirm(_ action: StorageManagementViewModel.SessionAction, _ ids: [String]) {

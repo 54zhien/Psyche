@@ -247,7 +247,7 @@ struct PsycheVideoFullscreenPlayer: View {
                                 .foregroundStyle(ChatColors.primaryText)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Circle())
-                                .background(.ultraThinMaterial, in: Circle())
+                                .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                         }
 
                         Spacer()
@@ -274,7 +274,7 @@ struct PsycheVideoFullscreenPlayer: View {
                             .foregroundStyle(ChatColors.primaryText)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
-                            .background(.ultraThinMaterial, in: Circle())
+                            .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                         }
                         .disabled(saveStatus == .saving || saveStatus == .saved)
 
@@ -287,7 +287,7 @@ struct PsycheVideoFullscreenPlayer: View {
                                 .foregroundStyle(ChatColors.primaryText)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Circle())
-                                .background(.ultraThinMaterial, in: Circle())
+                                .modifier(PsycheFloatingGlassSurface(shape: Circle()))
                         }
                     }
                     .padding(.horizontal)

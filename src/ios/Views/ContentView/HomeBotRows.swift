@@ -19,7 +19,7 @@ struct HomeConversationHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .layoutPriority(1)
 
-            LinearGradient(colors: [HomeGold.accent.opacity(0.7), HomeGold.accent.opacity(0)],
+            LinearGradient(colors: [HomeGold.rule, HomeGold.rule.opacity(0)],
                            startPoint: .leading, endPoint: .trailing)
                 .frame(height: 1 / displayScale)
                 .accessibilityHidden(true)
@@ -34,7 +34,7 @@ struct HomeConversationHeader: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    PsycheIconView(systemName: "slider.horizontal.3", size: 17)
+                    PsycheIconView(systemName: "slider.horizontal.3", size: PsycheIconMetrics.action)
                         .foregroundStyle(HomeGold.ink)
                     if controls.filter != nil {
                         Circle()
@@ -43,14 +43,12 @@ struct HomeConversationHeader: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .frame(width: 50, height: 32)
+                .frame(width: controls.filter == nil ? 44 : 56, height: 44)
+                .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                 .animation(PsycheMotion.resolved(.easeInOut(duration: 0.18), reduceMotion: reduceMotion),
                            value: controls.filter != nil)
-                .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: true))
-                .frame(height: 44)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(PsychePressableButtonStyle())
+            .buttonStyle(.plain)
             .accessibilityLabel(Text("Filter"))
             .accessibilityValue(controls.filter.map { Text($0.title) } ?? Text(verbatim: ""))
             .accessibilityIdentifier("home.filter")
@@ -197,9 +195,8 @@ struct HomeBotListRow: View {
     }
 
     private var avatar: some View {
-        HomeBotPortrait(bot: bot, status: status, size: 36)
+        HomeBotPortrait(bot: bot, status: status, size: HomeDockMetrics.rowAvatarSize)
             .frame(width: HomeDockMetrics.rowAvatarSize, height: HomeDockMetrics.rowAvatarSize)
-            .background { HomePortraitDisc(bot: bot) }
             .matchedGeometryEffect(id: HomeChatItem.bot(bot).id, in: motion)
     }
 }
@@ -465,7 +462,6 @@ struct HomeHistoryResults: View {
             HStack(spacing: 12) {
                 PsycheIconView(systemName: "bubble.left", size: 21)
                     .frame(width: 40, height: 40)
-                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(PsycheSettingsHairline.strokeColor))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(verbatim: title(for: hit) ?? "").font(.body.weight(.medium)).lineLimit(1)

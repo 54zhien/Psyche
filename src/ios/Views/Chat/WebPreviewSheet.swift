@@ -716,6 +716,11 @@ struct PsycheSafariView: View {
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
 
     @State private var showShareSheet: Bool = false
+    private let menuDiameter: CGFloat = 44
+
+    private var menuEdgeInset: CGFloat {
+        PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: menuDiameter)
+    }
 
     init(url: URL, localFile: Bool, sessionId: String? = nil, onCollapse: (() -> Void)? = nil) {
         _holder = StateObject(wrappedValue: WebViewHolder(url: url, localFile: localFile, sessionId: sessionId))
@@ -754,8 +759,8 @@ struct PsycheSafariView: View {
             // four immersive actions (exit fullscreen, reload, share,
             // close).
             menuButton
-                .padding(.trailing, 18)
-                .padding(.bottom, 18) // clears the home-indicator gutter
+                .padding(.trailing, menuEdgeInset)
+                .padding(.bottom, max(0, menuEdgeInset - PsycheDisplayGeometry.bottomSafeAreaInset))
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
@@ -802,9 +807,10 @@ struct PsycheSafariView: View {
         } label: {
             PsycheIconView(systemName: "ellipsis")
                 .foregroundStyle(PsycheColors.iconPrimary)
-                .frame(width: 44, height: 44)
+                .frame(width: menuDiameter, height: menuDiameter)
                 .modifier(PsycheFloatingGlassSurface(shape: Circle()))
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("More")
     }
 
