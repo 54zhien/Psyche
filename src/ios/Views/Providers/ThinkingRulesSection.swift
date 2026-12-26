@@ -126,8 +126,7 @@ struct ThinkingRulesSection: View {
                 }
             } label: {
                 HStack(spacing: PsycheSpacing.xsPlus) {
-                    PsycheIconView(systemName: "lock.fill")
-                        .font(PsycheTypography.bodySmall)
+                    PsycheIconView(systemName: "lock.fill", size: PsycheIconMetrics.compact)
                         .foregroundStyle(PsycheColors.iconSecondary)
                         .accessibilityHidden(true)
                     Text("Default rules")
@@ -201,8 +200,7 @@ struct ThinkingRulesSection: View {
                         .font(isBuiltIn ? PsycheTypography.bodyMedium : PsycheTypography.bodyLarge)
                         .foregroundStyle(PsycheColors.textPrimary)
                     if isBuiltIn {
-                        PsycheIconView(systemName: "lock.fill")
-                            .font(PsycheTypography.labelSmall)
+                        PsycheIconView(systemName: "lock.fill", size: PsycheIconMetrics.compact)
                             .foregroundStyle(PsycheColors.iconTertiary)
                             .accessibilityHidden(true)
                     }
@@ -218,7 +216,6 @@ struct ThinkingRulesSection: View {
             }
             Spacer()
             PsycheIconView(systemName: "chevron.right")
-                .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                 .foregroundStyle(PsycheColors.iconDisclosure)
                 .accessibilityHidden(true)
         }

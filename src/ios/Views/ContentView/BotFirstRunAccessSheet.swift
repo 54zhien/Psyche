@@ -105,7 +105,7 @@ struct BotFirstRunAccessSheet: View {
             access = value
         } label: {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: access == value ? "largecircle.fill.circle" : "circle")
+                PsycheInlineIcon(access == value ? "largecircle.fill.circle" : "circle", size: PsycheIconMetrics.menu)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: title).foregroundStyle(.primary)
                     Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary)

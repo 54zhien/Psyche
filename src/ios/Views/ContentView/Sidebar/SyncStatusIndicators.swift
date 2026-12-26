@@ -25,8 +25,7 @@ struct PulseRotateIcon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        PsycheIconView(systemName: "arrow.triangle.2.circlepath")
-            .font(.system(size: 11, weight: .semibold))
+        PsycheIconView(systemName: "arrow.triangle.2.circlepath", size: PsycheIconMetrics.badge)
             .foregroundStyle(PsycheColors.textSecondary)
             .rotationEffect(.degrees(reduceMotion ? 0 : rotation))
             .accessibilityLabel(Text("iCloud Sync"))
@@ -72,8 +71,7 @@ struct ForceSyncToastBanner: View {
     let text: String
     var body: some View {
         HStack(spacing: PsycheSpacing.smPlus) {
-            PsycheIconView(systemName: "icloud.and.arrow.up")
-                .font(.system(size: 14, weight: .semibold))
+            PsycheIconView(systemName: "icloud.and.arrow.up", size: PsycheIconMetrics.badge)
                 .foregroundStyle(PsycheColors.textSecondary)
                 .accessibilityHidden(true)
             Text(text)

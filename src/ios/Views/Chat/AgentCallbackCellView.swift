@@ -295,8 +295,7 @@ struct AgentCallbackCellView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            PsycheIconView(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
+            PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.badge)
                 .foregroundStyle(ChatColors.tertiaryText)
         }
         .padding(.horizontal, 12)

@@ -341,7 +341,7 @@ private struct RoomAttachmentFileRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: PsycheSpacing.sm) {
-            PsycheFileTypeIconView(fileName: attachment.fileName, size: 26)
+            PsycheFileTypeIconView(fileName: attachment.fileName)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(verbatim: displayName)

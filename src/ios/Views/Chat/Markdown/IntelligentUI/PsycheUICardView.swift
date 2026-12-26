@@ -14,9 +14,9 @@ struct PsycheUICardView: View {
 
     private var symbol: String {
         switch card.kind {
-        case .comparison: "rectangle.split.3x1"
-        case .chart: "chart.bar.xaxis"
-        case .checklist: "checklist"
+        case .comparison: "tablecells"
+        case .chart: "chart.bar"
+        case .checklist: "checkmark.square.fill"
         case .calculator: "slider.horizontal.3"
         case .knowledge: "book"
         }
@@ -46,8 +46,7 @@ struct PsycheUICardView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol)
-                .font(.headline)
+            PsycheInlineIcon(symbol, size: PsycheIconMetrics.action, relativeTo: .headline)
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 30, height: 30)
                 .accessibilityHidden(true)
@@ -60,8 +59,7 @@ struct PsycheUICardView: View {
                 state = .init()
                 copiedItem = nil
             } label: {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(.subheadline.weight(.semibold))
+                PsycheIconView(systemName: "arrow.counterclockwise", size: PsycheIconMetrics.menu)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -149,8 +147,7 @@ struct PsycheUICardView: View {
                                     .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
-                            Image(systemName: state.expanded.contains(index) ? "chevron.up" : "chevron.down")
-                                .font(.caption.weight(.semibold))
+                            PsycheIconView(systemName: state.expanded.contains(index) ? "chevron.up" : "chevron.down")
                                 .foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
                         }
@@ -176,7 +173,7 @@ struct PsycheUICardView: View {
                                 if copiedItem == index { Text("Copied") }
                                 else { Text("Copy follow-up") }
                             } icon: {
-                                Image(systemName: copiedItem == index ? "checkmark" : "doc.on.doc")
+                                PsycheIconView(copiedItem == index ? .check : .copy, size: PsycheIconMetrics.compact)
                             }
                                 .font(.caption.weight(.semibold))
                         }
@@ -200,7 +197,7 @@ struct PsycheUICardView: View {
             Button("Lowest first") { changeComparison(sort: 1, filtered: comparisonFiltered) }
             Button("Highest first") { changeComparison(sort: 2, filtered: comparisonFiltered) }
         } label: {
-            Label("Sort", systemImage: "arrow.up.arrow.down")
+            PsycheLabel("Sort", systemName: "arrow.up.arrow.down")
                 .font(.subheadline.weight(.medium))
         }
         .accessibilityIdentifier("\(prefix)-sort")
@@ -301,7 +298,7 @@ struct PsycheUICardView: View {
                             Text(verbatim: quantity(value, unit: card.unit)).monospacedDigit()
                         }
                         if state.selection == index {
-                            Image(systemName: "checkmark").font(.caption).accessibilityHidden(true)
+                            PsycheIconView(.check, size: PsycheIconMetrics.compact).accessibilityHidden(true)
                         }
                     }
                     .font(.subheadline)
@@ -330,8 +327,7 @@ struct PsycheUICardView: View {
                     else { state.checked.insert(index) }
                 } label: {
                     HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: state.checked.contains(index) ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
+                        PsycheInlineIcon(state.checked.contains(index) ? "checkmark.circle.fill" : "circle", size: PsycheIconMetrics.menu, relativeTo: .title3)
                             .foregroundStyle(state.checked.contains(index) ? Color.accentColor : Color.secondary)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
@@ -437,8 +433,7 @@ struct PsycheUICardView: View {
         Button {
             setParameter(index, to: parameterValues[index] + amount)
         } label: {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
+            PsycheIconView(amount > 0 ? .plusCircle : .minusCircle)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -465,8 +460,7 @@ struct PsycheUICardView: View {
                             Text(verbatim: item.label)
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: state.expanded.contains(index) ? "chevron.up" : "chevron.down")
-                                .font(.caption.weight(.semibold))
+                            PsycheIconView(systemName: state.expanded.contains(index) ? "chevron.up" : "chevron.down")
                                 .foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
                         }
@@ -494,7 +488,7 @@ struct PsycheUICardView: View {
                         state.answer = index
                     } label: {
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: state.answer == index ? "largecircle.fill.circle" : "circle")
+                            PsycheInlineIcon(state.answer == index ? "largecircle.fill.circle" : "circle", size: PsycheIconMetrics.menu)
                                 .foregroundStyle(state.answer == index ? Color.accentColor : Color.secondary)
                                 .accessibilityHidden(true)
                             Text(verbatim: quiz.choices[index])
@@ -513,7 +507,7 @@ struct PsycheUICardView: View {
                         if answer == quiz.answer { Text("Correct") }
                         else { Text("Try again") }
                     } icon: {
-                        Image(systemName: answer == quiz.answer ? "checkmark.circle" : "arrow.counterclockwise")
+                        PsycheInlineIcon(answer == quiz.answer ? "checkmark.circle" : "arrow.counterclockwise", relativeTo: .subheadline)
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(answer == quiz.answer ? Color.accentColor : Color.secondary)

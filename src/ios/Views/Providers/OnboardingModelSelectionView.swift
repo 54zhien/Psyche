@@ -286,8 +286,7 @@ struct OnboardingModelSelectionView: View {
                         )
                         .frame(width: PsycheSpacing.xxl, height: PsycheSpacing.xxl)
                     if isSelected {
-                        PsycheIconView(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
+                        PsycheIconView(systemName: "checkmark", size: PsycheIconMetrics.badge)
                             .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                     }
                 }

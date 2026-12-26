@@ -70,7 +70,7 @@ struct RemoteChatImage<Content: View>: View {
             Button {
                 approvedURL = url
             } label: {
-                Label(AppLocalized("Load image") + " · " + (url.host ?? ""), systemImage: "photo")
+                PsycheLabel(AppLocalized("Load image") + " · " + (url.host ?? ""), icon: .photo)
                     .lineLimit(2)
             }
         } else if ChatImageLoader.isRemote(url) {

@@ -456,8 +456,7 @@ private struct BackupRunningIndicator: View {
         TimelineView(.animation) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             let turns = t / Self.secondsPerTurn
-            PsycheIconView(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 13, weight: .semibold))
+            PsycheIconView(systemName: "arrow.triangle.2.circlepath", size: PsycheIconMetrics.badge)
                 .foregroundStyle(.white)
                 .rotationEffect(.degrees(turns.truncatingRemainder(dividingBy: 1) * 360))
         }
@@ -478,8 +477,7 @@ struct BackupHistoryRow: View {
             if record.status == .running {
                 BackupRunningIndicator()
             } else {
-                PsycheIconView(systemName: Self.statusIcon(record.status), size: 13)
-                    .font(.system(size: 13, weight: .semibold))
+                PsycheIconView(systemName: Self.statusIcon(record.status), size: PsycheIconMetrics.badge)
                     .foregroundStyle(.white)
                     .frame(width: 28, height: 28)
                     .background(Self.statusColour(record.status),

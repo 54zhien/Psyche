@@ -724,8 +724,7 @@ struct InlineVoiceInputView: View {
             // decides; this pill only states the last error.
             if let error = viewModel.transcribeError {
                 HStack(spacing: 5) {
-                    PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10))
+                    PsycheIconView(systemName: "exclamationmark.triangle.fill", size: PsycheIconMetrics.badge)
                         .foregroundStyle(PsycheColors.statusWarningText)
                     Text(error)
                         .font(PsycheTypography.labelSmall)
@@ -934,8 +933,7 @@ struct InlineVoiceInputView: View {
                     .font(PsycheTypography.labelMedium)
                     .foregroundStyle(PsycheColors.textPrimary)
                     .lineLimit(1)
-                PsycheIconView(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                PsycheIconView(systemName: "chevron.up.chevron.down", size: PsycheIconMetrics.badge)
                     .foregroundStyle(PsycheColors.iconDisclosure)
             }
             .padding(.horizontal, PsycheSpacing.smPlus)
@@ -967,8 +965,7 @@ struct InlineVoiceInputView: View {
         } label: {
             // Globe-only, like the keyboard's language switch key. Matches the
             // other controls: black fill, white icon, subtle border.
-            PsycheIconView(systemName: "globe")
-                .font(.system(size: 16, weight: .medium))
+            PsycheIconView(systemName: "globe", size: PsycheIconMetrics.action)
                 .modifier(ComposerSecondaryControlSurface())
         }
         .accessibilityLabel(Text("Recognition language: \(VoiceLanguages.option(for: viewModel.language).label)", comment: "Inline voice language switch"))
@@ -1021,8 +1018,7 @@ struct InlineVoiceInputView: View {
                 if isCorrecting {
                     ProgressView().controlSize(.small)
                 } else {
-                    PsycheIconView(systemName: "sparkles")
-                        .font(.system(size: 16, weight: .medium))
+                    PsycheIconView(systemName: "sparkles", size: PsycheIconMetrics.compact)
                 }
             }
             .modifier(ComposerSecondaryControlSurface(isActive: true))
@@ -1192,12 +1188,10 @@ struct InlineVoiceInputView: View {
                     )
                 default:
                     if showCancelIcon {
-                        PsycheIconView(systemName: "xmark")
-                            .font(.system(size: expanded ? 22 : 16, weight: .semibold))
+                        PsycheIconView(systemName: "xmark", size: expanded ? PsycheIconMetrics.action : PsycheIconMetrics.compact)
                             .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
                     } else {
-                        PsycheIconView(systemName: "mic.fill")
-                            .font(.system(size: expanded ? 24 : 18, weight: .medium))
+                        PsycheIconView(systemName: "mic.fill", size: expanded ? PsycheIconMetrics.prominent : PsycheIconMetrics.inline)
                             .foregroundStyle(viewModel.isTranscribing ? .black : PsycheColors.iconPrimary)
                     }
                 }

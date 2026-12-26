@@ -613,8 +613,7 @@ struct ToolGroupRowView: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 5) {
-                PsycheIconView(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.badge)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 Text(title)
                 if let durationText {

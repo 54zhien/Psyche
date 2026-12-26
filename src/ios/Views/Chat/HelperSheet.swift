@@ -185,7 +185,6 @@ struct HelperTranscriptPage: View {
                         dismiss()
                     } label: {
                         PsycheIconView(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
                     }
                     .accessibilityLabel(AppLocalized("Close"))
                 }

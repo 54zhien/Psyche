@@ -203,8 +203,7 @@ struct ChatMessageRow: View {
                             showCompactSummary = true
                         }
                     } label: {
-                        PsycheIconView(systemName: "info.circle")
-                            .font(.system(size: 12))
+                        PsycheIconView(systemName: "info.circle", size: PsycheIconMetrics.badge)
                     }
                     .buttonStyle(.plain)
                 }

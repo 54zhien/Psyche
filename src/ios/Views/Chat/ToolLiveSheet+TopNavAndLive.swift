@@ -10,8 +10,7 @@ extension ToolLiveSheet {
         VStack(spacing: 0) {
             HStack {
                 Button { dismiss() } label: {
-                    PsycheIconView(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                    PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.inline)
                         .foregroundStyle(ChatColors.primaryText)
                         .frame(width: 32, height: 32)
                         .background(ChatColors.secondaryBg)
@@ -38,8 +37,7 @@ extension ToolLiveSheet {
                         ZStack {
                             PsycheIconView(systemName: "hand.point.up.left", size: 13)
                                 .offset(x: -2, y: -1)
-                            PsycheIconView(systemName: "globe")
-                                .font(.system(size: 8, weight: .bold))
+                            PsycheIconView(systemName: "globe", size: PsycheIconMetrics.decoration)
                                 .offset(x: 5, y: 5)
                         }
                         .foregroundStyle(ChatColors.primaryText)
@@ -143,8 +141,7 @@ extension ToolLiveSheet {
                                 }
                             }
                         } label: {
-                            PsycheIconView(systemName: "arrow.clockwise")
-                                .font(.system(size: 14, weight: .semibold))
+                            PsycheIconView(systemName: "arrow.clockwise", size: PsycheIconMetrics.inline)
                                 .foregroundStyle(HelperAccent.color)
                                 .frame(width: 32, height: 32)
                                 .background(ChatColors.secondaryBg)
@@ -466,8 +463,7 @@ extension ToolLiveSheet {
                         VStack(spacing: 0) {
                             // Title bar
                             HStack(spacing: 6) {
-                                PsycheIconView(systemName: "globe")
-                                    .font(.system(size: 12))
+                                PsycheIconView(systemName: "globe", size: PsycheIconMetrics.badge)
                                     .foregroundStyle(Color(UIColor.secondaryLabel))
                                 Text("Result")
                                     .font(.system(size: 13, weight: .medium))
@@ -547,8 +543,7 @@ extension ToolLiveSheet {
                     VStack(spacing: 0) {
                         // Title bar
                         HStack(spacing: 6) {
-                            PsycheIconView(systemName: "globe")
-                                .font(.system(size: 12))
+                            PsycheIconView(systemName: "globe", size: PsycheIconMetrics.badge)
                                 .foregroundStyle(Color(UIColor.secondaryLabel))
                             Text("Result")
                                 .font(.system(size: 13, weight: .medium))
@@ -672,8 +667,7 @@ extension ToolLiveSheet {
     /// Minimal info stub for file_read in snapshot view — avoids duplicating content already shown in chat.
     private func fileReadInfoView(fileName: String, charCount: Int) -> some View {
         HStack(spacing: 6) {
-            PsycheIconView(systemName: "doc.text")
-                .font(.system(size: 12))
+            PsycheIconView(systemName: "doc.text", size: PsycheIconMetrics.badge)
                 .foregroundStyle(Color(UIColor.secondaryLabel))
             Text(fileName)
                 .font(.system(size: 13, weight: .medium))

@@ -243,8 +243,7 @@ struct BackupDestinationDetailView: View {
                 LabeledContent("Name") {
                     HStack(spacing: 6) {
                         Text(current.name).foregroundStyle(.secondary)
-                        PsycheIconView(systemName: "chevron.right")
-                            .font(.caption2).foregroundStyle(.tertiary)
+                        PsycheIconView(systemName: "chevron.right").foregroundStyle(.tertiary)
                     }
                 }
             }
@@ -259,8 +258,7 @@ struct BackupDestinationDetailView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.head)
-                        PsycheIconView(systemName: "chevron.right")
-                            .font(.caption2).foregroundStyle(.tertiary)
+                        PsycheIconView(systemName: "chevron.right").foregroundStyle(.tertiary)
                     }
                 }
             }
@@ -588,6 +586,7 @@ struct RcloneFolderBrowser: View {
     var onPicked: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .title2) private var fileIconSize: CGFloat = PsycheIconMetrics.file
 
     @State private var currentDir = ""
     @State private var entries: [Entry] = []
@@ -601,6 +600,15 @@ struct RcloneFolderBrowser: View {
         let name: String
         let path: String
         let isDir: Bool
+    }
+
+    private func entryLabel(_ entry: Entry) -> some View {
+        Label {
+            Text(verbatim: entry.name)
+        } icon: {
+            PsycheFileTypeIconView(.forFileName(entry.name, isDirectory: entry.isDir), scaledSize: fileIconSize)
+                .accessibilityHidden(true)
+        }
     }
 
     var body: some View {
@@ -628,14 +636,14 @@ struct RcloneFolderBrowser: View {
                                     Task { await list(e.path) }
                                 } label: {
                                     HStack {
-                                        PsycheLabel(e.name, icon: .navFiles)
+                                        entryLabel(e)
                                         Spacer()
-                                        PsycheIconView(.chevronRight, size: 11)
+                                        PsycheIconView(.chevronRight)
                                             .foregroundStyle(.tertiary)
                                     }
                                 }
                             } else {
-                                Label(e.name, image: PsycheFileTypeIcon.forFileName(e.name).rawValue)
+                                entryLabel(e)
                                     .foregroundStyle(.secondary)
                             }
                         }

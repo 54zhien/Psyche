@@ -66,8 +66,7 @@ extension ToolLiveSheet {
                             VStack(spacing: 0) {
                             // Title bar — filename + byte size only
                             HStack(spacing: 6) {
-                                PsycheIconView(systemName: "square.and.pencil")
-                                    .font(.system(size: 12))
+                                PsycheIconView(systemName: "square.and.pencil", size: PsycheIconMetrics.badge)
                                     .foregroundStyle(.orange)
                                 Text(fileName)
                                     .font(.system(size: 13, weight: .medium))
@@ -265,8 +264,7 @@ extension ToolLiveSheet {
         VStack(spacing: 0) {
             // Title bar
             HStack(spacing: 6) {
-                PsycheIconView(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 11))
+                PsycheIconView(systemName: "chevron.left.forwardslash.chevron.right", size: PsycheIconMetrics.badge)
                     .foregroundStyle(.orange.opacity(0.7))
                 Text("JavaScript")
                     .font(.system(size: 13, weight: .medium))
@@ -315,8 +313,7 @@ extension ToolLiveSheet {
                 VStack(spacing: 0) {
                     // Title bar
                     HStack(spacing: 6) {
-                        PsycheIconView(systemName: "brain.head.profile")
-                            .font(.system(size: 12))
+                        PsycheIconView(systemName: "brain.head.profile", size: PsycheIconMetrics.badge)
                             .foregroundStyle(.pink.opacity(0.6))
                         Text(action)
                             .font(.system(size: 13, weight: .medium))
@@ -424,8 +421,7 @@ extension ToolLiveSheet {
 
                 if !path.isEmpty {
                     HStack(spacing: 6) {
-                        PsycheIconView(systemName: "info.circle")
-                            .font(.system(size: 12))
+                        PsycheIconView(systemName: "info.circle", size: PsycheIconMetrics.badge)
                             .foregroundStyle(Color(UIColor.secondaryLabel))
                         Text(path)
                             .font(.system(size: 12, design: .monospaced))
@@ -526,8 +522,7 @@ extension ToolLiveSheet {
                 }()
                 if let fullPath = footerPath {
                     HStack(spacing: 6) {
-                        PsycheIconView(systemName: "info.circle")
-                            .font(.system(size: 12))
+                        PsycheIconView(systemName: "info.circle", size: PsycheIconMetrics.badge)
                             .foregroundStyle(Color(UIColor.secondaryLabel))
                         Text(fullPath)
                             .font(.system(size: 12, design: .monospaced))
@@ -881,8 +876,7 @@ extension ToolLiveSheet {
                     }
                     Spacer()
                     VStack(spacing: 8) {
-                        PsycheIconView(systemName: "globe")
-                            .font(.system(size: 32))
+                        PsycheIconView(systemName: "globe", size: PsycheIconMetrics.emptyState)
                             .foregroundStyle(ChatColors.tertiaryText)
                         Text("Loading...")
                             .font(.system(size: 13))

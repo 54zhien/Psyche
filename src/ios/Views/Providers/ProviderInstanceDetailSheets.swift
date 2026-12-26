@@ -420,7 +420,6 @@ struct ModelEntryDetailSheet: View {
                                 .foregroundStyle(PsycheColors.textPrimary)
                             Spacer()
                             PsycheIconView(systemName: "chevron.right")
-                                .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                                 .foregroundStyle(PsycheColors.iconDisclosure)
                                 .accessibilityHidden(true)
                         }

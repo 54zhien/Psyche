@@ -930,8 +930,7 @@ private struct UserAskPendingCard: View {
     private var confirmBody: some View {
         if let impact = q.impact, !impact.isEmpty {
             HStack(alignment: .top, spacing: 6) {
-                PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: t.meta))
+                PsycheIconView(systemName: "exclamationmark.triangle.fill", size: t.meta)
                     .foregroundStyle(tint)
                 Text(impact)
                     .font(.system(size: t.secondary))

@@ -77,7 +77,7 @@ struct AboutView: View {
                 HStack {
                     detailsRow("Version", value: appVersion)
                     if terminalUnlocked {
-                        Label("Linux Terminal", systemImage: "checkmark.circle.fill")
+                        PsycheLabel("Linux Terminal", icon: .checkCircleFilled, iconSize: PsycheIconMetrics.compact)
                             .font(PsycheTypography.bodySmall)
                             .foregroundStyle(PsycheColors.textSecondary)
                             .padding(.trailing, PsycheSpacing.lg)

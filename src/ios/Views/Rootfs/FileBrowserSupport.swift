@@ -560,7 +560,7 @@ struct FileItem: Identifiable {
     let size: Int64
     let modificationDate: Date?
     /// Lowercased extension of the symlink *target* (or of `url` itself when
-    /// not a link). Precomputed in `init?` so `iconName` — evaluated in `body`
+    /// not a link). Precomputed in `init?` so `fileIcon` — evaluated in `body`
     /// for every visible row — never has to resolve the link again.
     let resolvedPathExtension: String
 
@@ -593,7 +593,7 @@ struct FileItem: Identifiable {
             self.size = Int64(targetValues?.fileSize ?? 0)
             self.modificationDate = targetValues?.contentModificationDate
             // Capture the target's extension now, while we're already off the
-            // main thread and have the resolved URL in hand. `iconName` is read
+            // main thread and have the resolved URL in hand. `fileIcon` is read
             // from `body` for every visible row; re-resolving the symlink there
             // meant a `getattrlist(2)` per row per body pass, which blocks the
             // main thread when the link points into a slow or unreachable
@@ -609,34 +609,8 @@ struct FileItem: Identifiable {
         }
     }
 
-    var iconName: String {
-        if isDirectory {
-            return "folder.fill"
-        }
-
-        let ext = resolvedPathExtension
-        switch ext {
-        case "txt", "md", "json", "xml", "yaml", "yml":
-            return "doc.text"
-        case "sh", "bash", "zsh":
-            return "terminal"
-        case "py":
-            return "chevron.left.forwardslash.chevron.right"
-        case "js", "ts", "swift", "c", "cpp", "h", "m":
-            return "curlybraces"
-        case "png", "jpg", "jpeg", "gif", "bmp", "svg":
-            return "photo"
-        case "mp3", "wav", "aac", "flac":
-            return "music.note"
-        case "mp4", "mov", "avi", "mkv":
-            return "film"
-        case "zip", "tar", "gz", "bz2", "xz":
-            return "doc.zipper"
-        case "pdf":
-            return "doc.richtext"
-        default:
-            return "doc"
-        }
+    var fileIcon: PsycheFileTypeIcon {
+        isDirectory ? .folder : .forExtension(resolvedPathExtension)
     }
 
     var formattedSize: String {
@@ -754,8 +728,7 @@ struct DirectoryPickerView: View {
                 FileBrowserLoadError(message: loadFailure, retry: loadDirectories)
             } else if items.isEmpty {
                 VStack(spacing: 12) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 30, weight: .regular))
+                    PsycheIconView(.folder, size: PsycheIconMetrics.emptyState)
                         .foregroundStyle(PsycheColors.iconTertiary)
                         .accessibilityHidden(true)
                     Text("Empty folder")

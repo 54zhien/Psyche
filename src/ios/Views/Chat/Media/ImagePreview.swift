@@ -555,7 +555,7 @@ struct AsyncImagePreviewView: View {
                 Color.black.ignoresSafeArea()
                 if failed {
                     Button { failed = false } label: {
-                        Image(systemName: "arrow.clockwise").font(.title2).padding()
+                        PsycheIconView(systemName: "arrow.clockwise").padding()
                             .accessibilityLabel(Text("Retry"))
                     }
                     .tint(.white)

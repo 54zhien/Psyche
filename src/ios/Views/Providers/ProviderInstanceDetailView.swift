@@ -3,7 +3,7 @@ import SwiftUI
 /// Detail view for a single ProviderInstance.
 /// Allows editing label, managing credential, viewing/hiding models, and deleting.
 struct ProviderInstanceDetailView: View {
-    @ScaledMetric(relativeTo: .caption2) private var modalityIconSize: CGFloat = 12
+    @ScaledMetric(relativeTo: .caption2) private var modalityIconSize: CGFloat = PsycheIconMetrics.badge
 
     let instanceId: String
     @ObservedObject private var store = ProviderConfigStore.shared
@@ -1079,8 +1079,7 @@ struct ProviderInstanceDetailView: View {
             Button {
                 pendingDeleteModelEntry = entry
             } label: {
-                PsycheIconView(systemName: "trash")
-                    .font(PsycheTypography.bodySmall)
+                PsycheIconView(.trash, size: PsycheIconMetrics.compact)
                     .foregroundStyle(PsycheColors.statusErrorText)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
@@ -1089,7 +1088,6 @@ struct ProviderInstanceDetailView: View {
             .accessibilityLabel(Text("Delete"))
 
             PsycheIconView(systemName: "chevron.right")
-                .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                 .foregroundStyle(PsycheColors.iconDisclosure)
                 .accessibilityHidden(true)
         }
@@ -1124,14 +1122,12 @@ struct ProviderInstanceDetailView: View {
                     .accessibilityLabel(AppLocalized("Image input"))
             }
             if modality.contains(.pdfInput) {
-                PsycheIconView(systemName: "doc")
-                    .font(PsycheTypography.labelSmall)
+                PsycheIconView(systemName: "doc", size: modalityIconSize)
                     .foregroundStyle(PsycheColors.iconSecondary)
                     .accessibilityLabel(AppLocalized("PDF input"))
             }
             if modality.contains(.audioInput) {
-                PsycheIconView(systemName: "waveform")
-                    .font(PsycheTypography.labelSmall)
+                PsycheIconView(systemName: "waveform", size: modalityIconSize)
                     .foregroundStyle(PsycheColors.iconSecondary)
                     .accessibilityLabel(AppLocalized("Audio input"))
             }
@@ -1147,8 +1143,7 @@ struct ProviderInstanceDetailView: View {
                     .accessibilityLabel(AppLocalized("Image output"))
             }
             if modality.contains(.audioOutput) {
-                PsycheIconView(systemName: "speaker.wave.2")
-                    .font(PsycheTypography.labelSmall)
+                PsycheIconView(systemName: "speaker.wave.2", size: modalityIconSize)
                     .foregroundStyle(PsycheCategoryTint.blue.color)
                     .accessibilityLabel(AppLocalized("Audio output"))
             }

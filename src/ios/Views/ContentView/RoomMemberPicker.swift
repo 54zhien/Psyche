@@ -36,7 +36,7 @@ struct RoomMemberPicker: View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Button { dismiss() } label: {
-                    PsycheIconView(systemName: "chevron.left", size: PsycheIconMetrics.action)
+                    PsycheIconView(.chevronLeft)
                         .frame(width: 44, height: 44)
                         .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
                 }

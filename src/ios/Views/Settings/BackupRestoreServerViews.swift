@@ -112,6 +112,7 @@ final class CancelFlag: ObservableObject {
 struct ServerPackageListView: View {
     let remote: RcloneRemoteStore.Remote
     var onPicked: (URL) -> Void
+    @ScaledMetric(relativeTo: .title2) private var fileIconSize: CGFloat = PsycheIconMetrics.file
     /// Directory being listed, relative to the remote root. Empty is the root.
     ///
     /// [T-restore-browse-inplace] @State, not a parameter: opening a folder
@@ -323,8 +324,7 @@ struct ServerPackageListView: View {
                         HStack(spacing: 2) {
                             crumb(title: remote.name, target: "", isLast: path.isEmpty)
                             ForEach(Array(crumbs.enumerated()), id: \.offset) { i, c in
-                                PsycheIconView(systemName: "chevron.compact.right")
-                                    .font(.caption2)
+                                PsycheIconView(systemName: "chevron.compact.right", size: PsycheIconMetrics.badge)
                                     .foregroundStyle(.tertiary)
                                 crumb(title: c.name, target: c.path,
                                       isLast: i == crumbs.count - 1)
@@ -412,10 +412,7 @@ struct ServerPackageListView: View {
                         descend(into: e)
                     } label: {
                         HStack(spacing: 14) {
-                            PsycheIconView(systemName: "folder")
-                                .font(.system(size: 19, weight: .regular))
-                                .foregroundStyle(PsycheColors.iconPrimary)
-                                .frame(width: 24, height: 24, alignment: .center)
+                            PsycheFileTypeIconView(.folder, scaledSize: fileIconSize)
                                 .accessibilityHidden(true)
                             Text(verbatim: e.name)
                                 .lineLimit(1)
@@ -437,14 +434,18 @@ struct ServerPackageListView: View {
                         // is an expensive thing to trigger by accident.
                         pendingConfirm = .download(e.asPackage)
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(e.name)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .foregroundStyle(PsycheColors.textPrimary)
-                            Text(subtitle(e.asPackage))
-                                .font(PsycheTypography.bodySmall)
-                                .foregroundStyle(PsycheColors.textSecondary)
+                        HStack(spacing: 14) {
+                            PsycheFileTypeIconView(.forFileName(e.name), scaledSize: fileIconSize)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(e.name)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .foregroundStyle(PsycheColors.textPrimary)
+                                Text(subtitle(e.asPackage))
+                                    .font(PsycheTypography.bodySmall)
+                                    .foregroundStyle(PsycheColors.textSecondary)
+                            }
                         }
                     }
                     .buttonStyle(PsychePressableButtonStyle())

@@ -149,8 +149,7 @@ struct PsycheAudioPreviewView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 20)
                     .fill(Color(UIColor.secondarySystemBackground))
-                PsycheIconView(systemName: "waveform")
-                    .font(.system(size: 64, weight: .light))
+                PsycheIconView(systemName: "waveform", size: 64)
                     .foregroundStyle(Color.accentColor.opacity(0.8))
             }
             .frame(maxWidth: .infinity)

@@ -196,7 +196,7 @@ struct SettingsSheet<Actions: View>: View {
     @ViewBuilder
     private var everydaySection: some View {
         PsycheSettingsNovaSection {
-            PsycheSettingsNovaNavRow("General", icon: .navAppearance) {
+            PsycheSettingsNovaNavRow("General", icon: .settings) {
                 AppearanceSettingsView()
             }
             PsycheSettingsNovaDivider()
@@ -362,7 +362,7 @@ private struct CustomSettingsView: View {
                     EnvironmentVariablesView()
                 }
                 PsycheSettingsNovaDivider()
-                PsycheSettingsNovaNavRow("Bot API", icon: .globe, tint: .green) {
+                PsycheSettingsNovaNavRow("Bot API", systemImage: "bot.api", tint: .green) {
                     BotAPISettingsView()
                 }
             }
@@ -399,7 +399,7 @@ private struct DataManagementSettingsView: View {
             }
 
             PsycheSettingsNovaSection {
-                PsycheSettingsNovaNavRow("Diagnostic Logs", icon: .textAlignLeft, tint: .neutral) {
+                PsycheSettingsNovaNavRow("Diagnostic Logs", systemImage: "diagnostic.logs", tint: .neutral) {
                     LogManagementView()
                 }
             }

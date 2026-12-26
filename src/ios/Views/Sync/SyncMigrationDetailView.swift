@@ -185,8 +185,7 @@ struct SyncMigrationDetailView: View {
                                     if #available(iOS 17.0, *) { SyncCore.shared.resume() }
                                     Task { await refresh() }
                                 } label: {
-                                    PsycheIconView(systemName: "play.fill")
-                                        .font(.caption2.weight(.semibold))
+                                    PsycheIconView(systemName: "play.fill", size: PsycheIconMetrics.inline)
                                         .foregroundStyle(PsycheColors.interactivePrimaryLabel)
                                         .frame(width: PsycheSpacing.xxxl, height: PsycheSpacing.xxxl)
                                         .background(PsycheColors.interactivePrimaryBg, in: Circle())
@@ -197,8 +196,7 @@ struct SyncMigrationDetailView: View {
                                 Button {
                                     showPauseDialog = true
                                 } label: {
-                                    PsycheIconView(systemName: "pause.fill")
-                                        .font(.caption2.weight(.semibold))
+                                    PsycheIconView(systemName: "pause.fill", size: PsycheIconMetrics.inline)
                                         .foregroundStyle(PsycheColors.iconPrimary)
                                         .frame(width: PsycheSpacing.xxxl, height: PsycheSpacing.xxxl)
                                         .background(PsycheColors.bgSecondary, in: Circle())
@@ -763,8 +761,7 @@ struct SyncMigrationDetailView: View {
             // row silently stayed and the user was left retrying forever.
             if let zoneDeleteError {
                 HStack(alignment: .top, spacing: PsycheSpacing.xsPlus) {
-                    PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                        .font(PsycheTypography.bodySmall)
+                    PsycheIconView(systemName: "exclamationmark.triangle.fill", size: PsycheIconMetrics.compact)
                         .foregroundStyle(PsycheColors.statusWarningText)
                         .accessibilityHidden(true)
                     Text(zoneDeleteError)
@@ -1027,8 +1024,7 @@ struct SyncMigrationDetailView: View {
     private var upgradeTipsBanner: some View {
         let shape = RoundedRectangle(cornerRadius: PsycheRadius.control, style: .continuous)
         HStack(alignment: .top, spacing: PsycheSpacing.smPlus) {
-            PsycheIconView(systemName: "lightbulb.fill")
-                .font(.system(size: 14, weight: .semibold))
+            PsycheIconView(systemName: "lightbulb.fill", size: PsycheIconMetrics.badge)
                 .foregroundStyle(PsycheColors.statusWarningText)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
@@ -1044,8 +1040,7 @@ struct SyncMigrationDetailView: View {
             Button {
                 tipsDismissed = true
             } label: {
-                PsycheIconView(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
+                PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.badge)
                     .foregroundStyle(PsycheColors.iconSecondary)
                     .frame(width: 24, height: 24)
             }
@@ -1298,7 +1293,6 @@ private struct PauseSyncSheet: View {
                                     .foregroundStyle(PsycheColors.textPrimary)
                                 Spacer()
                                 PsycheIconView(systemName: "chevron.right")
-                                    .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                                     .foregroundStyle(PsycheColors.iconDisclosure)
                                     .accessibilityHidden(true)
                             }

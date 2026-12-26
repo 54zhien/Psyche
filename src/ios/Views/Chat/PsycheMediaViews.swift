@@ -370,33 +370,6 @@ func resolvePsycheFileURL(url: URL, sessionId: String? = nil) -> URL? {
 
 // MARK: - psyche:// Link Handling
 
-/// SF Symbol icon for a given file extension.
-private func psycheFileIcon(for ext: String) -> String {
-    switch ext.lowercased() {
-    case "py": return "chevron.left.forwardslash.chevron.right"
-    case "js", "ts", "jsx", "tsx": return "chevron.left.forwardslash.chevron.right"
-    case "swift", "c", "cpp", "h", "rs", "go", "java", "rb": return "chevron.left.forwardslash.chevron.right"
-    case "json", "yaml", "yml", "toml", "xml", "plist": return "doc.text"
-    case "csv", "tsv": return "tablecells"
-    case "txt", "md", "log": return "doc.plaintext"
-    case "pdf": return "doc.richtext"
-    case "doc", "docx": return "doc.richtext"
-    case "xls", "xlsx": return "tablecells"
-    case "ppt", "pptx": return "doc.text.image"
-    case "pages": return "doc.richtext"
-    case "numbers": return "tablecells"
-    case "key": return "doc.text.image"
-    case "rtf", "rtfd": return "doc.richtext"
-    case "zip", "tar", "gz", "bz2": return "doc.zipper"
-    case "sh", "bash", "zsh": return "terminal"
-    case "html", "css": return "globe"
-    case "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "svg": return "photo"
-    case "mp3", "m4a", "wav", "aac", "ogg", "flac": return "music.note"
-    case "mp4", "mov", "m4v", "avi", "mkv", "webm": return "film"
-    default: return "doc"
-    }
-}
-
 /// Tappable file chip for psyche:// links in Markdown.
 private struct PsycheFileChipView: View {
     let url: URL
@@ -410,7 +383,7 @@ private struct PsycheFileChipView: View {
             showShareSheet = true
         } label: {
             HStack(spacing: 6) {
-                PsycheFileTypeIconView(fileExtension: ext, size: 17)
+                PsycheFileTypeIconView(fileExtension: ext, size: PsycheIconMetrics.inline)
                     .accessibilityHidden(true)
                 Text(filename)
                     .font(.system(size: 14, weight: .medium))
@@ -706,7 +679,7 @@ private struct PsycheImageView: View {
                             if showFullscreen { showFullscreen = false }
                         })
                 case .failure:
-                    Label("Image failed to load", image: PsycheFileTypeIcon.photo.rawValue)
+                    PsycheLabel("Image failed to load", icon: .photo, iconSize: PsycheIconMetrics.inline)
                         .foregroundColor(ChatColors.secondaryText)
                 default:
                     ProgressView()

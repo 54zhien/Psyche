@@ -183,7 +183,7 @@ struct HomeInboxView: View {
                         }
                     }
 
-                    PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.badge)
+                    PsycheIconView(.chevronRight)
                         .foregroundStyle(PsycheColors.textTertiary)
                         .padding(.top, 3)
                         .accessibilityHidden(true)

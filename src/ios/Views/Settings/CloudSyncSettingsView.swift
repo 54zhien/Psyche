@@ -680,8 +680,7 @@ struct SyncLogView: View {
                             .lineLimit(1)
                         if let deviceName = entry.deviceName {
                             HStack(spacing: 4) {
-                                PsycheIconView(systemName: "iphone")
-                                    .font(.system(size: 9))
+                                PsycheIconView(systemName: "iphone", size: PsycheIconMetrics.badge)
                                 Text(deviceName)
                             }
                             .font(.caption2)

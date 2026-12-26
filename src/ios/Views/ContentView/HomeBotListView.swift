@@ -169,7 +169,7 @@ extension ContentView {
             Button {
                 presentNewRoom()
             } label: {
-                PsycheLabel("New Group Chat", icon: .chatBubbles)
+                PsycheLabel("New Group Chat", icon: .groupChat)
             }
         } label: {
             PsycheIconView(systemName: "plus", size: PsycheIconMetrics.action)

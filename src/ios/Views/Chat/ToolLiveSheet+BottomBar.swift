@@ -103,8 +103,7 @@ extension ToolLiveSheet {
                 .scaleEffect(0.7)
                 .frame(width: 20, height: 20)
         case .success:
-            PsycheIconView(systemName: "checkmark.circle.fill")
-                .font(.system(size: 18))
+            PsycheIconView(systemName: "checkmark.circle.fill", size: PsycheIconMetrics.inline)
                 .foregroundStyle(.green)
         case .failed:
             PsycheIconView(.closeCircleFilled, size: 18)

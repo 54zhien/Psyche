@@ -905,8 +905,7 @@ struct FolderPackageListView: View {
                     // Hand-rolled rather than ContentUnavailableView: the
                     // deployment target is iOS 16 and that is iOS 17+.
                     VStack(spacing: 10) {
-                        PsycheIconView(systemName: "externaldrive.badge.questionmark")
-                            .font(.system(size: 40))
+                        PsycheIconView(systemName: "externaldrive.badge.questionmark", size: PsycheIconMetrics.emptyState)
                             .foregroundStyle(.secondary)
                         Text("No .psychebak files in this folder.")
                             .font(.headline)

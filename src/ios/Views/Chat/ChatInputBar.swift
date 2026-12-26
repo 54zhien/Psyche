@@ -33,9 +33,10 @@ struct SwipeToSendHint: View {
             let chipBg = ChatColors.sendButton
             let chipFg = Color(UIColor.systemBackground)
             HStack(spacing: 8) {
-                PsycheIconView(.arrowUpCircleFilled, size: 34)
-                    .foregroundStyle(chipBg)
-                    .background(Circle().fill(chipFg).padding(4))
+                PsycheIconView(.composerSend, size: PsycheIconMetrics.prominent)
+                    .foregroundStyle(chipFg)
+                    .frame(width: 34, height: 34)
+                    .background(chipBg, in: Circle())
                     .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
                 Text(AppLocalized("Release to send"))
                     .font(.system(size: 13, weight: .semibold))
@@ -255,8 +256,7 @@ private struct ComposerAttachmentRemoveButton: View {
 
     var body: some View {
         Button(action: action) {
-            PsycheIconView(systemName: "xmark")
-                .font(.system(size: 10, weight: .semibold))
+            PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.badge)
                 .foregroundStyle(PsycheColors.iconPrimary)
                 .frame(width: PsycheSpacing.xl, height: PsycheSpacing.xl)
                 .background(Circle().fill(PsycheColors.bgElevatedPrimary))
@@ -359,8 +359,7 @@ struct AttachmentChip: View {
     private var failedChip: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 4) {
-                PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 18))
+                PsycheIconView(systemName: "exclamationmark.triangle.fill", size: PsycheIconMetrics.inline)
                     .foregroundStyle(PsycheColors.statusWarningText)
                 Text("Failed")
                     .font(PsycheTypography.labelSmall)
@@ -459,7 +458,7 @@ struct AttachmentChip: View {
     /// Non-image attachment: colorful file-type icon on top, filename on bottom.
     private var fileChip: some View {
         VStack(spacing: PsycheSpacing.xxs) {
-            PsycheFileTypeIconView(fileName: attachment.fileName, size: 24)
+            PsycheFileTypeIconView(fileName: attachment.fileName)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .accessibilityHidden(true)
 
@@ -521,8 +520,7 @@ struct PastedTextChipRow: View {
                 ForEach(pastedTexts) { entry in
                     ZStack(alignment: .topTrailing) {
                         VStack(spacing: 2) {
-                            PsycheIconView(systemName: "doc.text")
-                                .font(.system(size: 20))
+                            PsycheIconView(systemName: "doc.text", size: PsycheIconMetrics.file)
                                 .foregroundStyle(PsycheColors.iconSecondary)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
 
@@ -837,8 +835,7 @@ struct UserAttachmentList: View {
             if let url = URL(string: meta.psycheURL) { openURL(url) }
         } label: {
             VStack(spacing: 2) {
-                PsycheIconView(systemName: "doc.text")
-                    .font(.system(size: 20))
+                PsycheIconView(systemName: "doc.text", size: PsycheIconMetrics.file)
                     .foregroundStyle(ChatColors.secondaryText)
                     .frame(maxHeight: .infinity, alignment: .bottom)
 
@@ -867,7 +864,7 @@ struct UserAttachmentList: View {
             if let url = URL(string: meta.psycheURL) { openURL(url) }
         } label: {
             VStack(spacing: 2) {
-                PsycheFileTypeIconView(fileName: meta.fileName, size: 24)
+                PsycheFileTypeIconView(fileName: meta.fileName)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .accessibilityHidden(true)
 
@@ -892,17 +889,6 @@ struct UserAttachmentList: View {
         // to WebAppAddToHomeSheet for classification, icon extraction, and
         // persistence.
         .modifier(WebAppAddToHomeMenuModifier(meta: meta))
-    }
-
-    private func fileIconName(for fileName: String) -> String {
-        let ext = (fileName as NSString).pathExtension.lowercased()
-        if ["pdf", "doc", "docx", "pages"].contains(ext) { return "doc.richtext" }
-        if ["txt", "log", "csv"].contains(ext) { return "doc.text" }
-        if ["md", "markdown"].contains(ext) { return "doc.text" }
-        if ["mp4", "mov", "avi", "mkv"].contains(ext) { return "film" }
-        if ["mp3", "wav", "m4a", "aac"].contains(ext) { return "waveform" }
-        if ["zip", "tar", "gz", "7z"].contains(ext) { return "doc.zipper" }
-        return "doc.fill"
     }
 }
 
@@ -962,9 +948,9 @@ struct QueuedAttachmentPreview: View {
                         AsyncCacheURLImageTile(cacheURL: attachment.cacheURL, tileSize: tileSize)
                             .opacity(0.7)
                     case .video:
-                        placeholderTile(icon: "film", fileName: attachment.fileName)
+                        placeholderTile(icon: .video, fileName: attachment.fileName)
                     case .document:
-                        placeholderTile(icon: "doc.fill", fileName: attachment.fileName)
+                        placeholderTile(icon: .forFileName(attachment.fileName), fileName: attachment.fileName)
                     }
                 }
                 .sendDestination(messageID?.uuidString, part: .file(
@@ -974,10 +960,10 @@ struct QueuedAttachmentPreview: View {
         }
     }
 
-    private func placeholderTile(icon: String, fileName: String) -> some View {
+    private func placeholderTile(icon: PsycheFileTypeIcon, fileName: String) -> some View {
         VStack(spacing: 4) {
-            PsycheIconView(systemName: icon, size: 20)
-                .foregroundStyle(.secondary)
+            PsycheFileTypeIconView(icon)
+                .accessibilityHidden(true)
             Text(fileName)
                 .font(.system(size: 8))
                 .foregroundStyle(.tertiary)

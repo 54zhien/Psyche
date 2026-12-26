@@ -235,8 +235,7 @@ struct AlarmListView: View {
             Group {
                 if vm.alarms.isEmpty && !vm.isLoading {
                     VStack(spacing: PsycheSpacing.md) {
-                        PsycheIconView(systemName: "alarm")
-                            .font(.system(size: 32, weight: .medium))
+                        PsycheIconView(systemName: "alarm", size: PsycheIconMetrics.emptyState)
                             .foregroundStyle(PsycheColors.iconTertiary)
                             .frame(width: PsycheSpacing.s64, height: PsycheSpacing.s64)
                             .accessibilityHidden(true)

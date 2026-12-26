@@ -67,8 +67,7 @@ struct QuotaSectionHeaderBadge: View {
                         Text(text)
                             .lineLimit(1)
                         if onTap != nil {
-                            PsycheIconView(systemName: "chevron.right")
-                                .font(.system(size: 8, weight: .semibold))
+                            PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.badge)
                                 .accessibilityHidden(true)
                         }
                     }

@@ -43,8 +43,7 @@ struct ChatScreenshotPreviewSheet: View {
                         Button {
                             copyImage(image)
                         } label: {
-                            PsycheIconView(systemName: "doc.on.doc")
-                                .font(.system(size: 14))
+                            PsycheIconView(systemName: "doc.on.doc", size: PsycheIconMetrics.badge)
                         }
                         Button {
                             shareImage(image)

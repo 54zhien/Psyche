@@ -1134,13 +1134,13 @@ private struct ComposerAttachmentRows: View {
             ForEach(actions, id: \.self) { action in
                 Button { onSelect(action) } label: {
                     HStack(spacing: 12) {
-                        PsycheIconView(action.icon, size: 25)
+                        PsycheIconView(action.icon, size: PsycheIconMetrics.prominent)
                             .frame(width: iconDiameter, height: iconDiameter)
                             .background(Color(uiColor: .secondarySystemFill), in: Circle())
                             .accessibilityHidden(true)
                         Text(action.title)
                         Spacer(minLength: 0)
-                        PsycheIconView(.chevronRight, size: 14)
+                        PsycheIconView(.chevronRight)
                             .accessibilityHidden(true)
                     }
                     .padding(.leading, iconCenter - iconDiameter / 2)

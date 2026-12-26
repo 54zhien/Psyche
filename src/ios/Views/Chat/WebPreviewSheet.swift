@@ -801,7 +801,6 @@ struct PsycheSafariView: View {
             }
         } label: {
             PsycheIconView(systemName: "ellipsis")
-                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
                 .background(

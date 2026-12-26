@@ -269,7 +269,7 @@ struct AddProviderView: View {
             if step == .configure && (hasUnsavedInput || authorizing) {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { requestExit(back: true) } label: {
-                        Image(systemName: "chevron.backward")
+                        PsycheIconView(.chevronLeft)
                     }
                     .accessibilityLabel(Text("Back"))
                     .disabled(authorizing)
@@ -529,7 +529,6 @@ struct AddProviderView: View {
                         Spacer(minLength: PsycheSpacing.sm)
 
                         PsycheIconView(systemName: "chevron.right")
-                            .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                             .foregroundStyle(PsycheColors.iconDisclosure)
                             .accessibilityHidden(true)
                     }
@@ -555,7 +554,6 @@ struct AddProviderView: View {
                     Spacer(minLength: PsycheSpacing.sm)
 
                     PsycheIconView(systemName: "chevron.right")
-                        .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                         .foregroundStyle(PsycheColors.iconDisclosure)
                         .accessibilityHidden(true)
                 }
@@ -585,7 +583,6 @@ struct AddProviderView: View {
                         Spacer(minLength: PsycheSpacing.sm)
 
                         PsycheIconView(systemName: "chevron.right")
-                            .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                             .foregroundStyle(PsycheColors.iconDisclosure)
                             .accessibilityHidden(true)
                     }
@@ -651,7 +648,6 @@ struct AddProviderView: View {
                                 Spacer(minLength: PsycheSpacing.sm)
 
                                 PsycheIconView(systemName: "chevron.right")
-                                    .font(.system(size: PsycheMetrics.Settings.disclosureSize, weight: .semibold))
                                     .foregroundStyle(PsycheColors.iconDisclosure)
                                     .accessibilityHidden(true)
                             }

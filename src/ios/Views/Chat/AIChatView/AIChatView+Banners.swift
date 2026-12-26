@@ -50,7 +50,6 @@ extension AIChatView {
                     .ignoresSafeArea()
                 VStack(spacing: 12) {
                     PsycheIconView(systemName: "exclamationmark.circle.fill")
-                        .font(.title2)
                         .foregroundStyle(.red)
                     Text(msg)
                         .font(.subheadline)
@@ -125,8 +124,7 @@ extension AIChatView {
         // the reason. With a multi-line body the icon and the dismiss button must
         // sit at the top rather than float against the vertical centre.
         HStack(alignment: .top, spacing: 6) {
-            PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                .font(.caption)
+            PsycheIconView(systemName: "exclamationmark.triangle.fill", size: PsycheIconMetrics.badge)
                 .foregroundStyle(.red)
             Text(error)
                 .font(.caption)
@@ -136,8 +134,7 @@ extension AIChatView {
                 .textSelection(.enabled)
             Spacer()
             Button { vm.errorMessage = nil } label: {
-                PsycheIconView(systemName: "xmark")
-                    .font(.caption)
+                PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.badge)
                     .foregroundStyle(ChatColors.secondaryText)
                     // [T-error-card] A ~14 pt glyph was the whole target. The
                     // hit shape grows 16 pt on every side (≈ 46 x 45 pt, past

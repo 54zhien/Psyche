@@ -67,8 +67,8 @@ struct PsycheUIResponse<Markdown: View>: View {
                     Button {
                         original.toggle()
                     } label: {
-                        if original { Label("Show interactive reply", systemImage: "rectangle.grid.1x2") }
-                        else { Label("Show original reply", systemImage: "text.alignleft") }
+                        if original { PsycheLabel("Show interactive reply", systemName: "square.grid.2x2") }
+                        else { PsycheLabel("Show original reply", systemName: "text.alignleft") }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -87,8 +87,8 @@ struct PsycheUIResponse<Markdown: View>: View {
                 Button {
                     showList.toggle()
                 } label: {
-                    if showList { Label("Show original reply", systemImage: "text.alignleft") }
-                    else { Label("Make interactive checklist", systemImage: "checklist") }
+                    if showList { PsycheLabel("Show original reply", systemName: "text.alignleft") }
+                    else { PsycheLabel("Make interactive checklist", icon: .checkboxCheckedFilled) }
                 }
                 .buttonStyle(.plain)
                 .font(.footnote)

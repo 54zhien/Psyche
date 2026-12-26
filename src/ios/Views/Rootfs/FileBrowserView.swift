@@ -102,8 +102,7 @@ struct FileBrowserView: View {
             } else if viewModel.items.isEmpty {
                 Spacer()
                 VStack(spacing: PsycheSpacing.md) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 30, weight: .regular))
+                    PsycheIconView(.folder, size: PsycheIconMetrics.emptyState)
                         .foregroundStyle(PsycheColors.iconTertiary)
                         .accessibilityHidden(true)
                     Text("Empty folder")
@@ -372,8 +371,7 @@ struct FileBrowserView: View {
                 )
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 18, weight: .semibold))
+            PsycheIconView(.ellipsis)
         }
         .accessibilityLabel(Text("More options"))
     }
@@ -766,8 +764,7 @@ private struct FileLoadErrorView: View {
 
     var body: some View {
         VStack(spacing: PsycheSpacing.md) {
-            PsycheIconView(systemName: "exclamationmark.triangle")
-                .font(.system(size: 40))
+            PsycheIconView(systemName: "exclamationmark.triangle", size: PsycheIconMetrics.emptyState)
                 .foregroundStyle(PsycheColors.statusWarningText)
                 .accessibilityHidden(true)
             Text("Could not read file")
@@ -849,7 +846,7 @@ private struct FileInfoView: View {
         List {
             Section {
                 VStack(spacing: PsycheSpacing.md) {
-                    PsycheFileTypeIconView(fileName: item.name, isDirectory: item.isDirectory, size: 36)
+                    PsycheFileTypeIconView(item.fileIcon, size: 36)
                         .frame(width: PsycheSpacing.s64, height: PsycheSpacing.s64)
                         .accessibilityHidden(true)
                     Text("Preview not available")
@@ -905,8 +902,7 @@ struct FileBrowserBreadcrumb: View {
         HStack(spacing: 12) {
             if components.count > 1 {
                 Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
+                    PsycheIconView(.chevronLeft)
                         .frame(width: 40, height: 38)
                         .modifier(PsycheFloatingGlassSurface(shape: shape, interactive: false))
                         .frame(minWidth: 44, minHeight: 44)
@@ -952,7 +948,7 @@ struct FileBrowserBreadcrumb: View {
         let name = components[index]
         let label = HStack(spacing: 6) {
             if index == 0 {
-                Image(systemName: "folder").accessibilityHidden(true)
+                PsycheInlineIcon("folder").accessibilityHidden(true)
             }
             Text(verbatim: name)
                 .lineLimit(1)
@@ -974,7 +970,7 @@ struct FileBrowserBreadcrumb: View {
                     .accessibilityIdentifier("files.path.current")
                     .contextMenu {
                         if let onCopyPath {
-                            Button(action: onCopyPath) { Label("Copy Absolute Path", systemImage: "doc.on.doc") }
+                            Button(action: onCopyPath) { PsycheLabel("Copy Absolute Path", icon: .copy) }
                         }
                     }
                     .accessibilityActions {
@@ -1024,8 +1020,7 @@ struct FileBrowserLoadError: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 28, weight: .regular))
+            PsycheIconView(.warning, size: PsycheIconMetrics.emptyState)
                 .foregroundStyle(PsycheColors.statusWarningText)
                 .accessibilityHidden(true)
             Text("Unable to load folder")
@@ -1136,16 +1131,14 @@ struct FileItemRow: View {
     let onExport: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .title2) private var iconSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .title2) private var iconSize: CGFloat = PsycheIconMetrics.file
 
     var body: some View {
         HStack(spacing: 4) {
             Button(action: onTap) {
                 HStack(spacing: 12) {
-                    Image(systemName: item.isDirectory ? "folder" : item.iconName)
-                        .font(.system(size: iconSize, weight: .regular))
-                        .foregroundStyle(PsycheColors.iconPrimary)
-                        .frame(width: iconSize + 10)
+                    PsycheFileTypeIconView(item.fileIcon, scaledSize: iconSize)
+                        .frame(width: iconSize + 12)
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -1159,13 +1152,14 @@ struct FileItemRow: View {
                             if item.isSymlink {
                                 if item.isUnavailableLink {
                                     HStack(spacing: 3) {
-                                        Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                                        PsycheInlineIcon("exclamationmark.triangle", size: PsycheIconMetrics.badge, relativeTo: .caption)
+                                            .accessibilityHidden(true)
                                         Text("Unavailable link")
                                     }
                                     .foregroundStyle(PsycheColors.statusWarningText)
                                 } else {
-                                    Image(systemName: "arrow.turn.down.right")
-                                        .font(.caption.weight(.medium))
+                                    PsycheInlineIcon("arrow.turn.down.left", size: PsycheIconMetrics.badge, relativeTo: .caption)
+                                        .scaleEffect(x: -1, y: 1)
                                         .accessibilityLabel(Text("Symbolic link"))
                                 }
                             }
@@ -1183,8 +1177,7 @@ struct FileItemRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     if item.isDirectory {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
+                        PsycheIconView(.chevronRight)
                             .foregroundStyle(PsycheColors.iconDisclosure)
                             .accessibilityHidden(true)
                     }
@@ -1196,8 +1189,7 @@ struct FileItemRow: View {
 
             if !item.isDirectory && !item.isUnavailableLink {
                 Button(action: onExport) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 18))
+                    PsycheIconView(.share)
                         .foregroundStyle(PsycheColors.iconSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())

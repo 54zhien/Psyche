@@ -494,8 +494,7 @@ extension AIChatView {
                             .font(isHighlighted ? PsycheTypography.labelMedium : PsycheTypography.bodySmall)
                             .lineLimit(1)
                         if isClampedHighlight {
-                            PsycheIconView(systemName: "arrow.up")
-                                .font(.system(size: 8, weight: .bold))
+                            PsycheIconView(systemName: "arrow.up", size: PsycheIconMetrics.decoration)
                         }
                     }
                     .foregroundStyle(isClampedHighlight ? PsycheColors.statusWarningText : (isHighlighted ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary))

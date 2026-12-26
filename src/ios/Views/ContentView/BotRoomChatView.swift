@@ -467,7 +467,7 @@ struct BotRoomChatView: View {
             }
             if available.isEmpty {
                 Button(action: openRoomSettings) {
-                    Label("Manage members", systemImage: "person.2")
+                    PsycheLabel("Manage members", icon: .group)
                         .padding(.horizontal, 22)
                         .frame(minHeight: 50)
                         .psycheSettingsCapsulePill()
@@ -821,7 +821,7 @@ struct BotRoomChatView: View {
                 Button {
                     sendDraft()
                 } label: {
-                    ComposerSendIcon(icon: .arrowUp, enabled: canSendDraft)
+                    ComposerSendIcon(icon: .composerSend, enabled: canSendDraft)
                 }
                 .disabled(!canSendDraft)
                 .accessibilityLabel(Text("Send Message"))

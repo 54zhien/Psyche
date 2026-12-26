@@ -127,8 +127,7 @@ struct ShadowVoiceProviderDetailView: View {
                     .font(PsycheTypography.bodyLarge)
                     .foregroundStyle(PsycheColors.textPrimary)
                 Spacer()
-                PsycheIconView(systemName: "bolt.fill")
-                    .font(PsycheTypography.bodySmall)
+                PsycheIconView(systemName: "bolt.fill", size: PsycheIconMetrics.compact)
                     .foregroundStyle(PsycheCategoryTint.orange.color)
                     .accessibilityHidden(true)
             }

@@ -641,7 +641,7 @@ struct ScheduledTaskDetailView: View {
                     HStack(spacing: 4) {
                         Text(String(store.callback.jobId.prefix(8)))
                             .font(.subheadline.monospaced())
-                        PsycheIconView(systemName: "doc.on.doc").font(.caption)
+                        PsycheIconView(systemName: "doc.on.doc", size: PsycheIconMetrics.badge)
                     }
                     .foregroundStyle(.primary)
                 }
@@ -662,8 +662,7 @@ struct ScheduledTaskDetailView: View {
                     UIPasteboard.general.string = store.prompt
                     flash(AppLocalized("Copied"))
                 } label: {
-                    PsycheIconView(systemName: "doc.on.doc")
-                        .font(.subheadline)
+                    PsycheIconView(systemName: "doc.on.doc", size: PsycheIconMetrics.inline)
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityLabel(Text(AppLocalized("Copy prompt")))
@@ -741,7 +740,6 @@ struct ScheduledTaskDetailView: View {
             Spacer()
             if r.isOtherSession, r.sessionId != nil {
                 PsycheIconView(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -822,9 +820,9 @@ struct ScheduledTaskDetailView: View {
             Circle().fill(ScheduledAccent.color).frame(width: 8, height: 8)
                 .modifier(PulseModifier())
         } else if r.ok == false {
-            PsycheIconView(systemName: "xmark.circle.fill").foregroundStyle(.red).font(.subheadline)
+            PsycheIconView(systemName: "xmark.circle.fill", size: PsycheIconMetrics.inline).foregroundStyle(.red)
         } else {
-            PsycheIconView(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.subheadline)
+            PsycheIconView(systemName: "checkmark.circle.fill", size: PsycheIconMetrics.inline).foregroundStyle(.green)
         }
     }
 

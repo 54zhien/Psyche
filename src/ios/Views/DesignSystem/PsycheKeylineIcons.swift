@@ -78,10 +78,11 @@ enum PsycheKeylineIcons {
         "book.closed": "book",
         "book.closed.fill": "book",
         "bot": "bot",
+        "bot.api": "bot-api",
         "bot.soul": "bot-heart",
         "brain": "brain",
-        "brain.head.profile": "brain",
-        "brain.head.profile.fill": "brain",
+        "brain.head.profile": "memory",
+        "brain.head.profile.fill": "memory",
         "bubble.left": "message-square",
         "bubble.left.and.bubble.right": "messages",
         "bubble.left.and.bubble.right.fill": "messages",
@@ -127,6 +128,7 @@ enum PsycheKeylineIcons {
         "clock.badge.exclamationmark": "clock-alert",
         "cloud": "cloud",
         "command": "command",
+        "composer.send": "composer-send",
         "control": "chevron-up",
         "cpu": "cpu",
         "cpu.fill": "cpu",
@@ -137,6 +139,7 @@ enum PsycheKeylineIcons {
         "database.cog": "database-cog",
         "delete.left.fill": "delete",
         "desktopcomputer": "monitor",
+        "diagnostic.logs": "diagnostic-logs",
         "diamond": "diamond",
         "doc": "file",
         "doc.badge.arrow.up": "file-arrow-up",
@@ -196,6 +199,7 @@ enum PsycheKeylineIcons {
         "globe.badge.gearshape": "globe-cog",
         "gobackward.10": "rotate-ccw",
         "goforward.10": "rotate-cw",
+        "group.chat": "group-chat",
         "hand.point.up.left": "hand-pointer",
         "hand.point.up.left.fill": "hand-pointer",
         "hand.raised": "hand-open",
@@ -413,6 +417,26 @@ enum PsycheKeylineIcons {
     }
 
     #if canImport(UIKit)
+    // The approved paths use a 24 pt canvas. Balance open and solid silhouettes
+    // within the same layout box in SwiftUI, UIKit and the Live Activity.
+    static func drawingSide(for assetName: String, in side: CGFloat) -> CGFloat {
+        switch assetName {
+        case "keyline_x", "keyline_arrow_up_left", "keyline_arrow_up_right":
+            return side * 1.10
+        case "keyline_plus", "keyline_check", "keyline_more_horizontal",
+             "keyline_chevron_left", "keyline_chevron_right", "keyline_chevron_up", "keyline_chevron_down",
+             "keyline_list", "keyline_list_bullet_indent", "keyline_command":
+            return side * 1.07
+        case "keyline_arrow_up", "keyline_arrow_down", "keyline_arrow_right",
+             "keyline_corner_down_left", "keyline_corner_right_down", "keyline_user":
+            return side * 1.04
+        case "keyline_circle_filled", "keyline_heart_filled", "keyline_star_filled":
+            return side * 0.96
+        default:
+            return side
+        }
+    }
+
     private static let templates: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 160
@@ -428,8 +452,10 @@ enum PsycheKeylineIcons {
         let format = UIGraphicsImageRendererFormat.preferred()
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+        let extent = drawingSide(for: name, in: side)
+        let inset = (side - extent) / 2
         let rendered = renderer.image { _ in
-            base.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+            base.draw(in: CGRect(x: inset, y: inset, width: extent, height: extent))
         }
         let image = rendered.withRenderingMode(.alwaysTemplate)
         let pixels = Int(side * image.scale)
@@ -440,16 +466,19 @@ enum PsycheKeylineIcons {
 }
 
 #if canImport(UIKit)
-/// Renders a Keyline template asset at an exact square point size.
+/// The outer frame stays fixed even when the glyph needs optical compensation.
 struct PsycheKeylineIconView: View {
     let assetName: String
     let size: CGFloat
+    var renderingMode: Image.TemplateRenderingMode = .template
 
     var body: some View {
+        let extent = PsycheKeylineIcons.drawingSide(for: assetName, in: size)
         Image(assetName)
-            .renderingMode(.template)
+            .renderingMode(renderingMode)
             .resizable()
             .scaledToFit()
+            .frame(width: extent, height: extent)
             .frame(width: size, height: size)
     }
 }

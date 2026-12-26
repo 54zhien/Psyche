@@ -98,8 +98,7 @@ private struct SpeechLanguagePickerSheet: View {
                 }
                 Spacer()
                 if isSelected {
-                    PsycheIconView(systemName: "checkmark")
-                        .font(PsycheTypography.labelLarge)
+                    PsycheIconView(systemName: "checkmark", size: PsycheIconMetrics.inline)
                         .foregroundStyle(PsycheColors.iconPrimary)
                         .accessibilityHidden(true)
                 }

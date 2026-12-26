@@ -195,7 +195,7 @@ struct ChatSendButton: View {
                 // Typing while a sub agent runs must still be sendable: the user
                 // may want to redirect it, and the parent loop is free to answer.
                 returnModeMenu(primaryAction: { if canSend { onSend() } }) {
-                    actionGlyph(.arrowUp, enabled: canSend)
+                    actionGlyph(.composerSend, enabled: canSend)
                 }
                 .accessibilityLabel(Text("Send", comment: "VoiceOver label for the send button"))
             }

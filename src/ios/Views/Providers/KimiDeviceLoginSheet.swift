@@ -43,8 +43,7 @@ struct KimiDeviceLoginSheet: View {
                     awaitingBody(userCode: userCode, url: url)
 
                 case .success:
-                    PsycheIconView(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 44))
+                    PsycheIconView(systemName: "checkmark.circle.fill", size: PsycheIconMetrics.result)
                         .foregroundStyle(PsycheColors.connectionReady)
                         .accessibilityHidden(true)
                     Text(AppLocalized("Signed in to Kimi Code"))
@@ -52,8 +51,7 @@ struct KimiDeviceLoginSheet: View {
                         .foregroundStyle(PsycheColors.textPrimary)
 
                 case let .failed(message):
-                    PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 44))
+                    PsycheIconView(systemName: "exclamationmark.triangle.fill", size: PsycheIconMetrics.result)
                         .foregroundStyle(PsycheColors.statusWarningText)
                         .accessibilityHidden(true)
                     Text(message)

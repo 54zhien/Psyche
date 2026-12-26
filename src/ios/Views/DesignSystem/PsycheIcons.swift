@@ -49,6 +49,7 @@ enum PsycheIcon: String, CaseIterable {
     case micFilled = "psyche_mic_filled"
     case micSlashFilled = "psyche_mic_slash_filled"
     case micAndSignalMeter = "psyche_mic_and_signal_meter"
+    case composerSend = "psyche_composer_send"
     case arrowUp = "psyche_arrow_up"
     case stop = "psyche_stop"
     case stopFilled = "psyche_stop_filled"
@@ -92,6 +93,7 @@ enum PsycheIcon: String, CaseIterable {
     case arrowDownDoc = "psyche_arrow_down_doc"
     case chatBubbles = "psyche_chat_bubbles"
     case chatBubblesFilled = "psyche_chat_bubbles_filled"
+    case groupChat = "psyche_group_chat"
     case bubbleLeft = "psyche_bubble_left"
     case bubbleLeftFilled = "psyche_bubble_left_filled"
     case arrowUpMessage = "psyche_arrow_up_message"
@@ -394,6 +396,7 @@ enum PsycheIcon: String, CaseIterable {
         case .micFilled: return "mic.fill"
         case .micSlashFilled: return "mic.slash.fill"
         case .micAndSignalMeter: return "mic.and.signal.meter"
+        case .composerSend: return "composer.send"
         case .arrowUp: return "arrow.up"
         case .stop: return "stop"
         case .stopFilled: return "stop.fill"
@@ -437,6 +440,7 @@ enum PsycheIcon: String, CaseIterable {
         case .arrowDownDoc: return "arrow.down.doc"
         case .chatBubbles: return "bubble.left.and.bubble.right"
         case .chatBubblesFilled: return "bubble.left.and.bubble.right.fill"
+        case .groupChat: return "group.chat"
         case .bubbleLeft: return "bubble.left"
         case .bubbleLeftFilled: return "bubble.left.fill"
         case .arrowUpMessage: return "arrow.up.message"
@@ -731,7 +735,7 @@ struct PsycheInlineIcon: View {
     let systemName: String
     @ScaledMetric private var size: CGFloat
 
-    init(_ systemName: String, size: CGFloat = 17, relativeTo style: Font.TextStyle = .body) {
+    init(_ systemName: String, size: CGFloat = PsycheIconMetrics.inline, relativeTo style: Font.TextStyle = .body) {
         self.systemName = systemName
         _size = ScaledMetric(wrappedValue: PsycheIconMetrics.side(size), relativeTo: style)
     }
@@ -819,7 +823,7 @@ struct PsycheLabel<Title: View>: View {
 
 #endif
 
-/// File and attachment types share Keyline templates across the app.
+/// File types have both a tintable template and an original-color counterpart.
 enum PsycheFileTypeIcon: String, CaseIterable {
     case folder = "keyline_folder"
     case pdf = "keyline_file_pdf"
@@ -835,6 +839,8 @@ enum PsycheFileTypeIcon: String, CaseIterable {
     case audio = "keyline_file_audio"
     case video = "keyline_file_video"
     case generic = "keyline_file"
+
+    var colorAssetName: String { rawValue + "_color" }
 
     static func forExtension(_ ext: String) -> PsycheFileTypeIcon {
         switch ext.lowercased() {
@@ -854,7 +860,7 @@ enum PsycheFileTypeIcon: String, CaseIterable {
             return .slide
         case "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "heic", "svg":
             return .photo
-        case "swift", "py", "js", "ts", "jsx", "tsx", "c", "cpp", "cc", "h", "hpp",
+        case "swift", "m", "mm", "py", "js", "ts", "jsx", "tsx", "c", "cpp", "cc", "h", "hpp",
              "rs", "go", "java", "kt", "rb", "php", "sh", "bash", "zsh",
              "html", "htm", "css", "scss", "sql", "json", "yaml", "yml", "toml", "xml", "plist":
             return .code
@@ -880,23 +886,25 @@ struct PsycheFileTypeIconView: View {
     let icon: PsycheFileTypeIcon
     let size: CGFloat
 
-    init(_ icon: PsycheFileTypeIcon, size: CGFloat = 24) {
+    init(_ icon: PsycheFileTypeIcon, scaledSize: CGFloat) {
         self.icon = icon
-        self.size = PsycheIconMetrics.side(size)
+        self.size = scaledSize
     }
 
-    init(fileName: String, isDirectory: Bool = false, size: CGFloat = 24) {
-        self.icon = PsycheFileTypeIcon.forFileName(fileName, isDirectory: isDirectory)
-        self.size = PsycheIconMetrics.side(size)
+    init(_ icon: PsycheFileTypeIcon, size: CGFloat = PsycheIconMetrics.file) {
+        self.init(icon, scaledSize: PsycheIconMetrics.side(size))
     }
 
-    init(fileExtension: String, size: CGFloat = 24) {
-        self.icon = PsycheFileTypeIcon.forExtension(fileExtension)
-        self.size = PsycheIconMetrics.side(size)
+    init(fileName: String, isDirectory: Bool = false, size: CGFloat = PsycheIconMetrics.file) {
+        self.init(.forFileName(fileName, isDirectory: isDirectory), size: size)
+    }
+
+    init(fileExtension: String, size: CGFloat = PsycheIconMetrics.file) {
+        self.init(.forExtension(fileExtension), size: size)
     }
 
     var body: some View {
-        PsycheKeylineIconView(assetName: icon.rawValue, size: size)
+        PsycheKeylineIconView(assetName: icon.colorAssetName, size: size, renderingMode: .original)
     }
 }
 #endif

@@ -724,8 +724,7 @@ struct ProviderBrandMark: View {
                     .foregroundStyle(PsycheColors.textPrimary)
                     .frame(width: size * 0.75, height: size * 0.75)
             } else {
-                Image(systemName: "server.rack")
-                    .font(.system(size: size * 0.40, weight: .medium))
+                PsycheIconView(.serverRack, size: size * 0.85)
                     .foregroundStyle(PsycheColors.textSecondary)
             }
         }
@@ -765,8 +764,7 @@ struct ModelBrandMark: View {
         if let brand {
             ProviderBrandMark(brand: brand, size: size)
         } else {
-            Image(systemName: "cube")
-                .font(.system(size: size * 0.75, weight: .regular))
+            PsycheIconView(.cube, size: size * 0.85)
                 .foregroundStyle(PsycheColors.iconSecondary)
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)

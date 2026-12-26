@@ -343,7 +343,7 @@ struct BotEditorSheet: View {
                     .accessibilityIdentifier("bot.editor.model.required")
                 if providerStore.chatEntries.isEmpty {
                     NavigationLink { ProviderInstancesView() } label: {
-                        Label("Add AI Provider", systemImage: "plus").frame(minHeight: 44)
+                        PsycheLabel("Add AI Provider", icon: .plus).frame(minHeight: 44)
                     }
                     .padding(.horizontal, 18)
                 }

@@ -37,7 +37,7 @@ struct BotModelChooser: View {
                     Text("No available models").foregroundStyle(.secondary)
                 }
                 NavigationLink { ProviderInstancesView() } label: {
-                    Label("Add AI Provider", systemImage: "plus")
+                    PsycheLabel("Add AI Provider", icon: .plus)
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
             }

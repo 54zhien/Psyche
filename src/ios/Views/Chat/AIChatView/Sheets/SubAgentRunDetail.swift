@@ -548,16 +548,13 @@ struct SubAgentToolTimelineCard: View {
         case .running:
             ReattachingSpinner(size: 11, lineWidth: 1.6, color: HelperAccent.color)
         case .ok:
-            PsycheIconView(systemName: "checkmark.circle.fill")
-                .font(PsycheTypography.bodySmall)
+            PsycheIconView(systemName: "checkmark.circle.fill", size: PsycheIconMetrics.badge)
                 .foregroundStyle(PsycheColors.connectionReady)
         case .failed:
-            PsycheIconView(systemName: "xmark.circle.fill")
-                .font(PsycheTypography.bodySmall)
+            PsycheIconView(systemName: "xmark.circle.fill", size: PsycheIconMetrics.badge)
                 .foregroundStyle(PsycheColors.statusErrorText)
         case .cancelled:
-            PsycheIconView(systemName: "minus.circle.fill")
-                .font(PsycheTypography.bodySmall)
+            PsycheIconView(systemName: "minus.circle.fill", size: PsycheIconMetrics.badge)
                 .foregroundStyle(PsycheColors.iconTertiary)
         }
     }
@@ -601,8 +598,7 @@ struct SubAgentActionsCard: View {
                                 focused = false
                             }
                         } label: {
-                            PsycheIconView(systemName: "arrow.up.circle.fill")
-                                .font(.system(size: 28))
+                            PsycheIconView(.composerSend, size: PsycheIconMetrics.prominent)
                                 .foregroundStyle(isBlank ? PsycheColors.interactiveControlDefault : PsycheColors.interactivePrimaryBg)
                                 .frame(minWidth: PsycheControlHeight.standard, minHeight: PsycheControlHeight.standard)
                                 .contentShape(Circle())

@@ -294,8 +294,7 @@ struct AudioPiPCapsule: View {
             Button {
                 player.showFullPreview = true
             } label: {
-                PsycheIconView(systemName: "waveform")
-                    .font(.subheadline)
+                PsycheIconView(systemName: "waveform", size: PsycheIconMetrics.inline)
                     .foregroundStyle(.secondary)
                     .frame(width: 36, height: 40)
             }
@@ -318,8 +317,7 @@ struct AudioPiPCapsule: View {
             Button {
                 player.stop()
             } label: {
-                PsycheIconView(systemName: "xmark")
-                    .font(.caption.weight(.bold))
+                PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.inline)
                     .foregroundStyle(.secondary)
                     .frame(width: 36, height: 40)
             }
@@ -378,8 +376,7 @@ struct PsycheAudioPlayerView: View {
     private var audioControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                PsycheIconView(systemName: "waveform")
-                    .font(.caption2)
+                PsycheIconView(systemName: "waveform", size: PsycheIconMetrics.badge)
                 Text(url.lastPathComponent)
                     .lineLimit(1)
                     .font(.caption)
@@ -387,8 +384,7 @@ struct PsycheAudioPlayerView: View {
                 Button {
                     showPreview = true
                 } label: {
-                    PsycheIconView(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.caption2)
+                    PsycheIconView(systemName: "arrow.up.left.and.arrow.down.right", size: PsycheIconMetrics.badge)
                         .foregroundColor(ChatColors.secondaryText)
                 }
                 .buttonStyle(.plain)

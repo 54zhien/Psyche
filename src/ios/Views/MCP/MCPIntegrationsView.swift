@@ -164,7 +164,7 @@ struct MCPIntegrationsView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: PsycheSpacing.sm)
-            PsycheIconView(.chevronRight, size: PsycheMetrics.Settings.disclosureSize)
+            PsycheIconView(.chevronRight)
                 .foregroundStyle(PsycheColors.iconDisclosure)
                 .accessibilityHidden(true)
         }

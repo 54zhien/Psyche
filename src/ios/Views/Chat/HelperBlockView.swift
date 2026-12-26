@@ -518,8 +518,7 @@ struct HelperBlockView: View {
                     ZStack {
                         Circle().fill(PsycheColors.interactiveSecondaryBg)
                             .frame(width: 24, height: 24)
-                        PsycheIconView(systemName: "arrow.clockwise")
-                            .font(.system(size: 11, weight: .bold))
+                        PsycheIconView(systemName: "arrow.clockwise", size: PsycheIconMetrics.badge)
                             .foregroundStyle(HelperAccent.color)
                     }
                     .contentShape(Circle())
@@ -528,8 +527,7 @@ struct HelperBlockView: View {
                 .disabled(resuming)
                 .accessibilityLabel(AppLocalized("Resume sub agent"))
             }
-            PsycheIconView(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
+            PsycheIconView(systemName: "chevron.right", size: PsycheIconMetrics.badge)
                 .foregroundStyle(PsycheColors.iconDisclosure)
                 .accessibilityHidden(true)
         }
@@ -715,8 +713,7 @@ struct HelperThumbnailView: View {
             if let modelLine {
                 HStack(spacing: 2) {
                     if info.model?.modelUnavailable == true {
-                        PsycheIconView(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 6, weight: .bold))
+                        PsycheIconView(systemName: "exclamationmark.triangle.fill", size: PsycheIconMetrics.decoration)
                             .foregroundStyle(.yellow.opacity(0.9))
                     }
                     Text(modelLine)

@@ -531,8 +531,7 @@ struct UnifiedModelPicker: View {
             if let note = config.headerNote {
                 Section {
                     HStack(alignment: .top, spacing: PsycheSpacing.sm) {
-                        PsycheIconView(systemName: "info.circle")
-                            .font(PsycheTypography.bodySmall)
+                        PsycheIconView(systemName: "info.circle", size: PsycheIconMetrics.compact)
                             .foregroundStyle(PsycheColors.iconSecondary)
                             .accessibilityHidden(true)
                         Text(note)

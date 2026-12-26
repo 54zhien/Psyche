@@ -367,7 +367,6 @@ struct RcloneAddServerView: View {
                             PsycheLabel(e.name, icon: .navFiles)
                             Spacer()
                             PsycheIconView(systemName: "chevron.right")
-                                .font(.caption2)
                                 .foregroundStyle(.tertiary)
                         }
                     }

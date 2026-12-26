@@ -79,8 +79,7 @@ struct SessionLockGateOverlay: View {
                 .ignoresSafeArea()
 
             VStack(spacing: PsycheSpacing.xxl) {
-                PsycheIconView(systemName: "lock.fill")
-                    .font(.system(size: iconSize, weight: .regular))
+                PsycheIconView(systemName: "lock.fill", size: iconSize)
                     .foregroundStyle(PsycheColors.iconPrimary)
                     .accessibilityHidden(true)
 
