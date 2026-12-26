@@ -15,6 +15,18 @@ import UIKit
 import Combine
 import UniformTypeIdentifiers
 
+extension ChatMessage {
+    /// After partial text the bubble already owns the portrait. A later
+    /// hidden tool or thinking round needs only its caption. Skip empty text
+    /// placeholders so they don't toggle the caption between streamed blocks.
+    var hasWorkAfterReply: Bool {
+        guard role == .assistant, error == nil,
+              let tail = blocks.last(where: { $0.kind != .text || $0.isReplyContent }),
+              !tail.isReplyContent else { return false }
+        return blocks.last(where: \.isReplyContent)?.kind == .text
+    }
+}
+
 /// Footer: typing indicator, historical error, token usage.
 struct BridgedAssistantFooterV3: View {
     @ObservedObject var message: ChatMessage
@@ -33,21 +45,25 @@ struct BridgedAssistantFooterV3: View {
         bridge.isActiveMessage && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)
     }
 
+    private var showsWorkCaption: Bool {
+        bridge.isActiveMessage && bridge.replyOnly && message.hasWorkAfterReply
+    }
+
     /// True when any of the footer's conditional sections will actually
     /// render. When false the footer should collapse to zero height so it
     /// doesn't insert a phantom 4pt gap between the last assistant block
     /// and the next user message.
     private var hasFooterContent: Bool {
         let showTyping = showsTypingIndicator
-        return showTyping || bridge.showUsage || (message.error != nil && !bridge.recoveryInComposer)
+        return showTyping || showsWorkCaption || bridge.showUsage || (message.error != nil && !bridge.recoveryInComposer)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
             // Typing indicator — "request out, nothing back yet", evaluated per
             // ROUND. See `ChatMessage.shouldShowTypingIndicator`.
-            if showsTypingIndicator {
-                TypingIndicator(botID: botID, work: work)
+            if showsTypingIndicator || showsWorkCaption {
+                TypingIndicator(botID: botID, work: work, showsAvatar: showsTypingIndicator)
             }
 
             if let error = message.error, !bridge.recoveryInComposer {

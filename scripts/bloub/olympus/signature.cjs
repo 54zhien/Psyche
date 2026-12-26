@@ -217,7 +217,7 @@ module.exports = function signatureRenderer({
           s.back+=pop(leaf,127*cos(b),127*sin(b),b*180/PI+42,.82*sin(PI*v))
         }
       } else {
-        s.bloom=j=>.15+.85*pulse(a-1.257*j)**2
+        s.bloom=j=>.15+.85*pulse(a-T*(j-u)/5)**2
         s.body=-72*u
         aim(6*cos(a),6*sin(a))
       }

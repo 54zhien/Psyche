@@ -15,6 +15,11 @@ struct BloubAvatar: View {
     var expression: BotAvatarExpression?
     var hex: String?
     var playground = false
+    var replay = 0
+    /// Stacked portraits rest on a single frame, but the same player
+    /// handles entering and leaving work without swapping SwiftUI branches.
+    var keepsPlayerWhenStill = false
+    @State private var hasPlayed = false
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,10 +46,15 @@ struct BloubAvatar: View {
                                size: canvas, scale: displayScale, border: ring, width: width,
                                lightParticles: scheme == .dark && black,
                                contrastEdge: BloubStyle.needsContrastEdge(color, dark: scheme == .dark))
+        let playing = live ?? (size >= 40 || activity != .idle)
+        // Once a live reply becomes history, let its existing portrait ease
+        // to rest. Rows opened as history still use the shared image cache.
+        let retained = (keepsPlayerWhenStill || hasPlayed) && appearance.olympusShape != nil
         Group {
-            if !snapshot && !reduceMotion && (live ?? (size >= 40 || activity != .idle)) {
+            if !snapshot && !reduceMotion && (playing || retained) {
                 AnimatedPortrait(style: style, activity: activity, identity: playground ? "" : (botID ?? name),
-                                 thinkingPose: thinkingPose, enabled: scene == .active)
+                                 thinkingPose: thinkingPose, enabled: scene == .active, still: !playing, replay: replay)
+                    .onAppear { hasPlayed = true }
             } else if snapshot {
                 Image(uiImage: BloubEngine.Still(style, activity).snapshot()).resizable()
             } else {
@@ -122,11 +132,14 @@ private struct AnimatedPortrait: UIViewRepresentable {
     let identity: String
     let thinkingPose: Bool
     let enabled: Bool
+    let still: Bool
+    let replay: Int
 
     func makeUIView(context: Context) -> BloubMotionView { BloubMotionView(frame: .zero) }
 
     func updateUIView(_ view: BloubMotionView, context: Context) {
-        view.update(style: style, activity: activity, identity: identity, thinkingPose: thinkingPose, enabled: enabled)
+        view.update(style: style, activity: activity, identity: identity, thinkingPose: thinkingPose,
+                    enabled: enabled, still: still, replay: replay)
     }
 }
 

@@ -293,27 +293,80 @@ private final class BloubVectorLayer {
 @MainActor
 private final class OlympusLayer {
     private let canvas = CALayer()
+    private let artwork = CALayer()
     private var layers: [CAShapeLayer] = []
     private let motion: OlympusMotion
-    private let scale: CGFloat
+    private let style: BloubStyle
+    private let activity: BloubActivity
     private let idleOffset: Double?
     private let start: Double
+    private let still: Bool
+    private(set) var lastTime: Double
+
+    // Only retain the visible paths of a departing pose, never its player.
+    // Each drawing expires on its own deadline, even if new events interrupt
+    // the blend. The view has just one live clip and no queue of stale states.
+    private struct Departure {
+        let start: Double
+        let artwork: CALayer
+        let opacity: Float
+        let dots: [(layer: CAShapeLayer, x: CGFloat)]
+    }
+    private var departures: [Departure] = []
+    private var fadeStart: Double?
+    private var gatherStart: Double?
+
+    var needsFrames: Bool { !still || fadeStart != nil || gatherStart != nil || !departures.isEmpty }
 
     init(parent: CALayer, motion: OlympusMotion, style: BloubStyle, identity: String,
-         activity: BloubActivity, start: Double) {
+         activity: BloubActivity, start: Double, still: Bool, replacing previous: OlympusLayer?) {
         self.motion = motion
-        self.scale = style.scale
+        self.style = style
+        self.activity = activity
         self.start = start
+        self.still = still
+        lastTime = start
         // Overlays and their cutouts share the same phase. Editor previews
         // and all work states always enter at the beginning of the clip.
         idleOffset = activity == .idle && !identity.isEmpty
             ? BloubMotionSeed.unit(BloubMotionSeed.value(identity)) * 36 : nil
         canvas.bounds = CGRect(x: -158, y: -158, width: 316, height: 316)
+        artwork.bounds = canvas.bounds
+        if let previous, previous.style == style || (identity.isEmpty && previous.style.shape != style.shape) {
+            departures = previous.departures
+            gatherStart = previous.gatherStart
+            fadeStart = previous.fadeStart
+            if previous.artwork.opacity > 0 {
+                let dots = previous.visibleDots
+                departures.append(Departure(start: lastTime, artwork: previous.artwork,
+                                             opacity: previous.artwork.opacity, dots: dots))
+                if !dots.isEmpty { gatherStart = lastTime }
+                fadeStart = lastTime
+            }
+            for drawing in departures { canvas.addSublayer(drawing.artwork) }
+        }
+        previous?.remove()
+        canvas.addSublayer(artwork)
         parent.addSublayer(canvas)
         layout(in: parent.bounds)
     }
 
     func remove() { canvas.removeFromSuperlayer() }
+
+    /// The entrance timing differs by character. Inspect the displayed
+    /// silhouette only at handoff, including its matching outline layers.
+    private var visibleDots: [(layer: CAShapeLayer, x: CGFloat)] {
+        guard activity == .thinking else { return [] }
+        var dots: [(CAShapeLayer, CGFloat)] = []
+        var fills = 0
+        for layer in layers where !layer.isHidden && layer.opacity > 0 {
+            guard let bounds = layer.path?.boundingBoxOfPath,
+                  bounds.width <= 52, bounds.height <= 52 else { return [] }
+            if layer.fillColor != nil { fills += 1 }
+            dots.append((layer, bounds.midX))
+        }
+        return fills == 3 ? dots : []
+    }
 
     func layout(in bounds: CGRect) {
         CATransaction.begin()
@@ -324,19 +377,23 @@ private final class OlympusLayer {
     }
 
     func display(at localTime: Double) {
-        let time = idleOffset.map { localTime + $0 } ?? max(0, localTime - start)
-        let parts = motion.parts(elapsed: time)
+        lastTime = max(lastTime, localTime)
+        let elapsed = idleOffset.map { lastTime + $0 } ?? (lastTime - start)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if fadeStart != nil || gatherStart != nil || !departures.isEmpty { blend(at: lastTime) }
+        if still && !layers.isEmpty { return }
+        let parts = motion.parts(elapsed: still ? nil : elapsed)
         while layers.count < parts.count {
             let layer = CAShapeLayer()
             layer.bounds = canvas.bounds
             layer.position = .zero
-            layer.contentsScale = scale
+            layer.contentsScale = style.scale
             layer.lineCap = .round
             layer.lineJoin = .round
             layers.append(layer)
-            canvas.addSublayer(layer)
+            artwork.addSublayer(layer)
         }
         for (index, layer) in layers.enumerated() {
             guard index < parts.count else { layer.isHidden = true; continue }
@@ -348,7 +405,43 @@ private final class OlympusLayer {
             layer.strokeColor = part.width > 0 ? part.color : nil
             layer.lineWidth = part.width
         }
-        CATransaction.commit()
+    }
+
+    private func blend(at time: Double) {
+        func ease(_ elapsed: Double, _ a: Double, _ b: Double) -> CGFloat {
+            let t = CGFloat(min(1, max(0, (elapsed - a) / (b - a))))
+            return t * t * (3 - 2 * t)
+        }
+        departures.removeAll { drawing in
+            let elapsed = time - drawing.start
+            let merging = !drawing.dots.isEmpty
+            if elapsed >= (merging ? 0.17 : 0.14) {
+                drawing.artwork.removeFromSuperlayer()
+                return true
+            }
+            if merging {
+                let gather = ease(elapsed, 0, 0.14)
+                for dot in drawing.dots { dot.layer.position.x = -dot.x * gather }
+                let swell = 1 + 0.38 * gather
+                drawing.artwork.setAffineTransform(CGAffineTransform(scaleX: swell, y: swell))
+            }
+            let fade = merging ? ease(elapsed, 0.105, 0.17) : ease(elapsed, 0.055, 0.14)
+            drawing.artwork.opacity = drawing.opacity * Float(1 - fade)
+            return false
+        }
+        if let fadeStart {
+            let elapsed = time - fadeStart
+            let fade = gatherStart == fadeStart ? ease(elapsed, 0.078, 0.15) : ease(elapsed, 0, 0.105)
+            artwork.opacity = Float(fade)
+            if fade >= 1 { self.fadeStart = nil }
+        }
+        if let gatherStart {
+            // A new tool arriving mid-gather inherits the same expansion.
+            let elapsed = time - gatherStart
+            let size = 0.18 + 0.85 * ease(elapsed, 0.073, 0.26) - 0.03 * ease(elapsed, 0.26, 0.34)
+            artwork.setAffineTransform(CGAffineTransform(scaleX: size, y: size))
+            if elapsed >= 0.34 { self.gatherStart = nil }
+        }
     }
 }
 
@@ -377,7 +470,7 @@ private final class BloubFrameClock: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let visibleViews = views.allObjects
         guard !visibleViews.isEmpty else { link.invalidate(); self.link = nil; return }
-        for view in visibleViews { view.renderFrame(at: link.timestamp) }
+        for view in visibleViews { view.renderFrame(at: link.targetTimestamp) }
     }
 }
 
@@ -391,6 +484,8 @@ final class BloubMotionView: UIView {
     private var style: BloubStyle?
     private var activity: BloubActivity = .idle
     private var thinkingPose = false
+    private var still = false
+    private var replay = 0
     private var identity = ""
     private var enabled = false
     private var generation = 0
@@ -412,12 +507,12 @@ final class BloubMotionView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(style: BloubStyle, activity: BloubActivity, identity: String, thinkingPose: Bool, enabled: Bool) {
-        let changed = self.style != style || self.activity != activity || self.identity != identity
-            || self.thinkingPose != thinkingPose
-        if self.identity != identity || self.activity != activity || self.style?.shape != style.shape {
-            phaseStart = nil
-        }
+    func update(style: BloubStyle, activity: BloubActivity, identity: String, thinkingPose: Bool,
+                enabled: Bool, still: Bool, replay: Int) {
+        let restart = self.identity != identity || self.activity != activity || self.style?.shape != style.shape
+            || self.replay != replay || self.still != still
+        let changed = restart || self.style != style || self.thinkingPose != thinkingPose
+        if restart { phaseStart = nil }
         // A recycled row must never display the previous Bot during a cache miss.
         if self.style != nil, self.identity != identity {
             vector?.hide()
@@ -430,12 +525,14 @@ final class BloubMotionView: UIView {
         self.activity = activity
         self.identity = identity
         self.thinkingPose = thinkingPose
+        self.still = still
+        self.replay = replay
         let enabledChanged = self.enabled != enabled
         self.enabled = enabled
         if enabledChanged { setPlayback(enabled: enabled) }
         // UIKit may discard animations during a long suspension. Reinstall
         // them only when missing, keeping the existing paths visible.
-        if changed || (enabledChanged && enabled && !needsRefresh && !usesClock && vector?.hasMotion != true) {
+        if changed || (enabledChanged && enabled && !needsRefresh && needsLegacyPlayback) {
             needsRefresh = true
             refresh()
         }
@@ -444,6 +541,8 @@ final class BloubMotionView: UIView {
             else { BloubFrameClock.shared.remove(self) }
         }
     }
+
+    private var needsLegacyPlayback: Bool { olympus == nil && !usesClock && vector?.hasMotion != true }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -459,7 +558,7 @@ final class BloubMotionView: UIView {
             BloubFrameClock.shared.remove(self)
         } else {
             setPlayback(enabled: enabled)
-            if needsRefresh || (enabled && !usesClock && vector?.hasMotion != true) { refresh() }
+            if needsRefresh || (enabled && needsLegacyPlayback) { refresh() }
             else if usesClock, enabled { BloubFrameClock.shared.add(self) }
         }
     }
@@ -485,8 +584,6 @@ final class BloubMotionView: UIView {
     private func refresh() {
         generation &+= 1
         let request = generation
-        BloubFrameClock.shared.remove(self)
-        usesClock = false
         started = nil
         lastRaster = -Double.infinity
         guard window != nil, let style else { return }
@@ -496,8 +593,9 @@ final class BloubMotionView: UIView {
                 show(motion, style: style)
                 return
             }
-            // The serial frame queue coalesces cold loads with still images.
-            // Leave the previous pose visible until the new clip is ready.
+            // Continue ticking the previous pose while decoding. Only the
+            // latest request may take over, including after a row is reused.
+            if olympus == nil { stopClock() }
             BloubEngine.queue.async { [weak self] in
                 let motion = OlympusMotion(style, activity)
                 DispatchQueue.main.async {
@@ -511,6 +609,7 @@ final class BloubMotionView: UIView {
             }
             return
         }
+        stopClock()
         olympus?.remove()
         olympus = nil
         if !BloubSequences.supports(activity) {
@@ -534,21 +633,32 @@ final class BloubMotionView: UIView {
         }
     }
 
+    private func stopClock() {
+        usesClock = false
+        BloubFrameClock.shared.remove(self)
+    }
+
     private func show(_ motion: OlympusMotion, style: BloubStyle) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         vector?.hide()
         raster.isHidden = true
         raster.image = nil
-        olympus?.remove()
-        let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+        // A display link may already have drawn the upcoming refresh.
+        // Start the next clip on that same timeline, at its first frame.
+        let localTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+        let now = max(localTime, olympus?.lastTime ?? localTime)
         let start = phaseStart ?? now
         phaseStart = start
         let player = OlympusLayer(parent: layer, motion: motion, style: style, identity: identity,
-                                  activity: activity, start: start)
+                                  activity: activity, start: start, still: still, replacing: olympus)
         player.display(at: now)
         olympus = player
         needsRefresh = false
-        usesClock = true
-        if enabled { BloubFrameClock.shared.add(self) }
+        usesClock = player.needsFrames
+        if usesClock && enabled { BloubFrameClock.shared.add(self) }
+        else { BloubFrameClock.shared.remove(self) }
     }
 
     private func show(_ sequence: BloubVectorSequence, style: BloubStyle, activity: BloubActivity) {
@@ -569,6 +679,7 @@ final class BloubMotionView: UIView {
         let localTime = layer.convertTime(time, from: nil)
         if let olympus {
             olympus.display(at: localTime)
+            if !olympus.needsFrames { stopClock() }
             return
         }
         // Complex legacy raster poses are limited to 60 samples per second.

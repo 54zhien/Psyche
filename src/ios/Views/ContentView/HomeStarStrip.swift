@@ -177,7 +177,8 @@ private struct HomeMotionAvatar: View {
         BloubAvatar(name: bot.name, size: size, botID: bot.id,
                     ringColor: cutoutWidth > 0 ? .black : nil, ringWidth: cutoutWidth,
                     activity: phase, live: roomID == nil || phase != .idle,
-                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor,
+                    keepsPlayerWhenStill: roomID != nil)
     }
 }
 

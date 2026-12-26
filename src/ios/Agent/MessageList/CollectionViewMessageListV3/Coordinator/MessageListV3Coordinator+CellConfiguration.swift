@@ -206,7 +206,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 let footer = ReplyFooterLayout(
                     prominent: (message.error != nil && !bridge.recoveryInComposer)
                         || (bridge.isActiveMessage && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)),
-                    showsUsage: bridge.showUsage
+                    showsUsage: bridge.showUsage,
+                    showsWorkCaption: bridge.isActiveMessage && bridge.replyOnly && message.hasWorkAfterReply
                 )
                 viewController?.messageListLayout.setEstimatedHeight(footer.estimate, at: indexPath.item)
                 return

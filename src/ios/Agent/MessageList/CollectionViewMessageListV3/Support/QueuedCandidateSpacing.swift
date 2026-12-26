@@ -56,9 +56,10 @@ enum MessageRowGap {
 struct ReplyFooterLayout {
     let prominent: Bool
     let showsUsage: Bool
+    var showsWorkCaption = false
 
     var estimate: CGFloat {
-        let banner: CGFloat = prominent ? 48 : 0
+        let banner: CGFloat = prominent ? 48 : (showsWorkCaption ? 22 : 0)
         let usage: CGFloat = showsUsage ? 22 : 0
         return max(4, banner + usage)
     }

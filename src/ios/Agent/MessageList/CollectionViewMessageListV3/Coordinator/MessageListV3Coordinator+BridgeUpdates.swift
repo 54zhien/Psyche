@@ -147,6 +147,7 @@ extension CollectionViewMessageListV3.Coordinator {
             let showUsage: Bool
             let historicalError: Bool
             let showsTypingIndicator: Bool
+            let showsWorkCaption: Bool
 
             init(bridge: CellStateBridgeV2, message: ChatMessage) {
                 isActiveMessage = bridge.isActiveMessage
@@ -154,6 +155,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 historicalError = !bridge.recoveryInComposer && message.error != nil
                 showsTypingIndicator = bridge.isActiveMessage
                     && message.shouldShowTypingIndicator(replyOnly: bridge.replyOnly)
+                showsWorkCaption = bridge.isActiveMessage && bridge.replyOnly && message.hasWorkAfterReply
             }
         }
 

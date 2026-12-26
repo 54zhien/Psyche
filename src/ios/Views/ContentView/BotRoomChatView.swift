@@ -502,7 +502,8 @@ struct BotRoomChatView: View {
                         ringWidth: displayed.count > 1 ? 3 : 0,
                         activity: activeSpeakerBot?.id == bot.id ? speakerMotion : .idle,
                         live: activeSpeakerBot?.id == bot.id,
-                        shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor
+                        shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor,
+                        keepsPlayerWhenStill: true
                     )
                     .modifier(RoomAvatarMention(member: bot, insert: insertMention))
                     .zIndex(Double(index))
@@ -524,7 +525,7 @@ struct BotRoomChatView: View {
             }
 
             RoomReplyIndicator(participants: respondingMembers, speakerID: activeSpeakerBot?.id,
-                               active: isRoundActive)
+                               speakerMotion: speakerMotion, active: isRoundActive)
                 .padding(.horizontal, PsycheSpacing.lg)
 
             if activeMentionMatch != nil, showEveryoneMentionChip || !matchingMentionBots.isEmpty {

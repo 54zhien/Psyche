@@ -456,6 +456,8 @@ extension CollectionViewMessageListV3.Coordinator {
             // the first occurrence and log, so a data glitch costs one hidden
             // duplicate row instead of a crash.
             newItems = Self.uniqueItems(newItems, caller: caller)
+            let liveReply = replyOnly && vm.isProcessing ? Self.liveTailMessage(in: messages) : nil
+            let captionID = liveReply?.hasWorkAfterReply == true ? liveReply?.id : nil
 
             let groups = BubbleGroups(items: newItems, time: { times[$0] }) { bubbleSides[$0] }
             let previousGroups = bubbleGroups
@@ -511,7 +513,11 @@ extension CollectionViewMessageListV3.Coordinator {
                         : message.blocks.count
                     let previous = lastBlockCountByMessage[message.id]
                     lastBlockCountByMessage[message.id] = count
-                    guard previous == 0, count >= 1,
+                    // A hidden work block can change the footer without
+                    // changing any visible bubble or the diffable item IDs.
+                    let captionChanged = liveReply?.id == message.id
+                        && (captionID == message.id) != (lastFooterShapeByMessage[message.id]?.showsWorkCaption ?? false)
+                    guard (previous == 0 && count >= 1) || captionChanged,
                           let footerIdx = newItems.firstIndex(of: .assistantFooter(message.id))
                     else { continue }
                     layout.invalidateHeight(at: footerIdx)
@@ -520,8 +526,8 @@ extension CollectionViewMessageListV3.Coordinator {
                         (cv.cellForItem(at: fip) as? SelfSizingCell)?.clearCachedHeight()
                     }
                     AppLogger(category: "BottomGapDiag").info(
-                        "[BottomGapDiag][footer-collapse] msg=\(message.id.uuidString.prefix(8)) "
-                        + "blocks 0→\(count) footerIdx=\(footerIdx) — invalidated (typing indicator just unmounted)")
+                        "[BottomGapDiag][footer-content] msg=\(message.id.uuidString.prefix(8)) "
+                        + "captionChanged=\(captionChanged) footerIdx=\(footerIdx) — invalidated")
 
                     // [T-ios-first-block-footer-gap] Clearing the caches is not
                     // enough on its own — the cell must also be told to
@@ -639,7 +645,8 @@ extension CollectionViewMessageListV3.Coordinator {
                         layout.setFooterHug(!footerProminent, at: i)
                         footerLayout = ReplyFooterLayout(
                             prominent: footerProminent,
-                            showsUsage: cellBridges[footerMsgId]?.showUsage == true
+                            showsUsage: cellBridges[footerMsgId]?.showUsage == true,
+                            showsWorkCaption: captionID == footerMsgId
                         )
                     }
 

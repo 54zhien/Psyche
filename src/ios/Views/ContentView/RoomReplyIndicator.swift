@@ -5,6 +5,7 @@ import SwiftUI
 struct RoomReplyIndicator: View {
     let participants: [BotProfile]
     let speakerID: String?
+    let speakerMotion: BloubActivity
     var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -93,6 +94,8 @@ struct RoomReplyIndicator: View {
             }
             if expanded, participants.first?.id != speakerID {
                 Text("Queued").font(.caption).foregroundStyle(.secondary)
+            } else if speakerID != nil {
+                BotActivityLabel(activity: speakerMotion).layoutPriority(1)
             } else {
                 Text("Replying").layoutPriority(1)
             }
@@ -191,15 +194,10 @@ struct RoomReplyIndicator: View {
 
     @ViewBuilder
     private func portrait(_ bot: BotProfile, rim: CGFloat = 0) -> some View {
-        ZStack {
-            if rim == 0 && bot.id == speakerID {
-                BloubPillPortrait(bot: bot, size: 27, mode: .thinking)
-                    .transition(.opacity)
-            } else {
-                BloubAvatar(name: bot.name, size: 27, botID: bot.id, ringColor: .black, ringWidth: rim,
-                            live: false, shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor)
-                    .transition(.opacity)
-            }
-        }
+        let speaking = bot.id == speakerID
+        BloubAvatar(name: bot.name, size: 27, botID: bot.id, ringColor: .black, ringWidth: rim,
+                    activity: speaking ? speakerMotion : .idle, live: speaking,
+                    shape: bot.flatShape, expression: bot.flatExpression, hex: bot.flatColor,
+                    keepsPlayerWhenStill: true)
     }
 }

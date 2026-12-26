@@ -49,7 +49,9 @@ extension CollectionViewMessageListV3.Coordinator {
                   let idx = ds.indexPath(for: .assistantFooter(messageId))?.item
             else { return }
             let prominent = isFooterProminent(messageId, footerMessage: message, messages: messages, vm: vm)
-            let footer = ReplyFooterLayout(prominent: prominent, showsUsage: cellBridges[messageId]?.showUsage == true)
+            let bridge = cellBridges[messageId]
+            let footer = ReplyFooterLayout(prominent: prominent, showsUsage: bridge?.showUsage == true,
+                                           showsWorkCaption: replyOnly && bridge?.isActiveMessage == true && message.hasWorkAfterReply)
             layout.setEstimatedHeight(footer.estimate, at: idx)
             layout.setFooterHug(!prominent, at: idx)
             layout.invalidateLayout()

@@ -115,10 +115,24 @@ function simplify(frames) {
   return frames.filter((_, i) => keep.has(i))
 }
 
+// Keep the loop entry used by OlympusMotion.parts, even when simplification
+// would remove it. Spread the settled dots' sub-unit drift over the full loop.
+function thinkingKeys(run) {
+  const pivot = run.findIndex(key => key.ms === 1200)
+  if (pivot < 0) throw Error('Expected one continuous three-dot loop after 1.2 s')
+  const loop = run.slice(pivot), first = loop[0], last = loop.at(-1)
+  const drift = last.values.map((value, j) => first.values[j] - value)
+  for (const key of loop.slice(1)) {
+    const phase = (key.ms - first.ms) / (last.ms - first.ms)
+    const weight = phase * phase * (3 - 2 * phase)
+    key.values = key.values.map((value, j) => value + Math.round(drift[j] * weight))
+  }
+  return simplify(run.slice(0, pivot + 1)).slice(0, -1).concat(simplify(loop))
+}
+
 // One drawing program per run of compatible paths. Each run contains
 // 16-bit words. The clip index uses byte offsets. Coordinates and widths use signed 1/64-unit fixed point.
-function encodeRun(run) {
-  const frames = simplify(run)
+function encodeRun(frames) {
   const {program, values} = frames[0]
   const words = 3 + program.length + frames.length * (1 + values.length)
   const chunk = Buffer.allocUnsafe(words * 2)
@@ -143,14 +157,20 @@ function clip(id, mode) {
   for (let i = 0; i <= samples; i++) {
     const t = seconds * i / samples
     const key = frame(render(id, mode, Math.min(t, seconds - 1e-6), true), Math.round(t * 1000))
-    // Never tween across a change in paint order, clipping or path topology.
-    if (run.length && run[0].signature !== key.signature) {
-      runs.push(encodeRun(run))
+    // Matching opcodes alone do not guarantee matching points. When a
+    // contour changes its starting vertex (e.g. the inverted hourglass),
+    // lerping the two identical silhouettes can collapse it to a point.
+    // Split BEFORE simplifying: this bound applies only to adjacent 60 Hz
+    // samples, never to legitimate long spans between compressed keys.
+    const previous = run.at(-1)
+    if (previous && (previous.signature !== key.signature ||
+        key.values.some((v, j) => Math.abs(v - previous.values[j]) > 64 * 40))) {
+      runs.push(encodeRun(simplify(run)))
       run = []
     }
     run.push(key)
   }
-  runs.push(encodeRun(run))
+  runs.push(encodeRun(mode === 'thinking' ? thinkingKeys(run) : simplify(run)))
   const bytes = Buffer.concat(runs)
   const compressed = deflateRawSync(bytes, {level: 9})
   chunks.push(compressed)

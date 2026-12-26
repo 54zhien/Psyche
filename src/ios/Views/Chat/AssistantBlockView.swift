@@ -747,12 +747,56 @@ struct ChatInputAppendListener: ViewModifier {
 struct TypingIndicator: View {
     var botID: String? = nil
     @ObservedObject var work: BotWorkMotion = .resting
+    var showsAvatar = true
 
     var body: some View {
-        BloubAvatar(name: "", size: BotBubbleMetrics.avatarSize, botID: botID, activity: work.phase == .idle ? .thinking : work.phase, live: true)
-            .accessibilityElement(children: .ignore)
-            .accessibilityHidden(false)
-            .accessibilityLabel(Text("Waiting for reply"))
+        let activity: BloubActivity = work.phase == .idle ? .thinking : work.phase
+        HStack(spacing: 8) {
+            if showsAvatar {
+                BloubAvatar(name: "", size: BotBubbleMetrics.avatarSize, botID: botID,
+                            activity: activity, live: true)
+            }
+            BotActivityLabel(activity: activity)
+        }
+        .padding(.leading, showsAvatar ? 0 : BotBubbleMetrics.avatarColumn)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct BotActivityLabel: View {
+    let activity: BloubActivity
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let status = activity.replyStatus
+        Text(verbatim: status)
+            .font(.footnote)
+            .foregroundStyle(PsycheColors.textPrimary.opacity(contrast == .increased ? 0.78 : 0.5))
+            .lineLimit(1)
+            .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: status)
+    }
+}
+
+private extension BloubActivity {
+    var replyStatus: String {
+        switch self {
+        case .idle, .thinking: AppLocalized("Thinking…")
+        case .orbit: AppLocalized("Calling tools…")
+        case .hexagon: AppLocalized("Working with files")
+        case .wide: AppLocalized("Analyzing media")
+        case .comet: AppLocalized("Delegating task…")
+        case .swirl: AppLocalized("Organizing memory…")
+        case .egg: AppLocalized("Loading conversation")
+        case .notify: AppLocalized("Waiting for your reply")
+        case .sleep: AppLocalized("Waiting to run")
+        case .play: AppLocalized("Replying")
+        case .burst: AppLocalized("Reply complete")
+        case .wink: AppLocalized("Reading finished")
+        case .alert: AppLocalized("Task failed")
+        case .exclaim: AppLocalized("Interrupted")
+        }
     }
 }
 

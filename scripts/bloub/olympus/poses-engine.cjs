@@ -415,11 +415,14 @@ function make(i,c,q,live,drive=0,pitch=0,round=0,r=16.5,mode='idle',motion){
    const blossom=k=>live?1-hold(f,.305+.034*k,.555+.03*k,.589+.028*k,.816+.033*k):motion?.bloom?.(k)??lim(.91+.09*drive-.04*cos(q+.75*k));
    const angle=-PI/2+.094*sin(3*q),stride=T/5;
    const polar=(a,d)=>[d*cos(a),d*sin(a)];
-   const trough=j=>61+10*(2-blossom(j)-blossom((j+4)%5))+.85*cos(q*5+j*stride);
+   // In orbit the flower advances one petal per lap. Sample the accents
+   // in world space so the next petal takes over without a visible jump.
+   const offset=mode==='orbit'?q/T:0;
+   const trough=j=>61+10*(2-blossom(j)-blossom((j+4)%5))+.85*cos(q*5+(j-offset)*stride);
    P=polar(angle-stride*.5,trough(0));
    for(let j=0;j<5;j++){
      const k=blossom(j),a=angle+j*stride,b=a-stride/2,z=a+stride/2,far=trough((j+1)%5);
-     const y=83+(22+3*sin(4*q+stride*j))*k;
+     const y=83+(22+3*sin(4*q+stride*(j-offset)))*k;
      const start=trough(j);
      const p=(t,r,h)=>[r*cos(t)-h*sin(t),r*sin(t)+h*cos(t)];
      const arc=d=>p(a,mix(78,77,k),d*mix(25.4,37.8,k));
@@ -429,7 +432,7 @@ function make(i,c,q,live,drive=0,pitch=0,round=0,r=16.5,mode='idle',motion){
      P.push(...p(b,start,neck),...root(-1),...arc(-1),...tip(-1),
        ...p(a,y,-9-12*k),...polar(a,y),...p(a,y,9+12*k),...tip(1),...arc(1),...root(1),...p(z,far,-neck),...polar(z,far));
    }
-   const open=blossom(2);
+   const open=blossom(2+offset);
    const spin=live?11*dir+12*sin(2*q-1.7)+11*(1-open):4*pitch;
    outline=group(contour(P,c,round,r),0,0,spin*(1-round));
    ex=3+5*sin(q*2-.14);ey=-2+3*(1-open);ea=-1-3*dir;es=.956;
@@ -848,7 +851,7 @@ function work(i,c,id,t){
  case 'sleep':{
    const breath=.5-.5*cos(a);
    power=-.49*breath;pitch=-.56+.2*sin(a);
-   r=4.5+1.6*sin(a-.82);y=8+6.6*breath;sx=1.015+.041*breath;sy=.942-.058*breath;
+   r=4.5+1.6*sin(a-.82);y=8+6.6*breath;sx=1.02+.036*breath;sy=.942-.058*breath;
    eyeY=9;angle=1;look=curved(24,14,10);
    break;
  }
@@ -1061,7 +1064,10 @@ const CloudStudio=(()=>{
    const u=fold(t/byId[id][3]),a=TAU*u;
    if(id==='thinking')return thinkingOriginal(t);
    if(id==='idle')return body(clock)+eyes;
-   let shape=body(clock),gaze=eyes,front='',back='';
+   // A short work loop must not cut from a partial 14.4 s idle curl
+   // straight back to its start. Ease the cloud base back into phase.
+   const curl=id==='wink'?clock:byId[id][3]*(1-cos(a))/PI;
+   let shape=body(curl),gaze=eyes,front='',back='';
    let tx=0,ty=0,tilt=0,sx=1,sy=1;
    const pose=(x,y,angle=0,scale=1)=>transform(at(x,y,angle,scale),eyes);
    switch(id){

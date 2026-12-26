@@ -77,7 +77,7 @@ struct BotEditorSheet: View {
     @State private var colorFollowsShape: Bool
     @State private var avatarShapeEdited = false
     @State private var avatarPreviewActivity: BloubActivity = .idle
-    @State private var avatarPreviewRun = 0
+    @State private var avatarPreviewReplay = 0
     @State private var modelEntryId: String?
     @State private var creationError: String?
     @State private var thinkingLevel: ThinkingLevel?
@@ -231,14 +231,13 @@ struct BotEditorSheet: View {
                     .overlay {
                         BloubAvatar(name: name, size: 128, activity: avatarPreviewActivity, live: true,
                                     shape: flatShape, expression: existingBot?.flatExpression ?? .curious,
-                                    hex: flatColor, playground: true)
-                            .id(avatarPreviewRun)
+                                    hex: flatColor, playground: true, replay: avatarPreviewReplay)
                     }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Preview avatar animation"))
-            .task(id: avatarPreviewRun) {
+            .task(id: avatarPreviewReplay) {
                 let activity = avatarPreviewActivity
                 guard activity == .wink || activity == .burst else { return }
                 do {
@@ -403,7 +402,7 @@ struct BotEditorSheet: View {
             colorEdited = true
         }
         avatarPreviewActivity = .idle
-        avatarPreviewRun &+= 1
+        avatarPreviewReplay &+= 1
     }
 
     private func setAvatarColor(_ color: String) {
@@ -431,8 +430,9 @@ struct BotEditorSheet: View {
     }
 
     private func startAvatarPreview(_ activity: BloubActivity) {
+        // A replay restarts the clip and its timer without replacing the view.
+        avatarPreviewReplay &+= 1
         avatarPreviewActivity = activity
-        avatarPreviewRun &+= 1
     }
 
     private func previewTitle(_ activity: BloubActivity) -> String {
