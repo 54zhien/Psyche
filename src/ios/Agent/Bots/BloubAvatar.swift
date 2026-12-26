@@ -15,7 +15,6 @@ struct BloubAvatar: View {
     var expression: BotAvatarExpression?
     var hex: String?
     var playground = false
-    var replay = 0
     /// Stacked portraits rest on a single frame, but the same player
     /// handles entering and leaving work without swapping SwiftUI branches.
     var keepsPlayerWhenStill = false
@@ -53,7 +52,7 @@ struct BloubAvatar: View {
         Group {
             if !snapshot && !reduceMotion && (playing || retained) {
                 AnimatedPortrait(style: style, activity: activity, identity: playground ? "" : (botID ?? name),
-                                 thinkingPose: thinkingPose, enabled: scene == .active, still: !playing, replay: replay)
+                                 thinkingPose: thinkingPose, enabled: scene == .active, still: !playing)
                     .onAppear { hasPlayed = true }
             } else if snapshot {
                 Image(uiImage: BloubEngine.Still(style, activity).snapshot()).resizable()
@@ -71,38 +70,6 @@ struct BloubAvatar: View {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         guard ring.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return false }
         return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.7
-    }
-}
-
-struct BloubAvatarPreview: View {
-    let name: String
-    let size: CGFloat
-    var botID: String? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var playing = false
-    @State private var activity = BloubActivity.idle
-
-    var body: some View {
-        Button {
-            playing.toggle()
-        } label: {
-            Color.clear.frame(width: size, height: size)
-                .overlay { BloubAvatar(name: name, size: size, botID: botID, activity: activity) }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(playing ? Text("Stop avatar animation") : Text("Preview avatar animation"))
-        .task(id: playing) {
-            guard playing else { activity = .idle; return }
-            for mode in [BloubActivity.wink] + BloubActivity.allCases.filter({ $0 != .wink }) {
-                guard !Task.isCancelled else { return }
-                activity = mode
-                do { try await Task.sleep(for: .seconds(mode.duration)) } catch { return }
-            }
-            playing = false
-        }
-        .onChange(of: reduceMotion) { reduced in if reduced { playing = false } }
-        .disabled(reduceMotion)
     }
 }
 
@@ -133,13 +100,12 @@ private struct AnimatedPortrait: UIViewRepresentable {
     let thinkingPose: Bool
     let enabled: Bool
     let still: Bool
-    let replay: Int
 
     func makeUIView(context: Context) -> BloubMotionView { BloubMotionView(frame: .zero) }
 
     func updateUIView(_ view: BloubMotionView, context: Context) {
         view.update(style: style, activity: activity, identity: identity, thinkingPose: thinkingPose,
-                    enabled: enabled, still: still, replay: replay)
+                    enabled: enabled, still: still)
     }
 }
 

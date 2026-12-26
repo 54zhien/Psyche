@@ -135,7 +135,8 @@ private final class OlympusClip {
 
         var parts = [OlympusMotion.Part]()
         while index < a.end {
-            let paint = Int(words[index]), count = Int(words[index + 1])
+            let paint = OlympusMotion.Paint(rawValue: words[index])!
+            let count = Int(words[index + 1])
             let alpha = next() / 1024, width = next() / 64
             index += 2
             let path = CGMutablePath()
@@ -161,8 +162,12 @@ private final class OlympusClip {
                 default: preconditionFailure("Unknown Olympus path command")
                 }
             }
-            let color = paint == 0 ? style.ink.cgColor : style.paper.cgColor
-            parts.append(.init(path: path, color: color, width: width, alpha: alpha, ink: paint == 0))
+            let color: CGColor = switch paint {
+            case .ink: style.ink.cgColor
+            case .paper: style.paper.cgColor
+            case .cutout: UIColor.black.cgColor
+            }
+            parts.append(.init(path: path, color: color, width: width, alpha: alpha, paint: paint))
         }
         return parts
     }
@@ -170,11 +175,15 @@ private final class OlympusClip {
 
 /// A shared pose for vector playback, Reduce Motion, snapshots and mentions.
 struct OlympusMotion {
+    enum Paint: Int16 {
+        case ink = 0, paper = 1, cutout = 2
+    }
+
     struct Part {
         let path: CGPath
         let color: CGColor
         let width, alpha: CGFloat
-        let ink: Bool
+        let paint: Paint
     }
 
     private let clip: OlympusClip
@@ -210,8 +219,8 @@ struct OlympusMotion {
         guard style.size > 0, style.width > 0 || style.contrastEdge else { return parts }
         func outline(width: CGFloat, color: CGColor) -> [Part] {
             let rim = 2 * width * 316 / style.size
-            return parts.filter(\.ink).map {
-                Part(path: $0.path, color: color, width: $0.width + rim, alpha: $0.alpha, ink: false)
+            return parts.filter { $0.paint == .ink }.map {
+                Part(path: $0.path, color: color, width: $0.width + rim, alpha: $0.alpha, paint: .ink)
             }
         }
         var outlines = style.width > 0 ? outline(width: style.width, color: style.border.cgColor) : []
@@ -228,6 +237,7 @@ struct OlympusMotion {
         context.setLineCap(.round)
         context.setLineJoin(.round)
         for part in parts(elapsed: elapsed) {
+            context.setBlendMode(part.paint == .cutout ? .destinationOut : .normal)
             context.addPath(part.path)
             context.setAlpha(part.alpha)
             if part.width > 0 {

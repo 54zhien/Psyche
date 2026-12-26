@@ -17,7 +17,8 @@ function paint(value) {
   // Store a role, never a fixed accent that could survive a change of ink.
   if (value.toUpperCase() === ink) return 0
   if (['white', '#fff', '#ffffff'].includes(value.toLowerCase())) return 1
-  throw Error('Use avatar ink with opacity or eye colour instead of ' + value)
+  if (value === 'transparent') return 2
+  throw Error('Unknown portrait paint: ' + value)
 }
 
 function roundedRect(attrs) {

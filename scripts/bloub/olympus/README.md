@@ -31,8 +31,10 @@ per-activity byte ranges relative to the offset. Each range is a raw DEFLATE
 stream. Its 16-bit words store drawing commands followed by key times in
 milliseconds and delta-coded values. `OlympusMotion.swift` decodes the same
 geometry for Core Animation and static Core Graphics portraits. Paint 0
-uses the selected Bot colour, paint 1 the contrasting eye colour. Use
-opacity on those paints for secondary marks so every state can be recoloured.
+uses the selected Bot colour and paint 1 the contrasting eye colour. Paint 2
+(`transparent` in the source) erases the preceding portrait layers at that
+point in the drawing order. Atlas uses this for the gaps around its front
+orbit and satellite so the background shows through.
 
 Keep character IDs in sync with `BotAvatarShape` and mode IDs with
 `BloubActivity`. Thinking plays its entrance once and loops from 1.2 seconds.

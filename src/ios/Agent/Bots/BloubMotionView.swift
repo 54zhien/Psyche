@@ -295,6 +295,7 @@ private final class OlympusLayer {
     private let canvas = CALayer()
     private let artwork = CALayer()
     private var layers: [CAShapeLayer] = []
+    private var cutoutSlots: [Int] = []
     private let motion: OlympusMotion
     private let style: BloubStyle
     private let activity: BloubActivity
@@ -326,7 +327,7 @@ private final class OlympusLayer {
         self.start = start
         self.still = still
         lastTime = start
-        // Overlays and their cutouts share the same phase. Editor previews
+        // Overlays and their cutouts share the same phase. Editor portraits
         // and all work states always enter at the beginning of the clip.
         idleOffset = activity == .idle && !identity.isEmpty
             ? BloubMotionSeed.unit(BloubMotionSeed.value(identity)) * 36 : nil
@@ -385,6 +386,14 @@ private final class OlympusLayer {
         if fadeStart != nil || gatherStart != nil || !departures.isEmpty { blend(at: lastTime) }
         if still && !layers.isEmpty { return }
         let parts = motion.parts(elapsed: still ? nil : elapsed)
+        // The satellite crosses behind the planet and back in front. Rebuild
+        // the mask groups only when the drawing order changes.
+        let slots = parts.indices.filter { parts[$0].paint == .cutout }
+        if slots != cutoutSlots {
+            artwork.sublayers = nil
+            layers.removeAll(keepingCapacity: true)
+            cutoutSlots = slots
+        }
         while layers.count < parts.count {
             let layer = CAShapeLayer()
             layer.bounds = canvas.bounds
@@ -392,13 +401,37 @@ private final class OlympusLayer {
             layer.contentsScale = style.scale
             layer.lineCap = .round
             layer.lineJoin = .round
+            if parts[layers.count].paint == .cutout {
+                // Mask only what has already been drawn. Later strokes,
+                // eyes and the surrounding view remain untouched.
+                let group = CALayer()
+                group.bounds = canvas.bounds
+                for child in artwork.sublayers ?? [] { group.addSublayer(child) }
+                layer.fillRule = .evenOdd
+                group.mask = layer
+                artwork.addSublayer(group)
+            } else {
+                artwork.addSublayer(layer)
+            }
             layers.append(layer)
-            artwork.addSublayer(layer)
         }
         for (index, layer) in layers.enumerated() {
             guard index < parts.count else { layer.isHidden = true; continue }
             let part = parts[index]
             layer.isHidden = false
+            if part.paint == .cutout {
+                let mask = CGMutablePath()
+                mask.addRect(canvas.bounds)
+                let hole = part.width > 0
+                    ? part.path.copy(strokingWithWidth: part.width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+                    : part.path
+                mask.addPath(hole)
+                layer.path = mask
+                // As Atlas dissolves into the thinking dots, fade the hole
+                // together with the ring instead of dimming the whole group.
+                layer.backgroundColor = part.alpha < 1 ? part.color.copy(alpha: 1 - part.alpha) : nil
+                continue
+            }
             layer.path = part.path
             layer.opacity = Float(part.alpha)
             layer.fillColor = part.width == 0 ? part.color : nil
@@ -485,7 +518,6 @@ final class BloubMotionView: UIView {
     private var activity: BloubActivity = .idle
     private var thinkingPose = false
     private var still = false
-    private var replay = 0
     private var identity = ""
     private var enabled = false
     private var generation = 0
@@ -508,9 +540,9 @@ final class BloubMotionView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(style: BloubStyle, activity: BloubActivity, identity: String, thinkingPose: Bool,
-                enabled: Bool, still: Bool, replay: Int) {
+                enabled: Bool, still: Bool) {
         let restart = self.identity != identity || self.activity != activity || self.style?.shape != style.shape
-            || self.replay != replay || self.still != still
+            || self.still != still
         let changed = restart || self.style != style || self.thinkingPose != thinkingPose
         if restart { phaseStart = nil }
         // A recycled row must never display the previous Bot during a cache miss.
@@ -526,7 +558,6 @@ final class BloubMotionView: UIView {
         self.identity = identity
         self.thinkingPose = thinkingPose
         self.still = still
-        self.replay = replay
         let enabledChanged = self.enabled != enabled
         self.enabled = enabled
         if enabledChanged { setPlayback(enabled: enabled) }

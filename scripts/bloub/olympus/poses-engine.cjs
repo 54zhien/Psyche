@@ -449,13 +449,14 @@ function make(i,c,q,live,drive=0,pitch=0,round=0,r=16.5,mode='idle',motion){
    const size=12.7+2.4*z;
    const track='M'+pt(-rx,0)+'A'+pt(rx,ry)+' 0 0 ';
    const far=line(track+'1 '+pt(rx,0),12.6,c),near=track+'0 '+pt(rx,0);
-   const satellite=dot(x,y,size+4,white)+dot(x,y,size,c);
+   // Cut only what is behind each object, then paint its solid face.
+   const satellite=dot(x,y,size+4,'transparent')+dot(x,y,size,c);
    const arc=.68;
    const edge=rx*cos(arc),rise=ry*sin(arc);
    const space='M'+pt(-edge,rise)+'A'+pt(rx,ry)+' 0 0 0 '+pt(edge,rise);
    const rear=z<0&&abs(x)<100;
    const back=group(far+(rear?satellite:''),0,0,angle);
-   const front=group(line(space,25,white)+line(near,12.6,c)+(rear?'':satellite),0,0,angle);
+   const front=group(line(space,25,'transparent')+line(near,12.6,c)+(rear?'':satellite),0,0,angle);
    const vanish=1-ease(round,0,.45);
    outline=fade(back,vanish)+sphere(R,c,round,r)+fade(front,vanish);
    ex=live?1+7*cos(orbit+tilt-.24):-2;ey=live?-13+2.5*z:-16;

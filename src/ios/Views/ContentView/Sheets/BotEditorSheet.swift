@@ -76,8 +76,6 @@ struct BotEditorSheet: View {
     @State private var colorEdited = false
     @State private var colorFollowsShape: Bool
     @State private var avatarShapeEdited = false
-    @State private var avatarPreviewActivity: BloubActivity = .idle
-    @State private var avatarPreviewReplay = 0
     @State private var modelEntryId: String?
     @State private var creationError: String?
     @State private var thinkingLevel: ThinkingLevel?
@@ -226,28 +224,10 @@ struct BotEditorSheet: View {
 
     private var identitySection: some View {
         VStack(spacing: 2) {
-            Button { startAvatarPreview(.wink) } label: {
-                Color.clear.frame(width: 128, height: 106)
-                    .overlay {
-                        BloubAvatar(name: name, size: 128, activity: avatarPreviewActivity, live: true,
-                                    shape: flatShape, expression: existingBot?.flatExpression ?? .curious,
-                                    hex: flatColor, playground: true, replay: avatarPreviewReplay)
-                    }
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Preview avatar animation"))
-            .task(id: avatarPreviewReplay) {
-                let activity = avatarPreviewActivity
-                guard activity == .wink || activity == .burst else { return }
-                do {
-                    try await Task.sleep(for: .seconds(activity.duration))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                avatarPreviewActivity = .idle
-            }
+            BloubAvatar(name: name, size: 128, live: true,
+                        shape: flatShape, expression: existingBot?.flatExpression ?? .curious,
+                        hex: flatColor, playground: true)
+                .frame(height: 106)
             TextField("Enter Bot name", text: $name)
                 .font(.title2.weight(.semibold))
                 .multilineTextAlignment(.center)
@@ -271,38 +251,6 @@ struct BotEditorSheet: View {
 
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 5), spacing: 5) {
                     ForEach(avatarChoices, id: \.self) { shape in avatarChoice(shape) }
-                }
-
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Preview avatar animation")
-                            .font(.subheadline.weight(.medium))
-                        Text(verbatim: previewTitle(avatarPreviewActivity))
-                            .font(.caption)
-                            .foregroundStyle(PsycheColors.textSecondary)
-                    }
-                    Spacer(minLength: 4)
-                    Menu {
-                        ForEach(BloubActivity.allCases, id: \.self) { activity in
-                            Button {
-                                startAvatarPreview(activity)
-                            } label: {
-                                if avatarPreviewActivity == activity {
-                                    PsycheLabel(previewTitle(activity), icon: .check)
-                                } else {
-                                    Text(verbatim: previewTitle(activity))
-                                }
-                            }
-                            .accessibilityIdentifier("bot.editor.avatar.preview." + activity.rawValue)
-                        }
-                    } label: {
-                        PsycheLabel("Preview", icon: .playCircle)
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 40)
-                            .background(PsycheColors.bgSecondary, in: Capsule())
-                    }
-                    .accessibilityIdentifier("bot.editor.avatar.preview.menu")
                 }
 
                 HStack(spacing: 8) {
@@ -401,8 +349,6 @@ struct BotEditorSheet: View {
             flatColor = shape.avatarHex
             colorEdited = true
         }
-        avatarPreviewActivity = .idle
-        avatarPreviewReplay &+= 1
     }
 
     private func setAvatarColor(_ color: String) {
@@ -427,34 +373,6 @@ struct BotEditorSheet: View {
         flatColor = flatShape.avatarHex
         colorEdited = true
         colorFollowsShape = true
-    }
-
-    private func startAvatarPreview(_ activity: BloubActivity) {
-        // A replay restarts the clip and its timer without replacing the view.
-        avatarPreviewReplay &+= 1
-        avatarPreviewActivity = activity
-    }
-
-    private func previewTitle(_ activity: BloubActivity) -> String {
-        let (key, chineseFallback): (String, String) = switch activity {
-        case .idle: ("Idle", "待机")
-        case .thinking: ("Thinking", "思考")
-        case .wink: ("Reading finished", "朗读结束")
-        case .wide: ("Image and audio", "看图与听音")
-        case .alert: ("Error", "错误")
-        case .notify: ("Waiting for reply", "等待回复")
-        case .exclaim: ("Task interrupted", "任务中断")
-        case .sleep: ("Scheduled wait", "定时等待")
-        case .egg: ("Loading session", "加载会话")
-        case .hexagon: ("Read and write files", "读写文件")
-        case .play: ("Reply and narration", "回复与朗读")
-        case .orbit: ("Calling tools", "调用工具")
-        case .burst: ("Reply complete", "回复完成")
-        case .comet: ("Delegating task", "委派任务")
-        case .swirl: ("Organizing memory", "整理记忆")
-        }
-        if BotAvatarShape.usesChineseNames { return chineseFallback }
-        return AppLocalized(String.LocalizationValue(stringLiteral: key))
     }
 
     // MARK: - Personality
