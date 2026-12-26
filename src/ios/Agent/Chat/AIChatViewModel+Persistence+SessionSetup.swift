@@ -73,7 +73,7 @@ extension AIChatViewModel {
         // cleared in the $isProcessing sink's inactive branch.
         if isProcessing {
             let src = "vm=\(vmInstanceId) ensureSession draft=\(draftId ?? "nil")→real"
-            SessionActivityTracker.shared.setActive(session.id, source: src)
+            SessionActivityTracker.shared.setActive(session.id, botID: resolvedBotId, source: src)
             if let did = draftId {
                 SessionActivityTracker.shared.setDraftAlias(draft: did, real: session.id)
                 SessionActivityTracker.shared.setInactive(did, source: src + " (migrate off draftId)")

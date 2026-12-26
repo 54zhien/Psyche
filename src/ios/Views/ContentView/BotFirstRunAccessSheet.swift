@@ -19,9 +19,11 @@ struct BotFirstRunAccessSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            PsycheSettingsScrollPage {
+                PsycheSettingsNovaSection("Model and destination") {
                     Text(AppLocalized("Choose how the Main Bot may work before its first request."))
+                        .settingsNovaFooter()
+                        .padding(.bottom, PsycheSpacing.sm)
                     NavigationLink {
                         BotModelChooser(selection: $modelId, allowDefault: false)
                     } label: {
@@ -34,40 +36,46 @@ struct BotFirstRunAccessSheet: View {
                             } else { Text("Select a model") }
                         }
                     }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 52)
                     if let instance {
+                        PsycheSettingsNovaDivider(leadingInset: 0)
                         LabeledContent(AppLocalized("Data destination")) {
                             Text(verbatim: destination(for: instance))
                                 .multilineTextAlignment(.trailing)
                                 .textSelection(.enabled)
                         }
+                        .frame(minHeight: 52)
                         Text(AppLocalized("Conversation content, attachments and tool results may be sent to this provider."))
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
                         Text(AppLocalized("Configure a provider in Settings to select a model."))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                } header: {
-                    Text(AppLocalized("Model and destination"))
                 }
-                Section {
+                PsycheSettingsNovaSection("Approval mode") {
                     accessButton(.ask, title: AppLocalized("Ask every time"),
                                  detail: AppLocalized("Ask before actions except safe reads of the Bot's own files."))
+                    PsycheSettingsNovaDivider(leadingInset: 0)
                     accessButton(.full, title: AppLocalized("Full access"),
                                  detail: AppLocalized("Automatically approve tool calls, including writes, destructive commands and network sends."))
-                } header: {
-                    Text(AppLocalized("Approval mode"))
                 }
-                Section {
+                PsycheSettingsNovaSection("Tools") {
                     Toggle(AppLocalized("Shell"), isOn: $tools.shellEnabled)
+                        .frame(minHeight: 52)
+                    PsycheSettingsNovaDivider(leadingInset: 0)
                     Toggle(AppLocalized("Browser"), isOn: $tools.browserEnabled)
+                        .frame(minHeight: 52)
+                    PsycheSettingsNovaDivider(leadingInset: 0)
                     Toggle(AppLocalized("Memory"), isOn: $tools.memoryEnabled)
+                        .frame(minHeight: 52)
+                    PsycheSettingsNovaDivider(leadingInset: 0)
                     Toggle(AppLocalized("Sub Agents"), isOn: $tools.subAgentsEnabled)
+                        .frame(minHeight: 52)
                     Text(AppLocalized("Other tools follow the configured tool and skill settings. Shell access can run commands and access files within its permissions."))
-                        .font(.footnote).foregroundStyle(.secondary)
-                } header: {
-                    Text(AppLocalized("Tools"))
+                        .settingsNovaFooter()
                 }
-                Section {
+                PsycheSettingsNovaSection {
                     Button {
                         guard let access, let entry else { return }
                         saving = true
@@ -79,7 +87,10 @@ struct BotFirstRunAccessSheet: View {
                         }
                     } label: {
                         Text(AppLocalized("Save and continue"))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                     }
+                    .buttonStyle(.plain)
                     .disabled(access == nil || entry == nil || saving)
                 }
             }
@@ -98,6 +109,7 @@ struct BotFirstRunAccessSheet: View {
                 Button("OK", role: .cancel) {}
             }
         }
+        .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
     }
 
     private func accessButton(_ value: BotFirstRunAccess, title: String, detail: String) -> some View {
@@ -111,7 +123,11 @@ struct BotFirstRunAccessSheet: View {
                     Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            .padding(.vertical, PsycheSpacing.sm)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(access == value ? .isSelected : [])
     }
 

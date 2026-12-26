@@ -575,6 +575,7 @@ struct PhotoLibraryFloatingSheet: View {
                         onCellAppear: { viewModel.updatePrefetchWindow(centerIndex: index) },
                         onTap: { viewModel.toggleSelection(asset) }
                     )
+                    .id(asset.localIdentifier)
                 }
             }
             .padding(
@@ -833,7 +834,9 @@ private struct PhotoLibraryGridCell: View {
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { thumbnail }
                 .clipShape(cellShape)
-                .overlay { selectionRing }
+                // Anchor to the square after aspect-fill clipping. A portrait
+                // or panorama must never push a corner control out of view.
+                .overlay(alignment: .bottomTrailing) { mediaIndicators }
                 .contentShape(cellShape)
         }
         .buttonStyle(.plain)
@@ -849,75 +852,67 @@ private struct PhotoLibraryGridCell: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selectionIndex == nil ? [] : .isSelected)
         .accessibilityLabel(Text(isVideo ? "Video" : "Photo"))
         .accessibilityValue(Text(verbatim: selectionIndex.map { String($0) } ?? ""))
     }
 
+    @ViewBuilder
     private var thumbnail: some View {
-        ZStack(alignment: .topTrailing) {
-            Group {
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Rectangle()
-                        .fill(PsycheColors.bgTertiary)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if isVideo {
-                VStack {
-                    Spacer(minLength: 0)
-                    HStack {
-                        HStack(spacing: 3) {
-                            PsycheIconView(.play, size: 9)
-                            Text(verbatim: MediaDurationFormatter.string(from: duration))
-                                .font(PsycheTypography.labelSmall.monospacedDigit())
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, PsycheSpacing.xsPlus)
-                        .padding(.vertical, 3)
-                        .background(Color.black.opacity(0.62), in: Capsule())
-                        Spacer(minLength: 0)
-                    }
-                    .padding(PsycheSpacing.xs)
-                }
-            }
-
-            selectionBadge
-                .padding(PsycheSpacing.xs)
+        if let image {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            Rectangle().fill(PsycheColors.bgTertiary)
         }
+    }
+
+    private var mediaIndicators: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if isVideo {
+                HStack(spacing: 3) {
+                    PsycheIconView(.play, size: 9)
+                    Text(verbatim: MediaDurationFormatter.string(from: duration))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .frame(height: 20)
+                .background(.black.opacity(0.55), in: Capsule())
+            }
+            Spacer(minLength: 3)
+            selectionBadge
+                .frame(width: 23, height: 23)
+                .layoutPriority(1)
+        }
+        .padding(6)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var selectionBadge: some View {
         if let selectionIndex {
-            Text(verbatim: "\(selectionIndex)")
-                .font(PsycheTypography.labelMedium.monospacedDigit())
-                .foregroundStyle(PsycheColors.interactivePrimaryLabel)
-                .frame(width: 26, height: 26)
-                .background(PsycheColors.interactivePrimaryBg, in: Circle())
-                .overlay {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.92), lineWidth: 1.5)
-                }
-                .shadow(color: Color.black.opacity(0.25), radius: 2, y: 1)
-        } else {
             Circle()
-                .strokeBorder(Color.white.opacity(0.95), lineWidth: 1.5)
-                .background(Circle().fill(Color.black.opacity(0.22)))
-                .frame(width: 26, height: 26)
-                .shadow(color: Color.black.opacity(0.2), radius: 2, y: 1)
-        }
-    }
-
-    @ViewBuilder
-    private var selectionRing: some View {
-        if selectionIndex != nil {
-            cellShape
-                .strokeBorder(PsycheColors.interactivePrimaryBg, lineWidth: 3)
+                .fill(PsycheColors.glassButtonGold)
+                .overlay {
+                    Text(verbatim: String(selectionIndex))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(PsycheColors.glassButtonLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+        } else {
+            // Keep the center transparent. A narrow contrast edge lets the
+            // white ring remain visible even on a pure white screenshot.
+            Circle()
+                .strokeBorder(.black.opacity(0.30), lineWidth: 2.5)
+                .overlay {
+                    Circle().inset(by: 0.5).strokeBorder(.white, lineWidth: 1.5)
+                }
         }
     }
 

@@ -2,7 +2,7 @@
 //  HomeInboxView.swift
 //  Psyche - Home inbox: Bot approvals, pending replies, and model errors
 //
-//  Shown in the Home floating panel. Reads live stores directly and refreshes
+//  Presented by the Home navigation stack. Reads live stores directly and refreshes
 //  persisted turn errors from ChatStore while visible.
 //
 
@@ -12,122 +12,64 @@ private struct HomeInboxContentHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+        value += nextValue()
     }
 }
 
-/// A bottom-anchored panel whose scroll area follows the inbox content height.
+/// A system sheet supplies its own glass, drag handle, dimming and dismissal.
+/// Measure the header and the intrinsic scroll content, never the viewport.
 struct HomeInboxPresentation: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var contentHeight: CGFloat = 144
-    @GestureState private var dragOffset: CGFloat = 0
-
-    let isPresented: Bool
     let sessions: [ChatSession]
-    let onDismiss: () -> Void
-    let onOpenBot: (String) -> Void
-    let onOpenRoom: (String) -> Void
-    let onOpenSession: (String) -> Void
+    let onOpen: (HomeInboxTarget) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var contentHeight: CGFloat = 234
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .bottom) {
-                if isPresented {
-                    Color.black.opacity(0.18)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: onDismiss)
-                        .accessibilityHidden(true)
-                        .transition(.opacity)
-                    panel(maxContentHeight: max(80, geometry.size.height * 0.78 - 64))
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 12)
-                        .offset(y: dragOffset)
-                        .animation(dragOffset == 0 && !reduceMotion ? PsycheMotion.house : nil,
-                                   value: dragOffset == 0)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                        .zIndex(1)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .animation(PsycheMotion.resolved(.spring(response: 0.34, dampingFraction: 0.87),
-                                             reduceMotion: reduceMotion), value: isPresented)
-        }
-    }
-
-    private func panel(maxContentHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            panelHeader
-            ScrollView {
-                HomeInboxView(sessions: sessions, onOpenBot: onOpenBot,
-                              onOpenRoom: onOpenRoom, onOpenSession: onOpenSession)
-                    .background {
-                        GeometryReader { content in
-                            Color.clear.preference(key: HomeInboxContentHeightKey.self, value: content.size.height)
-                        }
-                    }
-            }
-            .scrollDisabled(contentHeight <= maxContentHeight)
-            .frame(height: min(contentHeight, maxContentHeight))
-            .onPreferenceChange(HomeInboxContentHeightKey.self) { height in
-                guard height > 0, abs(contentHeight - height) > 0.5 else { return }
-                contentHeight = height
-            }
-        }
-        .frame(maxWidth: 560)
-        .psycheFloatingGlassSheet(cornerRadius: 28)
-        .animation(PsycheMotion.resolved(.easeInOut(duration: 0.24), reduceMotion: reduceMotion),
-                   value: contentHeight)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape, onDismiss)
-    }
-
-    private var panelHeader: some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(PsycheColors.textTertiary.opacity(0.55))
-                .frame(width: 32, height: 4)
-                .padding(.top, 9)
-                .padding(.bottom, 5)
-                .accessibilityHidden(true)
             HStack {
                 Text("Inbox")
                     .font(PsycheTypography.titleMedium)
-                    .foregroundStyle(HomeGold.ink)
+                    .foregroundStyle(PsycheColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: onDismiss) {
-                    PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.compact)
+                Button { dismiss() } label: {
+                    PsycheIconView(.close, size: PsycheIconMetrics.action)
+                        .foregroundStyle(PsycheColors.iconPrimary)
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(PsycheColors.iconSecondary)
                 .accessibilityLabel(Text("Close"))
             }
-            .padding(.horizontal, 20)
+            .padding(.leading, 20)
+            .padding(.trailing, 12)
+            .padding(.top, 14)
+            .background { heightReader }
+
+            ScrollView {
+                HomeInboxView(sessions: sessions, onOpen: onOpen)
+                    .background { heightReader }
+            }
         }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 8)
-                .updating($dragOffset) { value, offset, _ in
-                    offset = max(0, value.translation.height)
-                }
-                .onEnded { value in
-                    if value.translation.height > 70 || value.predictedEndTranslation.height > 140 {
-                        onDismiss()
-                    }
-                }
-        )
+        .onPreferenceChange(HomeInboxContentHeightKey.self) { height in
+            guard height > 0, abs(height - contentHeight) > 0.5 else { return }
+            contentHeight = ceil(height)
+        }
+        .presentationDetents([.height(contentHeight)])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("home.inbox.sheet")
+    }
+
+    private var heightReader: some View {
+        GeometryReader { geometry in
+            Color.clear.preference(key: HomeInboxContentHeightKey.self, value: geometry.size.height)
+        }
     }
 }
 
 struct HomeInboxView: View {
     let sessions: [ChatSession]
-    let onOpenBot: (String) -> Void
-    let onOpenRoom: (String) -> Void
-    let onOpenSession: (String) -> Void
+    let onOpen: (HomeInboxTarget) -> Void
 
     @ObservedObject private var botStore = BotStore.shared
     @ObservedObject private var botRoomStore = BotRoomStore.shared
@@ -231,13 +173,10 @@ struct HomeInboxView: View {
                 open(item)
             } label: {
                 HStack(alignment: .top, spacing: 12) {
-                    ZStack {
-                        Circle().fill(item.kind.tint.opacity(0.14))
-                        PsycheIconView(systemName: item.kind.iconName, size: PsycheIconMetrics.compact)
-                            .foregroundStyle(item.kind.tint)
-                    }
-                    .frame(width: 34, height: 34)
-                    .accessibilityHidden(true)
+                    PsycheIconView(systemName: item.kind.iconName, size: PsycheIconMetrics.action)
+                        .foregroundStyle(PsycheColors.iconPrimary)
+                        .frame(width: 34, height: 34)
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -329,15 +268,9 @@ struct HomeInboxView: View {
             PsycheQuestionFocus.shared.open(ask, roomID: roomID)
         }
         switch item.target {
-        case .bot(let botId):
-            guard !botId.isEmpty else { return }
-            onOpenBot(botId)
-        case .room(let roomId):
-            guard !roomId.isEmpty else { return }
-            onOpenRoom(roomId)
-        case .session(let sessionId):
-            guard !sessionId.isEmpty else { return }
-            onOpenSession(sessionId)
+        case .bot(let id), .room(let id), .session(let id):
+            guard !id.isEmpty else { return }
+            onOpen(item.target)
         }
     }
 }

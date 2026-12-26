@@ -768,26 +768,7 @@ final class TableAttachment: NSTextAttachment {
         case .lineBreak:
             return NSAttributedString(string: "\n", attributes: attrs)
         case .code(let code):
-            var codeAttrs = attrs
-            // [T-md-inline-code-context-font] Same context-relative rule as
-            // body inline code, keyed to the cell's font.
-            codeAttrs[.font] = theme.inlineCodeFont(matching: font)
-            codeAttrs[.foregroundColor] = theme.inlineCodeColor
-            // [T-ios-table-inline-code-rounded] Mark inline code with BOTH the
-            // custom `.inlineCodeBackground` flag (drives the rounded painter)
-            // and the standard `.backgroundColor` (the rect range the painter
-            // keys off). Two cell render paths consume this:
-            //   - Link cells -> TableCellTextView, now backed by a
-            //     PsycheLayoutManager whose fillBackgroundRectArray draws the
-            //     same rounded rect as body inline code (theme.inlineCodeCornerRadius=5).
-            //   - Link-inert cells -> TableCellLabel, which has no layout
-            //     manager; it strips `.backgroundColor` (to avoid the square
-            //     fill) and paints the rounded background itself in drawText.
-            // Both resolve psycheInlineCodeBackgroundColor at draw time and
-            // repaint on trait changes, so light/dark stay correct.
-            codeAttrs[.inlineCodeBackground] = true
-            codeAttrs[.backgroundColor] = psycheInlineCodeBackgroundColor
-            return NSAttributedString(string: code, attributes: codeAttrs)
+            return NSAttributedString(string: code, attributes: theme.inlineCodeAttributes(code, inheriting: attrs))
         case .html(let h):
             return NSAttributedString(string: h, attributes: attrs)
         case .emphasis(let children):

@@ -2,23 +2,37 @@ import SwiftUI
 import UIKit
 import ObjectiveC
 
-/// The ramp extends into the transcript without adding height to the controls.
+/// The home and conversation bars supply their own variable blur. Keep
+/// automatic scroll-edge treatments out of these lists, including during
+/// interactive navigation, without changing system bars on other pages.
+struct ConversationScrollEdges: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: [.top, .bottom])
+        } else {
+            content
+        }
+    }
+}
+
+/// A transparent backdrop for pinned controls. The mask changes the blur
+/// radius only, so scrolling text and photos keep their original colours.
 struct ConversationEdgeFade: View {
     enum Edge { case top, bottom }
     let edge: Edge
-    var canvas: Color = PsycheColors.bgCanvas
+    var overlap: CGFloat = ConversationChromeGeometry.overlap
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        ZStack {
-            if !reduceTransparency { EdgeBlur(edge: edge) }
-            LinearGradient(stops: [
-                .init(color: canvas, location: 0),
-                .init(color: canvas.opacity(0.97), location: 0.42),
-                .init(color: canvas.opacity(0.78), location: 0.61),
-                .init(color: canvas.opacity(0.32), location: 0.80),
-                .init(color: canvas.opacity(0), location: 1)
-            ], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
+        Group {
+            if reduceTransparency {
+                // Keep the solid accessibility background inside the bar.
+                PsycheColors.bgCanvas
+            } else {
+                EdgeBlur(edge: edge)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(edge == .top ? .bottom : .top, -overlap)
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -26,9 +40,11 @@ struct ConversationEdgeFade: View {
 
     private struct EdgeBlur: UIViewRepresentable {
         let edge: Edge
+
         func makeUIView(context: Context) -> PsycheVariableBlurView {
-            PsycheVariableBlurView(radius: 6, ramp: edge == .top ? .header : .composer)
+            PsycheVariableBlurView(edge: edge)
         }
+
         func updateUIView(_ view: PsycheVariableBlurView, context: Context) {}
     }
 }
@@ -36,7 +52,6 @@ struct ConversationEdgeFade: View {
 struct ConversationBottomFade: View {
     var body: some View {
         ConversationEdgeFade(edge: .bottom)
-            .padding(.top, -ConversationChromeGeometry.overlap)
             .ignoresSafeArea(.container, edges: .bottom)
     }
 }
@@ -186,49 +201,39 @@ final class ConversationScrollAnimator: NSObject {
 
 /// A continuous blur profile applied by UIKit to the content behind this view.
 final class PsycheVariableBlurView: UIVisualEffectView {
-    enum Ramp {
-        case header
-        case composer
-        case sidebar
-    }
+    // Draw the same clear-to-blurred profile from the content toward
+    // either screen edge. These two tiny images never depend on the scroll
+    // position, keyboard frame or the number of lines in the composer.
+    private static let headerMask = makeMask(edge: .top)
+    private static let composerMask = makeMask(edge: .bottom)
 
-    private static let headerMask = makeMask(
-        size: CGSize(width: 1, height: 512), end: CGPoint(x: 0, y: 512),
-        locations: [0, 0.48, 0.72, 1], alpha: [1, 1, 0.52, 0]
-    )
-    private static let composerMask = makeMask(
-        size: CGSize(width: 1, height: 512), end: CGPoint(x: 0, y: 512),
-        locations: [0, 0.65, 1], alpha: [0, 1, 1]
-    )
-    private static let sidebarMask = makeMask(
-        size: CGSize(width: 512, height: 1), end: CGPoint(x: 512, y: 0),
-        locations: [0, 0.80, 1], alpha: [1, 1, 0]
-    )
-
-    private static func makeMask(
-        size: CGSize, end: CGPoint, locations: [CGFloat], alpha: [CGFloat]
-    ) -> UIImage {
+    private static func makeMask(edge: ConversationEdgeFade.Edge) -> UIImage {
+        let size = CGSize(width: 1, height: 512)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let colors = alpha.map { UIColor(white: 0, alpha: $0).cgColor }
+            // Smoothstep over the first 65% of the band. A flat tangent at
+            // the clear end avoids a visible seam against high-contrast text.
+            let samples: [CGFloat] = (0...16).map { CGFloat($0) / 16 }
+            let colors = samples.map { t in
+                UIColor(white: 0, alpha: t * t * (3 - 2 * t)).cgColor
+            }
             guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                            colors: colors as CFArray,
-                                            locations: locations) else { return }
-            context.cgContext.drawLinearGradient(gradient, start: .zero, end: end, options: [])
+                                            colors: colors as CFArray, locations: samples) else { return }
+            let startY = edge == .top ? size.height : 0
+            let distance = size.height * 0.65
+            let endY = startY + (edge == .top ? -distance : distance)
+            context.cgContext.drawLinearGradient(gradient, start: CGPoint(x: 0, y: startY),
+                                                 end: CGPoint(x: 0, y: endY), options: .drawsAfterEndLocation)
         }
     }
 
     private var fallbackMask: UIImageView?
 
-    init(radius: CGFloat, ramp: Ramp) {
-        let mask: UIImage
-        switch ramp {
-        case .header: mask = Self.headerMask
-        case .composer: mask = Self.composerMask
-        case .sidebar: mask = Self.sidebarMask
-        }
+    init(edge: ConversationEdgeFade.Edge) {
+        let mask = edge == .top ? Self.headerMask : Self.composerMask
+        let radius: CGFloat = 6
         let selector = NSSelectorFromString("effectWithVariableBlurRadius:imageMask:")
         let variableEffect: UIVisualEffect?
         if let method = class_getClassMethod(UIBlurEffect.self, selector) {
@@ -239,7 +244,7 @@ final class PsycheVariableBlurView: UIVisualEffectView {
             variableEffect = nil
         }
 
-        super.init(effect: variableEffect ?? UIBlurEffect(style: .systemMaterial))
+        super.init(effect: variableEffect ?? UIBlurEffect(style: .systemUltraThinMaterial))
         if variableEffect == nil {
             fallbackMask = UIImageView(image: mask)
         }
@@ -248,7 +253,7 @@ final class PsycheVariableBlurView: UIVisualEffectView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("Use init(radius:ramp:)") }
+    required init?(coder: NSCoder) { fatalError("Use init(edge:)") }
 
     override func layoutSubviews() {
         super.layoutSubviews()

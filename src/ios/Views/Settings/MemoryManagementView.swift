@@ -36,6 +36,7 @@ struct MemoryManagementView: View {
                         HStack(spacing: 0) {
                             NavigationLink {
                                 MemoryFileEditView(fileName: file.name, isGlobal: file.isGlobal)
+                                    .psycheSettingsScope()
                             } label: {
                                 memoryRow(file)
                             }

@@ -43,6 +43,8 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
     private var onAction: ((ComposerAttachmentAction) -> Void)?
     private var actions: [ComposerAttachmentAction] = ComposerAttachmentAction.allCases
     private var keyboardFrame = CGRect.null
+    // Height above the window's bottom safe area occupied by the compact menu.
+    private var menuReservation: CGFloat = 0
     private var keyboardTiming: (time: CFTimeInterval, duration: TimeInterval, curve: UIView.AnimationCurve)?
     private var expectationWatchdog: Task<Void, Never>?
     private var handoffTask: Task<Void, Never>?
@@ -194,6 +196,21 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         let overlap = window.bounds.intersection(window.convert(frame, from: window.screen.coordinateSpace))
         let visible = !overlap.isNull && overlap.height > window.safeAreaInsets.bottom
         if keyboardVisible != visible { keyboardVisible = visible }
+        // Keep the composer in the same coordinate space while UIKit exchanges
+        // the real keyboard for the compact panel, and back again on restore.
+        let nextReservation: CGFloat?
+        if phase == .menu, !visible, menuReservation > 0 {
+            nextReservation = menuReservation
+        } else if phase == .restoringKeyboard, visible {
+            nextReservation = max(0, overlap.height - window.safeAreaInsets.bottom)
+        } else {
+            nextReservation = nil
+        }
+        if let nextReservation, nextReservation != keyboardReservation {
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : raisedAnimation) {
+                keyboardReservation = nextReservation
+            }
+        }
     }
 
     @objc private func keyboardDidHide(_ notification: Notification) {
@@ -201,6 +218,9 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         keyboardFrame = .null
         cancelKeyboardExpectation()
         if keyboardVisible { keyboardVisible = false }
+        if phase == .menu, menuReservation > 0, keyboardReservation != menuReservation {
+            setKeyboardReservation(menuReservation, animated: false)
+        }
     }
 
     @objc private func keyboardDidShow(_ notification: Notification) {
@@ -229,6 +249,10 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
                 actions: actions,
                 onSelect: { [weak self] in self?.select($0) },
                 onOutside: { [weak self] restore in self?.close(restoringKeyboard: restore) },
+                onMeasured: { [weak self, weak window] height in
+                    guard let window else { return }
+                    self?.menuReservation = max(1, height + PsycheMetrics.Composer.raisedMarginH - window.safeAreaInsets.bottom)
+                },
                 onInvalidated: { [weak self] in self?.cancel() })
         } else {
             overlay = ComposerAttachmentFloatingPresenter(
@@ -296,6 +320,7 @@ final class ComposerAttachmentPanel: NSObject, ObservableObject {
         focus = nil
         onAction = nil
         actions = ComposerAttachmentAction.allCases
+        menuReservation = 0
         setKeyboardReservation(0, animated: false)
         keyboardExpected = false
         setKeyboardMenuGlyph(false)
@@ -571,8 +596,6 @@ private final class ComposerAttachmentFloatingPresenter: UIViewController, Compo
         ComposerAttachmentMenuPanel(
             rootView: ComposerAttachmentRows(
                 maximum: placementFrame.size,
-                keyboardSheet: false,
-                radius: rootMenuCornerRadius,
                 actions: actions,
                 onSelect: onSelect),
             expandedRadius: rootMenuCornerRadius)
@@ -887,13 +910,10 @@ private final class ComposerAttachmentMenuOverlay: UIView {
     }
 }
 
-// MARK: - Keyboard-attached plus sheet (port of Zen ComposerKeyboardMenuPresenter)
+// MARK: - Keyboard-attached plus sheet
 
-/// While the software keyboard is up the plus menu owns the vacated keyboard
-/// region: a full-width sheet inset 6pt from the display sides and bottom with
-/// `screenRadius - 6` corners, a 44×5 grey handle at its top, sliding up from
-/// the bottom in 0.28s easeOut and back down in 0.23s easeIn — Zen's
-/// `ComposerKeyboardMenuPresenter` layout and motion.
+/// While the software keyboard is up, the compact sheet occupies its vacated
+/// region. It slides from the bottom while the composer follows its height.
 @MainActor
 private final class ComposerAttachmentKeyboardPresenter: UIViewController, ComposerAttachmentMenuPresenting {
     private let keyboardHeight: CGFloat
@@ -901,10 +921,10 @@ private final class ComposerAttachmentKeyboardPresenter: UIViewController, Compo
     private let actions: [ComposerAttachmentAction]
     private let onSelect: (ComposerAttachmentAction) -> Void
     private let onOutside: (Bool) -> Void
+    private let onMeasured: (CGFloat) -> Void
     private let onInvalidated: () -> Void
     private let outside = UIControl()
     private let surface = ComposerAttachmentGlassSurface()
-    private let handle = UIView()
     private var content: UIHostingController<ComposerAttachmentRows>?
     private var cornerRadius: CGFloat = 0
     private var panelFrame = CGRect.zero
@@ -917,12 +937,14 @@ private final class ComposerAttachmentKeyboardPresenter: UIViewController, Compo
     init(keyboardHeight: CGFloat, surfaceView: UIView?, actions: [ComposerAttachmentAction],
          onSelect: @escaping (ComposerAttachmentAction) -> Void,
          onOutside: @escaping (Bool) -> Void,
+         onMeasured: @escaping (CGFloat) -> Void,
          onInvalidated: @escaping () -> Void) {
         self.keyboardHeight = keyboardHeight
         self.surfaceView = surfaceView
         self.actions = actions
         self.onSelect = onSelect
         self.onOutside = onOutside
+        self.onMeasured = onMeasured
         self.onInvalidated = onInvalidated
         super.init(nibName: nil, bundle: nil)
     }
@@ -939,11 +961,6 @@ private final class ComposerAttachmentKeyboardPresenter: UIViewController, Compo
         outside.addTarget(self, action: #selector(outsideTapped(_:event:)), for: .touchUpInside)
         view.addSubview(outside)
         view.addSubview(surface.glass)
-        handle.backgroundColor = .tertiaryLabel
-        handle.layer.cornerRadius = 2.5
-        handle.isUserInteractionEnabled = false
-        handle.accessibilityElementsHidden = true
-        surface.glass.contentView.addSubview(handle)
     }
 
     override func viewDidLayoutSubviews() {
@@ -972,24 +989,26 @@ private final class ComposerAttachmentKeyboardPresenter: UIViewController, Compo
         overrideUserInterfaceStyle = surfaceView?.traitCollection.userInterfaceStyle ?? .unspecified
         view.frame = window.bounds
         windowSize = window.bounds.size
-        let inset: CGFloat = 6
+        let inset = PsycheMetrics.Composer.raisedMarginH
         let screenRadius = PsycheDisplayGeometry.displayCornerRadius
         cornerRadius = screenRadius > inset ? screenRadius - inset : 34
         let width = max(1, window.bounds.width - 2 * inset)
-        let height = max(1, keyboardHeight - inset)
-        panelFrame = CGRect(x: inset, y: window.bounds.height - inset - height, width: width, height: height)
-        let maximum = CGSize(width: width, height: height)
+        let maximum = CGSize(width: width, height: max(1, keyboardHeight - 2 * inset))
 
         let hosting = UIHostingController(rootView: ComposerAttachmentRows(
-            maximum: maximum, keyboardSheet: true, radius: cornerRadius,
+            maximum: maximum,
             actions: actions, onSelect: onSelect))
         hosting.view.backgroundColor = .clear
         if #available(iOS 16.4, *) { hosting.safeAreaRegions = [] }
+        let fitted = hosting.sizeThatFits(in: maximum)
+        let height = min(maximum.height, max(1, ceil(fitted.height)))
+        panelFrame = CGRect(x: window.bounds.minX + inset, y: window.bounds.maxY - inset - height,
+                            width: width, height: height)
+        onMeasured(height)
         content = hosting
         addChild(hosting)
         surface.glass.contentView.addSubview(hosting.view)
         hosting.didMove(toParent: self)
-        surface.glass.contentView.bringSubviewToFront(handle)
 
         surface.apply(radius: cornerRadius)
         surface.showMaterial(true)
@@ -997,7 +1016,6 @@ private final class ComposerAttachmentKeyboardPresenter: UIViewController, Compo
         surface.glass.frame = panelFrame
         hosting.view.bounds = CGRect(origin: .zero, size: panelFrame.size)
         hosting.view.center = CGPoint(x: panelFrame.width / 2, y: panelFrame.height / 2)
-        handle.frame = CGRect(x: panelFrame.width / 2 - 22, y: 8, width: 44, height: 5)
 
         beginAppearanceTransition(true, animated: false)
         window.addSubview(view)
@@ -1043,7 +1061,7 @@ private final class ComposerAttachmentKeyboardPresenter: UIViewController, Compo
         surface.glass.isUserInteractionEnabled = false
         let animation = UIViewPropertyAnimator(duration: 0.23, curve: .easeIn) { [weak self] in
             guard let self else { return }
-            self.surface.glass.transform = CGAffineTransform(translationX: 0, y: self.panelFrame.height + 6)
+            self.surface.glass.transform = CGAffineTransform(translationX: 0, y: self.panelFrame.height + PsycheMetrics.Composer.raisedMarginH)
         }
         animator = animation
         animation.addCompletion { [weak self] position in
@@ -1091,59 +1109,70 @@ private final class ComposerAttachmentKeyboardOverlay: UIView {
 
 private struct ComposerAttachmentRows: View {
     let maximum: CGSize
-    let keyboardSheet: Bool
-    let radius: CGFloat
     let actions: [ComposerAttachmentAction]
     let onSelect: (ComposerAttachmentAction) -> Void
 
-    @ScaledMetric(relativeTo: .body) private var iconDiameter: CGFloat = 44
-    @ScaledMetric(relativeTo: .body) private var floatingRowHeight: CGFloat = 64
-
-    private var iconCenter: CGFloat { max(radius, iconDiameter / 2 + 12) }
-    private var rowHeight: CGFloat {
-        keyboardSheet
-            ? max(iconDiameter + 8, (maximum.height - 2 * iconCenter) / CGFloat(max(1, actions.count)))
-            : floatingRowHeight
-    }
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = 28
+    @ScaledMetric(relativeTo: .body) private var arrowSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 54
+    private let sideInset: CGFloat = 20
+    private let labelGap: CGFloat = 14
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            rows
+            rows.fixedSize(horizontal: false, vertical: true)
             ScrollView { rows }
         }
         .font(PsycheTypography.bodyLarge)
         .foregroundStyle(PsycheColors.textPrimary)
         .buttonStyle(.plain)
         .frame(width: maximum.width)
-        .frame(height: keyboardSheet ? maximum.height : nil)
-        .frame(maxHeight: maximum.height)
-        .fixedSize(horizontal: false, vertical: !keyboardSheet)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer-action-menu")
     }
 
     private var rows: some View {
         VStack(spacing: 0) {
+            Capsule()
+                .fill(PsycheColors.textTertiary)
+                .frame(width: 44, height: 5)
+                .padding(.top, 10)
+                .frame(height: 30, alignment: .top)
+                .accessibilityHidden(true)
+
             ForEach(actions, id: \.self) { action in
                 Button { onSelect(action) } label: {
-                    HStack(spacing: 12) {
-                        PsycheIconView(action.icon, size: PsycheIconMetrics.prominent)
-                            .frame(width: iconDiameter, height: iconDiameter)
-                            .background(Color(uiColor: .secondarySystemFill), in: Circle())
+                    HStack(spacing: labelGap) {
+                        PsycheIconView(action.icon, size: iconSize)
+                            .frame(width: iconColumn)
                             .accessibilityHidden(true)
                         Text(action.title)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        PsycheIconView(.chevronRight)
+                        PsycheIconView(.chevronRight, size: arrowSize)
+                            .foregroundStyle(PsycheColors.textSecondary)
                             .accessibilityHidden(true)
                     }
-                    .padding(.leading, iconCenter - iconDiameter / 2)
-                    .padding(.trailing, 24)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, sideInset)
+                    .padding(.vertical, 8)
                     .frame(minHeight: rowHeight)
                     .contentShape(Rectangle())
                 }
+                .overlay(alignment: .bottom) {
+                    if action != actions.last {
+                        Rectangle()
+                            .fill(PsycheColors.separator)
+                            .frame(height: 1 / displayScale)
+                            .padding(.leading, sideInset + iconColumn + labelGap)
+                            .padding(.trailing, sideInset)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
         }
-        .padding(.vertical, max(0, iconCenter - rowHeight / 2))
+        .padding(.bottom, 10)
     }
 }

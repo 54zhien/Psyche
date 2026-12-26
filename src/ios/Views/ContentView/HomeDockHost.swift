@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import Combine
 
-/// Shared across the two SwiftUI view trees on either side of HomeDockController.
+/// Only the dock and roster observe text changes.
 @MainActor
 final class HomeListControls: ObservableObject {
     @Published var searchText = ""
@@ -14,151 +14,9 @@ final class HomeListControls: ObservableObject {
 struct HomeTopFade: View {
     let height: CGFloat
     var body: some View {
-        ConversationEdgeFade(edge: .top, canvas: HomeGold.header)
+        ConversationEdgeFade(edge: .top, overlap: 0)
             // End the fade at the bar. At rest even the first avatar is clear.
             .frame(height: height)
-            .clipped()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-struct HomeDockHost<Dock: View>: UIViewControllerRepresentable {
-    let height: CGFloat
-    let restingInset: CGFloat
-    let isHome: Bool
-    let focused: Bool
-    @Binding var clearance: CGFloat
-    let dock: Dock
-
-    func makeUIViewController(context: Context) -> HomeDockController<Dock> {
-        HomeDockController(root: dock, height: height)
-    }
-
-    func updateUIViewController(_ controller: HomeDockController<Dock>, context: Context) {
-        controller.update(root: dock, restingInset: restingInset, isHome: isHome,
-                          focused: focused, clearance: $clearance)
-    }
-}
-
-private final class DockOverlayView: UIView {
-    weak var controls: UIView?
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, let controls else { return nil }
-        // The hosting controller occupies the bottom row only. The rest of
-        // this transparent overlay belongs to the roster and temple gesture.
-        let local = convert(point, to: controls)
-        guard controls.bounds.contains(local) else { return nil }
-        return controls.hitTest(local, with: event)
-    }
-}
-
-private final class DockFadeView: UIView {
-    override class var layerClass: AnyClass { CAGradientLayer.self }
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard let gradient = layer as? CAGradientLayer else { return }
-        let color = HomeGold.canvasUI.resolvedColor(with: traitCollection)
-        gradient.colors = [0, 0.45, 0.97, 1].map { color.withAlphaComponent($0).cgColor }
-        gradient.locations = [0, 0.29, 0.56, 1]
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        setNeedsLayout()
-    }
-}
-
-/// The keyboard guide and dock share the same, full-height coordinate system.
-/// Only the list clearance crosses back into SwiftUI, never the animated dock position.
-final class HomeDockController<Dock: View>: UIViewController {
-    private let host: UIHostingController<Dock>
-    private let height: CGFloat
-    private var resting: NSLayoutConstraint!
-    private var raised: NSLayoutConstraint!
-    private var clearance: Binding<CGFloat>?
-    private var lastClearance: CGFloat = -1
-    private var focused = false
-
-    init(root: Dock, height: CGFloat) {
-        self.host = UIHostingController(rootView: root)
-        self.height = height
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func loadView() {
-        let overlay = DockOverlayView()
-        view = overlay
-        overlay.backgroundColor = .clear
-        let fade = DockFadeView()
-        fade.isUserInteractionEnabled = false
-        fade.translatesAutoresizingMaskIntoConstraints = false
-        let blur = PsycheVariableBlurView(radius: 6, ramp: .composer)
-        blur.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(blur)
-        overlay.addSubview(fade)
-        addChild(host)
-        if #available(iOS 16.4, *) { host.safeAreaRegions = [] }
-        let dock = host.view!
-        dock.backgroundColor = .clear
-        dock.translatesAutoresizingMaskIntoConstraints = false
-        overlay.addSubview(dock)
-        overlay.controls = dock
-        host.didMove(toParent: self)
-        let guide = overlay.keyboardLayoutGuide
-        if #available(iOS 17.0, *) { guide.usesBottomSafeArea = false }
-        resting = dock.bottomAnchor.constraint(equalTo: overlay.bottomAnchor)
-        resting.priority = .defaultHigh
-        raised = dock.bottomAnchor.constraint(lessThanOrEqualTo: guide.topAnchor, constant: -12)
-        NSLayoutConstraint.activate([
-            dock.heightAnchor.constraint(equalToConstant: height),
-            dock.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-            dock.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-            resting,
-            blur.leadingAnchor.constraint(equalTo: fade.leadingAnchor),
-            blur.trailingAnchor.constraint(equalTo: fade.trailingAnchor),
-            blur.topAnchor.constraint(equalTo: fade.topAnchor),
-            blur.bottomAnchor.constraint(equalTo: fade.bottomAnchor),
-            fade.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-            fade.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-            fade.topAnchor.constraint(equalTo: dock.topAnchor, constant: -60),
-            fade.bottomAnchor.constraint(equalTo: dock.bottomAnchor, constant: 44)
-        ])
-    }
-
-    func update(root: Dock, restingInset: CGFloat, isHome: Bool, focused: Bool, clearance: Binding<CGFloat>) {
-        loadViewIfNeeded()
-        self.clearance = clearance
-        self.focused = focused && isHome
-        host.rootView = root
-        resting.constant = -restingInset
-        raised.constant = -min(12, restingInset)
-        if #available(iOS 17.0, *) {
-            raised.isActive = isHome
-        } else if !isHome {
-            raised.isActive = false
-        } else if focused {
-            raised.isActive = true
-        }
-        view.setNeedsLayout()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        if #unavailable(iOS 17.0), !focused, raised.isActive,
-           view.keyboardLayoutGuide.layoutFrame.height <= view.safeAreaInsets.bottom + 1 {
-            raised.isActive = false
-        }
-        let value = view.bounds.maxY - host.view.frame.minY
-        guard value >= height, abs(value - lastClearance) > 0.5 else { return }
-        lastClearance = value
-        // The guide owns every animation frame. Publish list padding only once it settles.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-            guard let self, self.lastClearance == value else { return }
-            self.clearance?.wrappedValue = value
-        }
     }
 }
 
@@ -189,5 +47,119 @@ struct HomeSettingsChrome: ViewModifier {
                     .accessibilityIdentifier("settings.close")
                 }
             }
+    }
+}
+
+/// Read the window's native, docked keyboard layout guide. The one-point
+/// marker never hosts controls, accepts touches, or changes keyboard focus.
+/// The presentation layer supplies UIKit's actual position during animation
+/// and interactive dismissal. No second curve or keyboard duration is used.
+struct PsycheKeyboardLift: UIViewRepresentable {
+    @Binding var fraction: CGFloat
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) {
+        view.marker.onChange = { [binding = $fraction] value in
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { binding.wrappedValue = value }
+        }
+    }
+
+    static func dismantleUIView(_ view: AnchorView, coordinator: ()) {
+        view.marker.onChange = nil
+        view.marker.detach()
+    }
+
+    final class AnchorView: UIView {
+        let marker = KeyboardMarker()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            marker.detach()
+            guard let window else { return }
+            marker.translatesAutoresizingMaskIntoConstraints = false
+            marker.isUserInteractionEnabled = false
+            marker.accessibilityElementsHidden = true
+            marker.backgroundColor = .clear
+            window.addSubview(marker)
+            marker.observeKeyboard()
+            NSLayoutConstraint.activate([
+                marker.topAnchor.constraint(equalTo: window.keyboardLayoutGuide.topAnchor),
+                marker.bottomAnchor.constraint(equalTo: window.bottomAnchor),
+                marker.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+                marker.trailingAnchor.constraint(equalTo: window.leadingAnchor, constant: 1)
+            ])
+        }
+    }
+
+    final class KeyboardMarker: UIView {
+        var onChange: ((CGFloat) -> Void)?
+        private var link: CADisplayLink?
+        private var raisedHeight: CGFloat = 0
+        private var previous: CGFloat = -1
+
+        func observeKeyboard() {
+            NotificationCenter.default.addObserver(self, selector: #selector(didShowKeyboard(_:)),
+                name: UIResponder.keyboardDidShowNotification, object: nil)
+        }
+
+        @objc private func didShowKeyboard(_ notification: Notification) {
+            guard let window else { return }
+            // Switching keyboards can change the resting height without a hide.
+            let height = bounds.height - window.safeAreaInsets.bottom
+            guard height > 1 else { return }
+            raisedHeight = height
+            startSampling()
+        }
+
+        func detach() {
+            NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardDidShowNotification, object: nil)
+            link?.invalidate()
+            link = nil
+            removeFromSuperview()
+            previous = -1
+            raisedHeight = 0
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let window, link == nil else { return }
+            let target = max(0, bounds.height - window.safeAreaInsets.bottom)
+            raisedHeight = max(raisedHeight, target)
+            startSampling()
+        }
+
+        private func startSampling() {
+            guard link == nil else { return }
+            let displayLink = CADisplayLink(target: self, selector: #selector(sample(_:)))
+            displayLink.add(to: .main, forMode: .common)
+            link = displayLink
+        }
+
+        @objc private func sample(_ displayLink: CADisplayLink) {
+            guard let window, let onChange else { detach(); return }
+            let floor = window.safeAreaInsets.bottom
+            let model = max(0, bounds.height - floor)
+            let actual = max(0, (layer.presentation()?.bounds.height ?? bounds.height) - floor)
+            raisedHeight = max(raisedHeight, model, actual)
+            let settled = abs(actual - model) < 0.5
+            let position = settled ? model : actual
+            let lift = raisedHeight > 1 && position >= 1 ? min(1, position / raisedHeight) : 0
+            if abs(previous - lift) > 0.001 || (previous != lift && (lift == 0 || lift == 1)) {
+                previous = lift
+                onChange(lift)
+            }
+            guard settled else { return }
+            if model < 1 { raisedHeight = 0 }
+            link?.invalidate()
+            link = nil
+        }
     }
 }

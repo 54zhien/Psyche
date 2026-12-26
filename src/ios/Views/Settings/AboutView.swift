@@ -122,7 +122,6 @@ struct AboutView: View {
             PsycheAppIconPreview()
                 .frame(width: 80, height: 80)
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(PsycheSettingsHairline.strokeColor, lineWidth: PsycheSpacing.px) }
                 .accessibilityHidden(true)
             Text("Psyche")
                 .font(PsycheTypography.headlineSmall)

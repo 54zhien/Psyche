@@ -558,31 +558,20 @@ final class MarkdownRenderView: UIView, UIGestureRecognizerDelegate {
         }
 
         // Check for inline code tap → copy to pasteboard
-        if textStorage.attribute(.inlineCodeText, at: charIndex, effectiveRange: nil) != nil {
-            var effectiveRange = NSRange()
-            textStorage.attribute(.inlineCodeText, at: charIndex, effectiveRange: &effectiveRange)
-            let codeText = (textStorage.string as NSString).substring(with: effectiveRange)
+        if let codeText = textStorage.attribute(.inlineCodeText, at: charIndex, effectiveRange: nil) as? String {
             UIPasteboard.general.string = codeText
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            showCopiedFeedback(at: charIndex, range: effectiveRange)
-            return
+            showCopiedFeedback(at: charIndex)
         }
-
-        // Plain text tap — no action (not blank area, not a link, not inline code).
     }
 
-    private func showCopiedFeedback(at charIndex: Int, range: NSRange) {
-        let glyphRange = textLayoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-        let rect = textLayoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
-
-        let flash = UIView(frame: rect.insetBy(dx: -2, dy: -1))
-        flash.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.18)
-        flash.layer.cornerRadius = 4
-        flash.isUserInteractionEnabled = false
-        addSubview(flash)
+    private func showCopiedFeedback(at charIndex: Int) {
+        let glyph = textLayoutManager.glyphIndexForCharacter(at: charIndex)
+        guard glyph < textLayoutManager.numberOfGlyphs else { return }
+        let rect = textLayoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer)
 
         let toast = UILabel()
-        toast.text = "Copied"
+        toast.text = AppLocalized("Copied")
         toast.font = .systemFont(ofSize: 11, weight: .medium)
         toast.textColor = .white
         toast.backgroundColor = UIColor.black.withAlphaComponent(0.75)
@@ -600,10 +589,8 @@ final class MarkdownRenderView: UIView, UIGestureRecognizerDelegate {
 
         UIView.animate(withDuration: 0.15) { toast.alpha = 1 }
         UIView.animate(withDuration: 0.3, delay: 0.8, options: []) {
-            flash.alpha = 0
             toast.alpha = 0
         } completion: { _ in
-            flash.removeFromSuperview()
             toast.removeFromSuperview()
         }
     }

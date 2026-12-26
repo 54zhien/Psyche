@@ -84,7 +84,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     cell.backgroundColor = .clear
                     let config = UIHostingConfiguration {
                         ConversationPeerCell(row: row)
-                            .modifier(ChatTimeDivider(date: neighbors.separatorDate))
+                            .modifier(ChatTimeDivider(neighbors: neighbors))
                     }.minSize(width: 0, height: 0).margins(.all, 0)
                     cell.applyContentConfiguration(config)
                     break
@@ -100,7 +100,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         maxWidth: width,
                         bubbleNeighbors: neighbors
                     )
-                    .modifier(ChatTimeDivider(date: neighbors.separatorDate))
+                    .modifier(ChatTimeDivider(neighbors: neighbors))
                     // Suppress SwiftUI async display-link geometry observation
                     // to prevent use-after-free in ViewGraphGeometryObservers
                     // when UICollectionView recycles the cell.
@@ -155,7 +155,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         playback: vm.replyPlayback,
                         onOpenSoulSettings: openSettings
                     )
-                    .modifier(ChatTimeDivider(date: neighbors.separatorDate))
+                    .modifier(ChatTimeDivider(neighbors: neighbors))
                     .transaction { $0.disablesAnimations = true }
                     .environmentObject(vm)
                     .environment(\.chatSearchHighlights, vm.chatSearch.highlights)

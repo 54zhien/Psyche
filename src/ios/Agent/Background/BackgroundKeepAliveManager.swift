@@ -129,7 +129,10 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     /// Defaults to OFF so existing installs keep their current behavior.
     @Published var liveActivityPrivacyMode: Bool =
         UserDefaults.standard.bool(forKey: "liveActivityPrivacyMode") {
-        didSet { UserDefaults.standard.set(liveActivityPrivacyMode, forKey: "liveActivityPrivacyMode") }
+        didSet {
+            UserDefaults.standard.set(liveActivityPrivacyMode, forKey: "liveActivityPrivacyMode")
+            if oldValue != liveActivityPrivacyMode { AgentLiveActivityManager.shared.privacySettingChanged() }
+        }
     }
 
     /// [T-bka-continued-setting] Settings › Background: "Prefer Continued

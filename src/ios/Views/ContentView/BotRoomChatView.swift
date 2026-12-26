@@ -218,16 +218,23 @@ struct BotRoomChatView: View {
                 // The orchestrator appends completed replies only. Show progress in
                 // RoomReplyIndicator, never on the speaker's previous turn.
                 let style = TimelineStyle(members: memberBots.map(RoomMention.init), portraits: portraits)
-                RoomTranscript(rows: roomRows, style: style, top: 70, bottom: timelineBottom,
-                               jump: jumpRequest, indicator: transcriptIndicator, away: $awayFromBottom,
-                               historyTarget: historyMessageId, onReachEdge: { older in
-                    Task { await loadRoomPage(older: older) }
-                }) { row in
-                    roomRow(row, style: style)
-                        .modifier(ChatTimeDivider(date: row.neighbors.separatorDate))
-                        .padding(.horizontal, BotBubbleMetrics.rowMargin)
+                // The table opts out of automatic insets. Give it the area
+                // behind the status bar to draw into, and return the same
+                // space as content inset to keep the first message in place.
+                GeometryReader { viewport in
+                    let top = viewport.safeAreaInsets.top
+                    RoomTranscript(rows: roomRows, style: style, top: 70 + top, bottom: timelineBottom,
+                                   jump: jumpRequest, indicator: transcriptIndicator, away: $awayFromBottom,
+                                   historyTarget: historyMessageId, onReachEdge: { older in
+                        Task { await loadRoomPage(older: older) }
+                    }) { row in
+                        roomRow(row, style: style)
+                            .modifier(ChatTimeDivider(neighbors: row.neighbors))
+                            .padding(.horizontal, BotBubbleMetrics.rowMargin)
+                    }
+                    .id(roomId)
+                    .padding(.top, -top)
                 }
-                .id(roomId)
             }
         } else {
             Text("Room not found").foregroundStyle(PsycheColors.textSecondary)
@@ -262,7 +269,9 @@ struct BotRoomChatView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            roomTimeline.frame(maxWidth: .infinity, maxHeight: .infinity)
+            roomTimeline
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(ConversationScrollEdges())
             roomComposerHost
         }
         .background(PsycheColors.bgCanvas.ignoresSafeArea())
@@ -470,7 +479,7 @@ struct BotRoomChatView: View {
                     PsycheLabel("Manage members", icon: .group)
                         .padding(.horizontal, 22)
                         .frame(minHeight: 50)
-                        .psycheSettingsCapsulePill()
+                        .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                 }
                 .buttonStyle(.plain)
             } else {
@@ -644,11 +653,15 @@ struct BotRoomChatView: View {
         }
         .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
         .frame(maxWidth: horizontalSizeClass == .regular ? 900 : nil)
-        .padding(.horizontal, insets.leading)
+        .modifier(ComposerDockWidth(
+            edgeToEdge: edgeToEdge,
+            panelPresented: composerAttachmentPanel.keyboardReservation > 0,
+            followsKeyboard: !voiceInputActive
+        ))
         .padding(.top, PsycheSpacing.xs)
         .padding(.bottom, insets.bottom)
         .animation(quick, value: voiceInputActive)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: raised)
+        .animation(reduceMotion ? nil : composerAttachmentPanel.raisedAnimation, value: raised)
     }
 
     /// Selected draft attachments above the input row, inside the capsule.
@@ -1137,8 +1150,8 @@ private struct BotRoomMessageRow: View {
 
     private var botBubble: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let time = neighbors.botTime {
-                BotMessageHeading(name: bot?.name ?? message.senderName, date: time)
+            if neighbors.botTime != nil {
+                BotMessageHeading(name: bot?.name ?? message.senderName, neighbors: neighbors)
             }
             if !message.text.isEmpty {
                 Group {
@@ -1301,51 +1314,51 @@ struct BotRoomSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 22) {
+            PsycheSettingsScrollPage {
+                PsycheSettingsNovaSection("Members") {
                     memberStrip
-                    PsycheSettingsNovaSection("Room Details") {
-                        TextField("Room name", text: $name)
-                            .frame(minHeight: 54)
-                        TextField("Topic (optional)", text: $topic, axis: .vertical)
-                            .lineLimit(1...4)
-                            .frame(minHeight: 54)
-                    }
-                    PsycheSettingsNovaSection("Conversation Behavior") {
-                        LabeledContent("Default Responder") {
-                            Picker("Default Responder", selection: $responderChoice) {
-                                Text("Auto").tag(DefaultResponderChoice.auto)
-                                Text("Everyone").tag(DefaultResponderChoice.everyone)
-                                Text("Mention Only").tag(DefaultResponderChoice.mentionOnly)
-                                ForEach(selectedMemberBots) { bot in
-                                    Text(verbatim: "@\(bot.name)").tag(DefaultResponderChoice.member(bot.id))
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .labelsHidden()
-                        }
-                        .frame(minHeight: 54)
-                        Stepper("Discussion limit per Bot: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
-                            .frame(minHeight: 54)
-                        Text("Ordinary messages get one reply per Bot. Ask for a discussion to use more turns.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 8)
-                    }
-                    if let errorMessage {
-                        Text(verbatim: errorMessage)
-                            .foregroundStyle(PsycheColors.statusErrorText)
-                            .font(.footnote)
-                    }
-                    Button("Delete Room", role: .destructive) {
-                        showDeleteConfirm = true
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .psycheSettingsCapsulePill()
+                        .padding(.vertical, PsycheSpacing.xs)
                 }
-                .padding(20)
+                PsycheSettingsNovaSection("Room Details") {
+                    TextField("Room name", text: $name)
+                        .frame(minHeight: 54)
+                    PsycheSettingsNovaDivider(leadingInset: 0)
+                    TextField("Topic (optional)", text: $topic, axis: .vertical)
+                        .lineLimit(1...4)
+                        .frame(minHeight: 54)
+                }
+                PsycheSettingsNovaSection("Conversation Behavior") {
+                    LabeledContent("Default Responder") {
+                        Picker("Default Responder", selection: $responderChoice) {
+                            Text("Auto").tag(DefaultResponderChoice.auto)
+                            Text("Everyone").tag(DefaultResponderChoice.everyone)
+                            Text("Mention Only").tag(DefaultResponderChoice.mentionOnly)
+                            ForEach(selectedMemberBots) { bot in
+                                Text(verbatim: "@\(bot.name)").tag(DefaultResponderChoice.member(bot.id))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                    }
+                    .frame(minHeight: 54)
+                    PsycheSettingsNovaDivider(leadingInset: 0)
+                    Stepper("Discussion limit per Bot: \(turnsPerMember)", value: $turnsPerMember, in: 1...4)
+                        .frame(minHeight: 54)
+                    Text("Ordinary messages get one reply per Bot. Ask for a discussion to use more turns.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                }
+                if let errorMessage {
+                    Text(verbatim: errorMessage)
+                        .foregroundStyle(PsycheColors.statusErrorText)
+                        .font(.footnote)
+                }
+                Button("Delete Room", role: .destructive) {
+                    showDeleteConfirm = true
+                }
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
             }
-            .background(PsycheColors.bgCanvas)
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Room Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -1379,6 +1392,7 @@ struct BotRoomSettingsSheet: View {
                 Text("This permanently deletes \"\(room.name)\" and its room messages.")
             }
         }
+        .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
     }
 
     private var memberStrip: some View {
@@ -1461,6 +1475,7 @@ struct BotRoomSettingsSheet: View {
             List {
                 if availableBots.isEmpty {
                     Text("No other Bots available").foregroundStyle(PsycheColors.textSecondary)
+                        .settingsOutlinedListRows()
                 }
                 ForEach(availableBots) { bot in
                     let selected = pendingMembers.contains(bot.id)
@@ -1478,10 +1493,12 @@ struct BotRoomSettingsSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .settingsOutlinedListRows()
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("room.candidate." + bot.id)
                 }
             }
+            .psycheSettingsFlatListCanvas()
             .navigationTitle("Add Bots")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -8,17 +8,19 @@ struct RoomConversationStarters: View {
     let introduce: () -> Void
 
     var body: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 0) {
             Button { ask(nil) } label: {
                 row("Ask everyone", icon: "person.2", accessory: "arrow.up.right")
             }
             .accessibilityIdentifier("room.start.everyone")
             if members.count == 1, let bot = members.first {
+                PsycheSettingsNovaDivider(leadingInset: 48)
                 Button { ask(bot) } label: {
                     row("Ask @\(bot.name)", icon: "at", accessory: "arrow.up.right")
                 }
                 .accessibilityIdentifier("room.start.member")
             } else if members.count > 1 {
+                PsycheSettingsNovaDivider(leadingInset: 48)
                 Menu {
                     ForEach(members) { bot in
                         Button { ask(bot) } label: { Text(verbatim: bot.name) }
@@ -28,6 +30,7 @@ struct RoomConversationStarters: View {
                 }
                 .accessibilityIdentifier("room.start.member")
             }
+            PsycheSettingsNovaDivider(leadingInset: 48)
             Button(action: introduce) {
                 row("Introduce yourselves", icon: "bubble.left.and.bubble.right", accessory: "arrow.up.right")
             }
@@ -56,7 +59,7 @@ struct RoomConversationStarters: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .frame(minHeight: 52)
-        .psycheSettingsCapsulePill()
+        .contentShape(Rectangle())
     }
 }
 

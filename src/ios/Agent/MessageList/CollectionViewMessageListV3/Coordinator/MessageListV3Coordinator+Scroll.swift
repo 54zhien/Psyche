@@ -200,8 +200,8 @@ extension CollectionViewMessageListV3.Coordinator {
                   let live = composerLiveHeight?.value else { return }
             // Update the blur's frame directly while the composer moves. A
             // SwiftUI state write here would refresh the entire transcript.
-            if let offset = composerBlurHeightOffset {
-                viewController.composerBlurHeight = max(0, live + offset)
+            if let current = viewController.composerBlurHeight, current > 0 {
+                viewController.composerBlurHeight = live
             }
             let give = composerShrink.release(live: live)
             guard give > 0 else { return }

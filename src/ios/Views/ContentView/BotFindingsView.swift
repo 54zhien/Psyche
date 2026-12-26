@@ -33,6 +33,7 @@ struct BotFindingsView: View {
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .settingsOutlinedListRows()
                 }
 
                 if isLoading {
@@ -44,6 +45,7 @@ struct BotFindingsView: View {
                         }
                         .listRowSeparator(.hidden)
                     }
+                    .settingsOutlinedListRows()
                 } else if items.isEmpty {
                     Section {
                         VStack(alignment: .leading, spacing: PsycheSpacing.xsPlus) {
@@ -60,25 +62,30 @@ struct BotFindingsView: View {
                         .foregroundStyle(PsycheColors.textSecondary)
                         .padding(.vertical, PsycheSpacing.sm)
                     }
+                    .settingsOutlinedListRows()
                 } else {
                     Section {
                         ForEach(items) { item in
                             findingRow(item)
                         }
                     } header: {
-                        Text("Findings")
+                        Text("Findings").settingsSectionHeading()
                     } footer: {
-                        Text("Findings are things this Bot flagged for you while it worked.")
+                        Text("Findings are things this Bot flagged for you while it worked.").settingsSectionFooter()
                     }
+                    .settingsOutlinedListRows()
                 }
 
                 Section {
                     Toggle("Show resolved", isOn: $showResolved)
                         .font(PsycheTypography.bodySmall)
                 } footer: {
-                    Text("Resolved findings stay here until the store trims old items.")
+                    Text("Resolved findings stay here until the store trims old items.").settingsSectionFooter()
                 }
+                .settingsOutlinedListRows()
             }
+            .psycheSettingsFlatListCanvas()
+            .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
             .navigationTitle(Text("Findings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -102,9 +109,6 @@ struct BotFindingsView: View {
                 Text(verbatim: statusLabel(item.status))
                     .font(PsycheTypography.labelSmall)
                     .foregroundStyle(item.isOpen ? PsycheColors.textAccent : PsycheColors.textTertiary)
-                    .padding(.horizontal, PsycheSpacing.xsPlus)
-                    .padding(.vertical, PsycheSpacing.xxs)
-                    .background(PsycheColors.bgTertiary, in: Capsule())
             }
 
             if !item.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

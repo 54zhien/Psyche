@@ -292,18 +292,15 @@ struct BrowserManagementView: View {
     }
 
     private func viewportField(placeholder: LocalizedStringKey, text: Binding<String>) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PsycheRadius.md, style: .continuous)
-        return TextField(placeholder, text: text)
+        TextField(placeholder, text: text)
             .keyboardType(.numberPad)
             .font(PsycheTypography.bodyLarge)
             .monospacedDigit()
             .foregroundStyle(PsycheColors.textPrimary)
             .multilineTextAlignment(.center)
             .frame(width: 76, height: PsycheControlHeight.sm)
-            .background(shape.fill(PsycheColors.bgSecondary))
-            .overlay {
-                shape.strokeBorder(PsycheColors.borderInput, lineWidth: PsycheSpacing.px)
-                    .allowsHitTesting(false)
+            .overlay(alignment: .bottom) {
+                PsycheSettingsNovaDivider(leadingInset: 0)
             }
             .onSubmit { commitCustomViewport() }
     }

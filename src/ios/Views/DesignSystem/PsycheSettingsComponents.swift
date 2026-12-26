@@ -75,10 +75,11 @@ extension View {
 struct SettingsLeadingIcon: View {
     let systemImage: String
     var tint: PsycheCategoryTint? = nil
+    @Environment(\.isPsycheSettings) private var settings
 
     var body: some View {
-        PsycheIconView(systemName: systemImage, size: PsycheIconMetrics.action)
-            .foregroundStyle(tint?.color ?? PsycheColors.iconPrimary)
+        PsycheIconView(systemName: systemImage, size: settings ? 20 : PsycheIconMetrics.action)
+            .foregroundStyle(settings ? PsycheColors.iconPrimary : (tint?.color ?? PsycheColors.iconPrimary))
             .frame(width: PsycheMetrics.Settings.iconSize, height: PsycheMetrics.Settings.iconSize)
             .accessibilityHidden(true)
     }

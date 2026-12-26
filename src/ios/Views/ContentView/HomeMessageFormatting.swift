@@ -62,14 +62,6 @@ enum HomeMessageFormatting {
         return attr
     }
 
-
-    static func listTimestamp(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) {
-            return date.formatted(.dateTime.hour().minute())
-        }
-        return date.formatted(.dateTime.month(.defaultDigits).day().hour().minute())
-    }
-
     static func relativeDateImpl(_ date: Date) -> String {
         let now = Date()
         let calendar = Calendar.current

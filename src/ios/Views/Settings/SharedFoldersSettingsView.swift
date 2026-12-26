@@ -29,6 +29,7 @@ struct SharedFoldersSettingsView: View {
                             context: detailContext(for: entry),
                             onDismiss: { model.refresh() }
                         )
+                        .psycheSettingsScope()
                     } label: {
                         SharedFolderRow(
                             entry: entry,
@@ -74,17 +75,12 @@ private struct SharedFolderRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(entry.displayName)
-                        .font(PsycheTypography.titleMedium)
+                        .font(PsycheTypography.bodyLarge)
                     accessBadge
                     if !isVisible {
                         Text("Hidden")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(
-                                Capsule().strokeBorder(PsycheColors.borderHeavy, lineWidth: PsycheSpacing.px)
-                            )
                     }
                 }
                 Text(entry.linuxPath)
@@ -105,21 +101,11 @@ private struct SharedFolderRow: View {
         if entry.isWritableFromFiles {
             Text("R/W")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(PsycheColors.statusSuccessText)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(
-                    PsycheColors.statusSuccessBg, in: Capsule()
-                )
+                .foregroundStyle(PsycheColors.textSecondary)
         } else {
             Text("Read-only")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(PsycheColors.statusWarningText)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(
-                    PsycheColors.statusWarningBg, in: Capsule()
-                )
+                .foregroundStyle(PsycheColors.textSecondary)
         }
     }
 }

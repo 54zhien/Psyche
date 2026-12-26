@@ -107,6 +107,7 @@ struct BackupRestoreView: View {
                 showServerPicker = false
                 load(url)
             }
+            .psycheSettingsScope()
             // A server added inside the sheet becomes a destination; pick it
             // up on dismiss so it appears in the list above straight away
             // rather than only after leaving and re-entering the screen.
@@ -156,6 +157,7 @@ struct BackupRestoreView: View {
                     if folder.id != folders.first?.id { PsycheSettingsNovaDivider() }
                     NavigationLink {
                         FolderPackageListView(folder: folder, onPicked: load)
+                            .psycheSettingsScope()
                     } label: {
                         destinationRow(
                             name: folder.name,
@@ -170,6 +172,7 @@ struct BackupRestoreView: View {
                     if !folders.isEmpty || r.id != remotes.first?.id { PsycheSettingsNovaDivider() }
                     NavigationLink {
                         ServerPackageListView(remote: r, onPicked: load)
+                            .psycheSettingsScope()
                     } label: {
                         destinationRow(
                             name: r.name,

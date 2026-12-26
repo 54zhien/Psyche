@@ -656,7 +656,7 @@ extension AIChatViewModel {
                         messages[msgIdx].isAwaitingModelResponse = false
                         messages[msgIdx].blocks.append(AssistantBlock(kind: .text, content: text))
                         if let sid = self.sessionId {
-                            SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: "text", toolStatus: "streaming")
+                            SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: "text", toolStatus: "streaming", newBlock: true)
                         }
                         return messages[msgIdx].blocks.count - 1
                     }
@@ -975,7 +975,7 @@ extension AIChatViewModel {
                     if let sid = self.sessionId {
                         let blk = messages[msgIdx].blocks[blockIdx]
                         let snippet = blk.toolSummary ?? blk.toolDescription
-                        SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: name, toolStatus: snippet)
+                        SessionActivityTracker.shared.updateToolInfo(sessionId: sid, toolName: name, toolStatus: snippet, newBlock: true)
                         logger.info("[ToolLifecycle] RENDERED_STATUSBAR toolId=\(id.prefix(20)) tool=\(name) sid=\(sid.prefix(8)) appState=\(UIApplication.shared.applicationState == .active ? "fg" : "bg") suspended=\(self.streamingUIUpdatesSuspended) isProcessing=\(self.isProcessing)")
                     }
                     let speakDesc: String

@@ -111,6 +111,7 @@ struct MountedFoldersSettingsView: View {
                     pendingMount = nil
                 }
             )
+            .psycheSettingsScope()
         }
         .alert(AppLocalized("Error"),
                isPresented: Binding(get: { errorText != nil },
@@ -139,6 +140,7 @@ struct MountedFoldersSettingsView: View {
                             context: detailContext(for: entry),
                             onDismiss: { model.refresh() }
                         )
+                        .psycheSettingsScope()
                     } label: {
                         MountedFolderRow(
                             entry: entry,

@@ -87,6 +87,7 @@ struct BackupDestinationDetailView: View {
                     edited = updated
                     onChanged()
                 }
+                .psycheSettingsScope()
             }
         }
         .sheet(isPresented: $showFolderBrowser) {
@@ -95,6 +96,7 @@ struct BackupDestinationDetailView: View {
                     showFolderBrowser = false
                     applyPath(r, newPath)
                 }
+                .psycheSettingsScope()
             }
         }
         .confirmationDialog("Remove this destination?",

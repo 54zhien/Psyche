@@ -102,6 +102,7 @@ struct ContentView: View {
     // BotSheetsModifier so ContentView.body keeps its type-check budget.
     @State var showBotEditor = false
     @State var showHomeInbox = false
+    @State var pendingInboxTarget: HomeInboxTarget?
     @State var editingBot: BotProfile? = nil
     @State var newBotInitiallyPrivate: Bool = false
     @State var deletingRoom: BotRoom?
@@ -162,10 +163,9 @@ struct ContentView: View {
     /// Transient banner shown after a Force Sync action runs.
     @State var forceSyncToast: String? = nil
 
-    // One per window. Only the roster and the separately hosted dock observe
+    // One per window. Only the roster and the search dock observe
     // edits, so typing doesn't rebuild the whole navigation stack.
     @State var homeControls = HomeListControls()
-    @State var homeDockClearance: CGFloat = 0
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
     @State var historySessionTarget: HistorySessionTarget?
@@ -462,6 +462,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dismissAllImmersivePresentations)) { _ in
             if activeToolSheet != nil { activeToolSheet = nil }
             if showTerminal { showTerminal = false }
+            pendingInboxTarget = nil
             showHomeInbox = false
         }
         .modifier(botSheetsModifier)
@@ -561,6 +562,10 @@ struct ContentView: View {
             // [T-nav-stack-diag] Every change, with the running sessions and
             // whether the app itself wrote this path (see NavDiag).
             NavDiag.observe(navigationPath, currentTarget: currentStackSessionId)
+            if !navigationPath.isEmpty {
+                searchFocused = false
+                homeKeyboardRaised = false
+            }
             // [T-nav-ghost-row-link] Record unexpected nested chat routes.
             if navigationPath.count > 1 {
                 let ids = navigationPath.codable
@@ -584,7 +589,7 @@ struct ContentView: View {
                 AlwaysOnController.shared.chatSelectionChanged(to: nil)
                 currentStackSessionId = nil
                 selectedSessionId = nil
-                dismissNovaKeyboard()
+                if !searchFocused { dismissNovaKeyboard() }
                 scheduleOutgoingPreviewRefresh()
                 if case .ensuringHome = QuickActionWorkflow.shared.state {
                     QuickActionWorkflow.shared.markHome()
@@ -721,4 +726,5 @@ struct ContentView: View {
 
     // Search field focus (shared with HomeBotListView).
     @State var searchFocused = false
+    @State var homeKeyboardRaised = false
 }

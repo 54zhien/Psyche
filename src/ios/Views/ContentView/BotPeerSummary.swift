@@ -45,7 +45,7 @@ struct BotPeerSummary: View {
                             let neighbors = groups.neighbors[index] ?? BubbleNeighbors()
                             bubble(message, neighbors: neighbors)
                                 .padding(.top, neighbors.topSpacing(regular: 14))
-                                .modifier(ChatTimeDivider(date: neighbors.separatorDate))
+                                .modifier(ChatTimeDivider(neighbors: neighbors))
                         }
                     }
                     .padding(.horizontal, BotBubbleMetrics.rowMargin)
@@ -80,8 +80,8 @@ struct BotPeerSummary: View {
     private func bubble(_ message: BotPeerMessage, neighbors: BubbleNeighbors) -> some View {
         let sender = bots.bot(id: message.senderBotId)
         return VStack(alignment: .leading, spacing: 0) {
-            if let time = neighbors.botTime {
-                BotMessageHeading(name: sender?.name ?? message.senderBotId, date: time)
+            if neighbors.botTime != nil {
+                BotMessageHeading(name: sender?.name ?? message.senderBotId, neighbors: neighbors)
             }
             RoomMarkdownView(text: message.text)
             .padding(.horizontal, BotBubbleMetrics.horizontal)

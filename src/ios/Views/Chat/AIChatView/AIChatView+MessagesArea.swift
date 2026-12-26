@@ -152,10 +152,11 @@ extension AIChatView {
                 extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight),
                 composerLiveHeight: composerLiveHeight,
                 bottomFadeClearance: composerFadeClearance,
-                composerBlurHeight: showsComposerFade ? composerFadeFloorHeight : 0,
+                composerBlurHeight: showsComposerFade ? measuredComposerHeight : 0,
                 indicatorSource: transcriptIndicator
             )
             .ignoresSafeArea(.container, edges: .bottom)
+            .modifier(ConversationScrollEdges())
             // Empty/loading overlay for tap-to-dismiss-keyboard.
             if vm.isLoadingSession || (vm.messages.isEmpty && vm.activeBotProfile == nil) {
                 Color.clear
@@ -189,12 +190,13 @@ extension AIChatView {
         inputBarHeight > 0 && !isChatSearchActive && !vm.messages.isEmpty && !reduceTransparencyForComposerBlur
     }
 
-    private var composerFadeFloorHeight: CGFloat {
-        let height = latestInputBarFrameH > 0 ? latestInputBarFrameH : inputBarHeight
-        return max(0, height - PsycheSpacing.sm)
+    /// Use the same full measurement as the coordinator's live resize path.
+    /// The collection controller adds the bottom safe area and overlap once.
+    private var measuredComposerHeight: CGFloat {
+        max(0, latestInputBarFrameH > 0 ? latestInputBarFrameH : inputBarHeight)
     }
 
-    /// Reserve the part of the ramp above the list's existing 8pt breathing room.
+    /// Resting message clearance is independent of the visual blur extent.
     private var composerFadeClearance: CGFloat {
         guard showsComposerFade else { return 0 }
         return 22
@@ -205,12 +207,7 @@ extension AIChatView {
     }
 
     private var jumpButtonInset: CGFloat {
-        max(0, latestInputBarFrameH > 0 ? latestInputBarFrameH : inputBarHeight) + 8
-    }
-
-    private var composerSideInset: CGFloat {
-        let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && maxContentWidth == nil
-        return PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: false).trailing
+        measuredComposerHeight + 8
     }
 
     /// Max content width — unconstrained in compact (portrait iPhone),

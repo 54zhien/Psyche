@@ -21,6 +21,11 @@ extension ContentView {
         // itself ignores the shortcut while a chat is pushed or the field is
         // already focused.
         homeBotListRoot
+            // During a pop this view is visible while the outgoing chat
+            // still owns the keyboard. Keep its dock at the physical edge.
+            // After closing search, let the native safe area finish moving
+            // until this specific keyboard has settled at the bottom.
+            .ignoresSafeArea(.keyboard, edges: (searchFocused || homeKeyboardRaised) && navigationPath.isEmpty ? [] : .bottom)
             .background {
                 Button(action: focusSearch) { EmptyView() }
                     .keyboardShortcut("f", modifiers: .command)

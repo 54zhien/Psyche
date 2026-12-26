@@ -4,10 +4,11 @@ import SwiftUI
 struct BackupActionIcon: View {
     let systemName: String
     let tint: Color
+    @Environment(\.isPsycheSettings) private var settings
 
     var body: some View {
-        PsycheIconView(systemName: systemName, size: PsycheIconMetrics.action)
-            .foregroundStyle(tint)
+        PsycheIconView(systemName: systemName, size: settings ? PsycheIconMetrics.menu : PsycheIconMetrics.action)
+            .foregroundStyle(settings ? PsycheColors.iconPrimary : tint)
             .frame(width: 26, height: 26)
             .accessibilityHidden(true)
     }

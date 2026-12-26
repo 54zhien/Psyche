@@ -26,8 +26,9 @@ struct BotApprovalInboxView: View {
                     Toggle("Show approvals for all Bots", isOn: $showAllBots)
                         .font(PsycheTypography.bodySmall)
                 } footer: {
-                    Text("Pending approvals wait only while the app is running. If the app restarts, the waiting tool call is gone.")
+                    Text("Pending approvals wait only while the app is running. If the app restarts, the waiting tool call is gone.").settingsSectionFooter()
                 }
+                .settingsOutlinedListRows()
 
                 if requests.isEmpty {
                     Section {
@@ -44,18 +45,22 @@ struct BotApprovalInboxView: View {
                         }
                         .padding(.vertical, PsycheSpacing.sm)
                     }
+                    .settingsOutlinedListRows()
                 } else {
                     Section {
                         ForEach(requests) { request in
                             requestRow(request)
                         }
                     } header: {
-                        Text("Pending approvals")
+                        Text("Pending approvals").settingsSectionHeading()
                     } footer: {
-                        Text("Allow runs the tool call once for this request. Deny refuses it and tells the Bot.")
+                        Text("Allow runs the tool call once for this request. Deny refuses it and tells the Bot.").settingsSectionFooter()
                     }
+                    .settingsOutlinedListRows()
                 }
             }
+            .psycheSettingsFlatListCanvas()
+            .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
             .navigationTitle(Text("Approvals"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

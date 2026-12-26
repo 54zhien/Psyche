@@ -4,12 +4,8 @@
 //
 //  Visual vocabulary of rendered markdown.
 //
-//  - NSAttributedString.Key extensions: attributes the renderer writes and
-//    PsycheLayoutManager / the text view read back (inline code background and
-//    text, blockquote depth).
-//  - psycheInlineCodeBackgroundColor: the single source of the inline-code pill
-//    colour, shared by the theme, PsycheLayoutManager (the paint site) and table
-//    cells, so they cannot drift apart.
+//  - The original inline-code string is retained for copying across soft wraps.
+//    Body text and table cells use the same native underline attributes.
 //  - SelectableMarkdownTheme: UIKit mirror of the `.psycheChat` MarkdownUI theme
 //    (fonts, colours, spacing). Attachments keep a copy of the theme they were
 //    rendered with.
@@ -29,21 +25,16 @@ import UIKit
 // MARK: - Custom Attributed String Keys
 
 extension NSAttributedString.Key {
-    static let inlineCodeBackground = NSAttributedString.Key("psycheInlineCodeBackground")
     static let inlineCodeText = NSAttributedString.Key("psycheInlineCodeText")
     static let blockquoteDepth = NSAttributedString.Key("psycheBlockquoteDepth")
 }
 
 // MARK: - SelectableMarkdownTheme
 
-/// [T-inline-code-dark-bg-ios] Shared by the theme, layout manager, and table cells.
-let psycheInlineCodeBackgroundColor = PsycheUIColors.bgInlineCode
-
 /// Mirrors the `.psycheChat` MarkdownUI theme using UIKit types.
 struct SelectableMarkdownTheme {
     let baseFontSize: CGFloat
     let codeBlockCornerRadius = PsycheRadius.control
-    let inlineCodeCornerRadius: CGFloat = 5
 
     init(baseFontSize: CGFloat? = nil) {
         self.baseFontSize = baseFontSize ?? 16.5
@@ -56,8 +47,6 @@ struct SelectableMarkdownTheme {
     var linkColor: UIColor { PsycheUIColors.textLink }
     var codeBlockBackground: UIColor { PsycheUIColors.bgCodeBlock }
     var codeBlockTextColor: UIColor { PsycheUIColors.syntaxDefault }
-    var inlineCodeBackground: UIColor { psycheInlineCodeBackgroundColor }
-    var inlineCodeColor: UIColor { .systemOrange }
     var blockquoteBarColor: UIColor { PsycheUIColors.borderHeavy }
     var tableBorderColor: UIColor { PsycheUIColors.borderDefault }
 
@@ -73,6 +62,26 @@ struct SelectableMarkdownTheme {
         default: size = baseFontSize; weight = .semibold // H4 and fallback
         }
         return .systemFont(ofSize: size, weight: weight)
+    }
+
+    /// Let TextKit split the decoration at each line fragment. A native
+    /// underline has no side padding and cannot cover a list indent or gap.
+    func inlineCodeAttributes(_ code: String, inheriting base: [NSAttributedString.Key: Any])
+        -> [NSAttributedString.Key: Any] {
+        var attributes = base
+        let surrounding = base[.font] as? UIFont
+        let font = inlineCodeFont(matching: surrounding)
+        attributes[.font] = font
+        if let surrounding {
+            let offset = (surrounding.xHeight - font.xHeight) / 2
+            if abs(offset) > 0.25 { attributes[.baselineOffset] = offset }
+        }
+        attributes[.inlineCodeText] = code
+        attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        if base[.link] == nil {
+            attributes[.underlineColor] = UIColor.secondaryLabel
+        }
+        return attributes
     }
 
     var inlineCodeFont: UIFont { inlineCodeFont(matching: nil) }

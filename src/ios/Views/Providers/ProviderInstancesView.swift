@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct ProviderInstancesView: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.psycheSettingsSectionGap) private var settingsGap
     @State private var showAddProvider = false
     @State private var showImportFile = false
     @State private var importMessage: String?
@@ -35,6 +36,7 @@ struct ProviderInstancesView: View {
                         ForEach(instancesOfType) { instance in
                             NavigationLink {
                                 ProviderInstanceDetailView(instanceId: instance.id)
+                                    .environment(\.psycheSettingsSectionGap, settingsGap)
                             } label: {
                                 InstanceRow(instance: instance)
                             }
@@ -85,6 +87,7 @@ struct ProviderInstancesView: View {
                     ForEach(shadows) { shadow in
                         NavigationLink {
                             ShadowVoiceProviderDetailView(instanceId: shadow.instanceId)
+                                .environment(\.psycheSettingsSectionGap, settingsGap)
                         } label: {
                                 ShadowVoiceRow(
                                     shadow: shadow,
@@ -164,6 +167,7 @@ struct ProviderInstancesView: View {
         }
         .sheet(isPresented: $showAddProvider) {
             AddProviderView()
+                .environment(\.psycheSettingsSectionGap, settingsGap)
         }
         .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in
             switch result {
@@ -206,6 +210,7 @@ struct ProviderInstancesView: View {
         // the row tap and so must already tolerate a vanishing instance.
         .swipeEditDestination(item: $editingInstanceId) { id in
             ProviderInstanceDetailView(instanceId: id)
+                .environment(\.psycheSettingsSectionGap, settingsGap)
         }
         // Same wording and same call (`store.removeInstance`) as the Delete
         // button inside ProviderInstanceDetailView — the swipe is a shortcut to
@@ -378,6 +383,7 @@ final class ProviderRowCredentialCache: @unchecked Sendable {
 private struct InstanceRow: View {
     let instance: ProviderInstance
     @ObservedObject private var store = ProviderConfigStore.shared
+    @Environment(\.isPsycheSettings) private var settings
 
     /// Both display properties come from one cached probe, so a body pass costs
     /// zero Keychain round-trips once warm.
@@ -439,10 +445,10 @@ private struct InstanceRow: View {
     var body: some View {
         let _ = store.authRevision  // subscribe to OAuth state changes
         HStack(spacing: PsycheSpacing.md) {
-            ProviderBrandMark(brand: ProviderBrand.resolve(instance))
+            ProviderBrandMark(brand: ProviderBrand.resolve(instance), size: 24)
 
             Text(instance.label)
-                .font(PsycheTypography.titleMedium)
+                .font(settings ? PsycheTypography.bodyLarge : PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
                 .lineLimit(1)
 
@@ -481,12 +487,13 @@ private struct ShadowVoiceRow: View {
     let shadow: ProviderConfigStore.ShadowVoiceProvider
     let brand: ProviderBrand?
     let isHidden: Bool
+    @Environment(\.isPsycheSettings) private var settings
 
     var body: some View {
         HStack(spacing: PsycheSpacing.md) {
-            ProviderBrandMark(brand: brand)
+            ProviderBrandMark(brand: brand, size: 24)
             Text(shadow.displayName)
-                .font(PsycheTypography.titleMedium)
+                .font(settings ? PsycheTypography.bodyLarge : PsycheTypography.titleMedium)
                 .foregroundStyle(PsycheColors.textPrimary)
             Spacer(minLength: PsycheSpacing.sm)
             if isHidden {
@@ -525,6 +532,7 @@ extension View {
 }
 
 struct PsycheStatusPill: View {
+    @Environment(\.isPsycheSettings) private var settings
     enum Tone {
         case neutral, success, warning, error, accent
     }
@@ -571,7 +579,7 @@ struct PsycheStatusPill: View {
         HStack(spacing: PsycheSpacing.xs) {
             if let dotColor {
                 Circle()
-                    .fill(dotColor)
+                    .fill(settings ? PsycheColors.iconSecondary : dotColor)
                     .frame(width: 6, height: 6)
                     .accessibilityHidden(true)
             }
@@ -584,10 +592,12 @@ struct PsycheStatusPill: View {
             }
         }
         .font(PsycheTypography.labelSmall.weight(.semibold))
-        .foregroundStyle(foregroundColor)
-        .padding(.horizontal, PsycheSpacing.sm)
-        .padding(.vertical, PsycheSpacing.xxs)
-        .background(backgroundColor, in: Capsule())
+        .foregroundStyle(settings ? PsycheColors.textSecondary : foregroundColor)
+        .padding(.horizontal, settings ? 0 : PsycheSpacing.sm)
+        .padding(.vertical, settings ? 0 : PsycheSpacing.xxs)
+        .background {
+            if !settings { Capsule().fill(backgroundColor) }
+        }
         .fixedSize()
     }
 }
@@ -776,13 +786,14 @@ struct ProviderBrandHeader: View {
     let brand: ProviderBrand?
     let title: String
     let credential: ProviderCredential
+    @Environment(\.isPsycheSettings) private var settings
 
     var body: some View {
         HStack(alignment: .center, spacing: PsycheSpacing.md) {
-            ProviderBrandMark(brand: brand, size: 64)
+            ProviderBrandMark(brand: brand, size: settings ? 32 : 64)
             VStack(alignment: .leading, spacing: PsycheSpacing.xxs) {
                 Text(title)
-                    .font(PsycheTypography.headlineSmall)
+                    .font(settings ? PsycheTypography.titleMedium : PsycheTypography.headlineSmall)
                     .foregroundStyle(PsycheColors.textPrimary)
                 Text(credential == .apiKey ? AppLocalized("API Key") : AppLocalized("OAuth"))
                     .font(PsycheTypography.bodyMedium)

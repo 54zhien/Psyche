@@ -8,6 +8,7 @@ struct ProviderInstanceDetailView: View {
     let instanceId: String
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.psycheSettingsSectionGap) private var settingsGap
 
     @State private var editingLabel = ""
     @State private var showKimiLogin = false
@@ -85,14 +86,17 @@ struct ProviderInstanceDetailView: View {
                     }
                 }
             )
+            .environment(\.psycheSettingsSectionGap, settingsGap)
         }
         .sheet(isPresented: $showAddCustomModel) {
             if let instance = instance {
                 AddCustomModelSheet(instanceId: instance.id)
+                    .environment(\.psycheSettingsSectionGap, settingsGap)
             }
         }
         .sheet(item: $editingModelEntry) { entry in
             ModelEntryDetailSheet(entry: entry)
+                .environment(\.psycheSettingsSectionGap, settingsGap)
         }
         .sheet(isPresented: $showCopilotLogin) {
             if let instance = instance {
@@ -149,6 +153,7 @@ struct ProviderInstanceDetailView: View {
                     .listSectionSeparator(.hidden)
                 }
                 .psycheSettingsFlatListCanvas()
+                .environment(\.psycheSettingsSectionGap, settingsGap)
                 .navigationTitle("Manual Bearer Token")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -411,11 +416,14 @@ struct ProviderInstanceDetailView: View {
                                 .foregroundStyle(PsycheColors.textPrimary)
                                 .padding(.horizontal, PsycheSpacing.smPlus)
                                 .padding(.vertical, PsycheSpacing.xs)
-                                .background(PsycheColors.bgSecondary, in: Capsule())
+                                .background {
+                                    if settingsGap == nil { Capsule().fill(PsycheColors.bgSecondary) }
+                                }
                                 .overlay {
-                                    Capsule()
-                                        .strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                                        .allowsHitTesting(false)
+                                    if settingsGap == nil {
+                                        Capsule().strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
+                                            .allowsHitTesting(false)
+                                    }
                                 }
                             }
                         }
@@ -476,6 +484,7 @@ struct ProviderInstanceDetailView: View {
                 Section {
                     NavigationLink {
                         ShadowVoiceProviderDetailView(instanceId: instance.id)
+                            .environment(\.psycheSettingsSectionGap, settingsGap)
                     } label: {
                         HStack(spacing: PsycheSpacing.md) {
                             PsycheSettingsIconBadge(systemImage: "waveform", tint: .purple)
@@ -1136,20 +1145,20 @@ struct ProviderInstanceDetailView: View {
                     .foregroundStyle(PsycheColors.iconSecondary)
                     .accessibilityLabel(AppLocalized("Video input"))
             }
-            // Output modalities (tinted, generate-style glyphs).
+            // Keep modality glyphs readable alongside the neutral Settings rows.
             if modality.contains(.imageOutput) {
                 PsycheIconView(.photoGenerate, size: modalityIconSize)
-                    .foregroundStyle(PsycheCategoryTint.blue.color)
+                    .foregroundStyle(settingsGap == nil ? PsycheCategoryTint.blue.color : PsycheColors.iconSecondary)
                     .accessibilityLabel(AppLocalized("Image output"))
             }
             if modality.contains(.audioOutput) {
                 PsycheIconView(systemName: "speaker.wave.2", size: modalityIconSize)
-                    .foregroundStyle(PsycheCategoryTint.blue.color)
+                    .foregroundStyle(settingsGap == nil ? PsycheCategoryTint.blue.color : PsycheColors.iconSecondary)
                     .accessibilityLabel(AppLocalized("Audio output"))
             }
             if modality.contains(.videoOutput) {
                 PsycheIconView(.videoGenerate, size: modalityIconSize)
-                    .foregroundStyle(PsycheCategoryTint.blue.color)
+                    .foregroundStyle(settingsGap == nil ? PsycheCategoryTint.blue.color : PsycheColors.iconSecondary)
                     .accessibilityLabel(AppLocalized("Video output"))
             }
         }

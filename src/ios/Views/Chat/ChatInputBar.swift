@@ -198,7 +198,7 @@ struct InputAttachmentGridView: View {
             }
         }
         .padding(.horizontal, PsycheMetrics.Composer.paddingH)
-        .padding(.top, PsycheSpacing.sm)  // room for the remove button (also clears the capsule's 38pt corner)
+        .padding(.top, PsycheSpacing.sm)
         .sheet(item: $previewTarget) { target in
             AttachmentPreviewSheet(
                 attachments: attachments.filter { $0.loadState == .ready },
@@ -256,19 +256,18 @@ private struct ComposerAttachmentRemoveButton: View {
 
     var body: some View {
         Button(action: action) {
-            PsycheIconView(systemName: "xmark", size: PsycheIconMetrics.badge)
-                .foregroundStyle(PsycheColors.iconPrimary)
-                .frame(width: PsycheSpacing.xl, height: PsycheSpacing.xl)
-                .background(Circle().fill(PsycheColors.bgElevatedPrimary))
-                .overlay {
-                    Circle().strokeBorder(PsycheColors.borderLight, lineWidth: PsycheSpacing.px)
-                        .allowsHitTesting(false)
-                }
-                .contentShape(Rectangle().inset(by: -PsycheSpacing.xs))
+            PsycheIconView(.close, size: 12)
+                .foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(.black.opacity(0.50), in: Circle())
+                // The badge is inset 5 pt from the tile. Its hit area extends
+                // inward without spilling onto an adjacent attachment.
+                .frame(width: 28, height: 28)
+                .frame(width: 32, height: 32, alignment: .topTrailing)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PsychePressableButtonStyle())
         .accessibilityLabel(label)
-        .offset(x: PsycheSpacing.xs, y: -PsycheSpacing.xs)
     }
 }
 
@@ -387,9 +386,9 @@ struct AttachmentChip: View {
                 .overlay(alignment: .bottomLeading) {
                     if isVideo {
                         PsycheIconView(.play, size: 11)
-                            .foregroundStyle(PsycheColors.interactivePrimaryLabel)
+                            .foregroundStyle(.white)
                             .padding(PsycheSpacing.xs)
-                            .background(Circle().fill(PsycheColors.interactivePrimaryBg))
+                            .background(.black.opacity(0.50), in: Circle())
                             .padding(PsycheSpacing.xs)
                     }
                 }

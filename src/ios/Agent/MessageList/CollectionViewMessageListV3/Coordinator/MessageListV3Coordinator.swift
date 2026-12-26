@@ -360,7 +360,6 @@ extension CollectionViewMessageListV3 {
         /// The composer's height as layout last reported it (not debounced).
         /// nil for lists with no composer (the sub agent transcript).
         var composerLiveHeight: ComposerLiveHeight?
-        var composerBlurHeightOffset: CGFloat?
         /// Absorption only runs for a short while after the user sent a message
         /// (or asked to follow the bottom): that is when the composer shrinks
         /// AND rows are appended. Outside it the debounced height alone drives

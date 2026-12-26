@@ -875,40 +875,8 @@ final class MarkdownNSRenderer {
             return NSAttributedString(string: text, attributes: attrs)
 
         case .code(let code):
-            var codeAttrs = attrs
-            // [T-md-inline-code-context-font] Scale to the surrounding font
-            // (heading vs body) and center the code span's x-height on the
-            // context's x-height — Menlo's x-height ratio differs from SF's,
-            // so pure baseline alignment reads visually low in big headings.
-            let contextFont = attrs[.font] as? UIFont
-            let codeFont = theme.inlineCodeFont(matching: contextFont)
-            codeAttrs[.font] = codeFont
-            if let ctx = contextFont {
-                let offset = (ctx.xHeight - codeFont.xHeight) / 2
-                if abs(offset) > 0.25 { codeAttrs[.baselineOffset] = offset }
-            }
-            codeAttrs[.foregroundColor] = theme.inlineCodeColor
-            codeAttrs[.inlineCodeBackground] = true
-            codeAttrs[.inlineCodeText] = code
-            // Set .backgroundColor to trigger fillBackgroundRectArray in PsycheLayoutManager
-            // The actual color is drawn there with rounded corners; this just triggers the callback.
-            codeAttrs[.backgroundColor] = theme.inlineCodeBackground
-            // Add hair spaces for visual padding inside the background highlight.
-            // (In Menlo U+200A is a full 0.6em cell, so this is ~8pt a side.)
-            let span = NSAttributedString(string: "\u{200A}\(Self.breakableInlineCode(code))\u{200A}",
-                                          attributes: codeAttrs)
-            // [T-ios-inline-code-pad-gap] A full-width punctuation mark
-            // ("：", "，") directly followed by the Menlo run makes TextKit
-            // (iOS 26.5 and macOS 27, measured) squeeze the mark to half width
-            // (16.4 -> 8.3pt) and add ~7pt to the LAST glyph of the code run,
-            // so the chip sits in a ~21pt gap instead of ~13pt. One hair
-            // space in the surrounding font between them stops it (0.8pt);
-            // a zero-width character does not. It carries no code attributes,
-            // so the pill and tap-to-copy are unchanged, and copy / search
-            // already drop U+200A.
-            let joined = NSMutableAttributedString(string: "\u{200A}", attributes: attrs)
-            joined.append(span)
-            return joined
+            return NSAttributedString(string: Self.breakableInlineCode(code),
+                                      attributes: theme.inlineCodeAttributes(code, inheriting: attrs))
 
         case .emphasis(let children):
             var emphAttrs = attrs

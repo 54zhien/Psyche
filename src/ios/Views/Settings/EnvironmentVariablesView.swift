@@ -83,6 +83,7 @@ struct EnvironmentVariablesView: View {
             EnvVarFormSheet(mode: .add, initialKey: prefillKey, initialValue: prefillValue, initialNote: prefillNote) { key, value, note, _ in
                 store.add(key: key, value: value, note: note)
             }
+            .psycheSettingsScope()
             .onDisappear {
                 prefillKey = ""
                 prefillValue = ""
@@ -125,6 +126,7 @@ struct EnvironmentVariablesView: View {
                     store.delete(id: entry.id)
                 }
             )
+            .psycheSettingsScope()
             .onDisappear {
                 deepLinkValue = nil
                 highlightEnabledFor = nil

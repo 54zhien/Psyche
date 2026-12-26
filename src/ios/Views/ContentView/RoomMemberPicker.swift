@@ -68,6 +68,11 @@ struct RoomMemberPicker: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     let results = matches
+                    Text("Available Bots")
+                        .settingsNovaHeading()
+                        .padding(.horizontal, 18)
+                        .padding(.top, 12)
+                        .padding(.bottom, 8)
                     if results.isEmpty {
                         Text(LocalizedStringKey(query.isEmpty ? "No available Bots" : "No matches"))
                             .foregroundStyle(PsycheColors.textSecondary)
@@ -75,12 +80,17 @@ struct RoomMemberPicker: View {
                     }
                     ForEach(results) { bot in
                         memberRow(bot)
+                        if bot.id != results.last?.id {
+                            PsycheSettingsNovaDivider(leadingInset: 78)
+                                .padding(.trailing, 18)
+                        }
                     }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(PsycheColors.bgCanvas.ignoresSafeArea())
+        .background(PsycheSettingsCanvas())
+        .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
         .toolbar(.hidden, for: .navigationBar)
         .disabled(saving)
         // The field needs an active window and a finished navigation transition.
@@ -119,7 +129,7 @@ struct RoomMemberPicker: View {
                                 .padding(.leading, 4)
                                 .padding(.trailing, 8)
                                 .frame(height: 36)
-                                .background(PsycheColors.bgSecondary, in: Capsule())
+                                .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                                 .frame(height: 44)
                             }
                             .accessibilityIdentifier("room.remove." + bot.id)

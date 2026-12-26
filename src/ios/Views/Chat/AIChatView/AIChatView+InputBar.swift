@@ -126,12 +126,18 @@ extension AIChatView {
         }
     }
 
-    var inputBar: some View {
-        // Focus can precede the keyboard frame notification by several frames.
-        // Only move the bottom margin when the keyboard actually changes,
-        // so its animation follows the system safe-area transition.
-        let raised = !voiceInputActive && speechManager.state != .recording
+    var composerIsRaised: Bool {
+        !voiceInputActive && speechManager.state != .recording
             && (composerAttachmentPanel.keyboardVisible || composerAttachmentPanel.keyboardReservation > 0)
+    }
+
+    var composerSideInset: CGFloat {
+        let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && maxContentWidth == nil
+        return PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: composerIsRaised).leading
+    }
+
+    var inputBar: some View {
+        let raised = composerIsRaised
         let edgeToEdge = UIDevice.current.userInterfaceIdiom == .phone && maxContentWidth == nil
         let insets = PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: raised)
         let showsSend = showsComposerSendControl
@@ -224,7 +230,11 @@ extension AIChatView {
             }
             .background { ComposerAttachmentAnchor(panel: composerAttachmentPanel, isSurface: true) }
             .frame(maxWidth: maxContentWidth)
-            .padding(.horizontal, insets.leading)
+            .modifier(ComposerDockWidth(
+                edgeToEdge: edgeToEdge,
+                panelPresented: composerAttachmentPanel.keyboardReservation > 0,
+                followsKeyboard: isTextRow
+            ))
             .padding(.top, PsycheSpacing.xs)
             // Include the floating notice in the existing composer measurement.
             // Keyboard and attachment changes then keep the last bubble visible.

@@ -167,9 +167,8 @@ struct BotEditorSheet: View {
                 identitySection
                 avatarSection
                 if !isMain {
-                    outlinedSection {
+                    PsycheSettingsNovaSection {
                         Toggle("Private Bot", isOn: $isPrivate)
-                            .padding(.horizontal, 18)
                             .frame(minHeight: 56)
                     }
                 }
@@ -217,11 +216,7 @@ struct BotEditorSheet: View {
                 selectedSkillIds = Set(skillStore.skills.filter(\.isEnabled).map(\.id))
             }
         }
-    }
-
-    private func outlinedSection<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 0) { content() }
-            .psycheSettingsCapsulePill()
+        .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
     }
 
     private var identitySection: some View {
@@ -256,12 +251,12 @@ struct BotEditorSheet: View {
                 .frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, -12)
+        .padding(.bottom, PsycheSpacing.sm)
     }
 
     private var avatarSection: some View {
-        outlinedSection {
-            VStack(alignment: .leading, spacing: 12) {
+        PsycheSettingsNovaSection("Avatar") {
+            VStack(alignment: .leading, spacing: PsycheSpacing.sm) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Shape").font(.headline)
                     Spacer()
@@ -274,6 +269,7 @@ struct BotEditorSheet: View {
                     ForEach(avatarChoices, id: \.self) { shape in avatarChoice(shape) }
                 }
 
+                PsycheSettingsNovaDivider(leadingInset: 0)
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Preview avatar animation")
@@ -301,11 +297,12 @@ struct BotEditorSheet: View {
                             .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 12)
                             .frame(minHeight: 40)
-                            .background(PsycheColors.bgSecondary, in: Capsule())
+                            .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                     }
                     .accessibilityIdentifier("bot.editor.avatar.preview.menu")
                 }
 
+                PsycheSettingsNovaDivider(leadingInset: 0)
                 HStack(spacing: 8) {
                     Text("Color").font(.headline)
                     ColorPicker("Choose avatar color", selection: avatarColorBinding, supportsOpacity: false)
@@ -355,7 +352,7 @@ struct BotEditorSheet: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(.vertical, PsycheSpacing.xs)
         }
     }
 
@@ -379,10 +376,6 @@ struct BotEditorSheet: View {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 10)
                         .fill(PsycheColors.interactivePrimaryBg.opacity(0.12))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PsycheColors.interactivePrimaryBg.opacity(0.7), lineWidth: 1.5)
-                        }
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: 10))
@@ -502,7 +495,7 @@ struct BotEditorSheet: View {
 
     private var modelSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            outlinedSection {
+            PsycheSettingsNovaSection("Model") {
                 VStack(spacing: 0) {
                     NavigationLink {
                         BotModelChooser(selection: $modelEntryId, allowDefault: existingBot != nil)
@@ -537,7 +530,6 @@ struct BotEditorSheet: View {
                             .padding(.bottom, 14)
                     }
                 }
-                .padding(.horizontal, 18)
             }
             if !modelIsValid {
                 Text("Choose a model before creating this Bot.")
@@ -720,10 +712,10 @@ struct BotEditorSheet: View {
                     Button(action: addAlwaysAllowEntry) {
                         Text("Add")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(canAdd ? PsycheColors.interactivePrimaryLabel : PsycheColors.textSecondary)
+                            .foregroundStyle(canAdd ? PsycheColors.textPrimary : PsycheColors.textSecondary)
                             .padding(.horizontal, 18)
                             .frame(minHeight: 34)
-                            .background(canAdd ? PsycheColors.interactivePrimaryBg : PsycheColors.textPrimary.opacity(0.08), in: Capsule())
+                            .modifier(PsycheFloatingGlassSurface(shape: Capsule(), interactive: canAdd))
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)

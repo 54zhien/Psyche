@@ -1343,14 +1343,13 @@ final class MessageListViewController: UIViewController, UIGestureRecognizerDele
         if let composerBlurView {
             blur = composerBlurView
         } else {
-            blur = PsycheVariableBlurView(radius: 6, ramp: .composer)
+            blur = PsycheVariableBlurView(edge: .bottom)
             view.insertSubview(blur, aboveSubview: collectionView)
             composerBlurView = blur
         }
 
-        let height = min(view.bounds.height, composerBlurHeight
-                         + ConversationChromeGeometry.composerBlurExtra(composerInset: PsycheSpacing.sm)
-                         + view.safeAreaInsets.bottom)
+        let extra = ConversationChromeGeometry.composerBlurExtra(composerInset: view.safeAreaInsets.bottom)
+        let height = min(view.bounds.height, composerBlurHeight + extra)
         blur.frame = CGRect(x: 0, y: view.bounds.maxY - height, width: view.bounds.width, height: height)
         blur.isHidden = height <= 0
     }

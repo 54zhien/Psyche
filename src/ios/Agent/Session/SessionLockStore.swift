@@ -188,6 +188,7 @@ final class SessionLockStore: ObservableObject {
         if lockedSessionIds.insert(sessionId).inserted {
             unlockedAt.removeValue(forKey: sessionId)
             persistLocked()
+            AgentLiveActivityManager.shared.privacySettingChanged()
         }
     }
 

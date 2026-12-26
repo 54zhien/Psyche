@@ -25,7 +25,7 @@ struct BotAboutMeView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if let errorMessage {
                     Section {
                         Text(verbatim: errorMessage)
@@ -33,6 +33,7 @@ struct BotAboutMeView: View {
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .settingsOutlinedListRows()
                 }
 
                 Section {
@@ -40,11 +41,12 @@ struct BotAboutMeView: View {
                         .frame(minHeight: 180)
                         .font(PsycheTypography.bodyMedium)
                         .foregroundStyle(PsycheColors.textPrimary)
+                        .scrollContentBackground(.hidden)
                     Text("\(text.count) / \(BotAboutMe.maxCharsDefault) characters")
                         .font(PsycheTypography.labelSmall)
                         .foregroundStyle(isOverLimit ? PsycheColors.statusErrorText : PsycheColors.textTertiary)
                 } header: {
-                    Text("About Me")
+                    Text("About Me").settingsSectionHeading()
                 } footer: {
                     if isPrivate {
                         Text("About Me is shared across your Bots. \(botName) is private, so it never reads it.")
@@ -52,6 +54,7 @@ struct BotAboutMeView: View {
                         Text("About Me is shared across your non-private Bots. \(botName) reads it in every conversation.")
                     }
                 }
+                .settingsOutlinedListRows()
 
                 Section {
                     if learned.isEmpty {
@@ -73,11 +76,14 @@ struct BotAboutMeView: View {
                         }
                     }
                 } header: {
-                    Text("Learned facts")
+                    Text("Learned facts").settingsSectionHeading()
                 } footer: {
-                    Text("Private Bots never read the About Me profile.")
+                    Text("Private Bots never read the About Me profile.").settingsSectionFooter()
                 }
+                .settingsOutlinedListRows()
             }
+            .psycheSettingsFlatListCanvas()
+            .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
             .navigationTitle(Text("About Me"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

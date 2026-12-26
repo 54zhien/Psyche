@@ -36,6 +36,49 @@ final class SessionActivityTracker: ObservableObject {
     @Published var draftAliases: [String: String] = [:]
     @Published var currentToolStatus: String = ""
 
+    /// Metadata for the current run only. It follows a draft into its persisted
+    /// session and is discarded as soon as that session goes inactive.
+    private struct LiveTurn {
+        var startedAt: Date
+        var botID: String?
+        var enteredAgentLoop = false
+    }
+    private var liveTurns: [String: LiveTurn] = [:]
+
+    private func liveSessionKey(_ sessionId: String) -> String? {
+        if activeSessions.contains(sessionId) { return sessionId }
+        if let real = draftAliases[sessionId], activeSessions.contains(real) { return real }
+        return nil
+    }
+
+    /// Start time of this active turn, including setup before the first model
+    /// request. Scheduled work waiting for its next fire has no live start.
+    func liveTaskStart(_ sessionId: String) -> Date? {
+        guard let key = liveSessionKey(sessionId) else { return nil }
+        return liveTurns[key]?.startedAt
+    }
+
+    func liveBotID(_ sessionId: String) -> String? {
+        guard let key = liveSessionKey(sessionId) else { return nil }
+        return liveTurns[key]?.botID
+    }
+
+    /// Queued prompts can start a new turn while `isProcessing` stays true.
+    /// Resuming an existing assistant turn keeps its original start time.
+    func beginLiveTurn(_ sessionId: String, botID: String?, startsNewTurn: Bool) {
+        guard let key = liveSessionKey(sessionId), var turn = liveTurns[key] else { return }
+        let firstEntry = !turn.enteredAgentLoop
+        let restart = turn.enteredAgentLoop && startsNewTurn
+        let identityChanged = botID != nil && botID != turn.botID
+        if restart { turn.startedAt = Date() }
+        turn.enteredAgentLoop = true
+        if let botID { turn.botID = botID }
+        liveTurns[key] = turn
+        if firstEntry || restart || identityChanged {
+            BackgroundKeepAliveManager.shared.updateLiveActivityIfNeeded(source: "turnStart")
+        }
+    }
+
     // MARK: [T-scheduled-active-session] Active conversations
     //
     // `activeSessions` above means one narrow thing — this conversation's own
@@ -143,7 +186,9 @@ final class SessionActivityTracker: ObservableObject {
     private static let liveActivityThrottleInterval: TimeInterval = 5.0
     private var throttledUpdateWorkItem: DispatchWorkItem?
 
-    func updateToolInfo(sessionId: String, toolName: String, toolStatus: String) {
+    // A new output block may repeat the previous tool and caption. Only
+    // block boundaries, never background polling, advance the active portrait.
+    func updateToolInfo(sessionId: String, toolName: String, toolStatus: String, newBlock: Bool = false) {
         var info = sessionToolInfo[sessionId] ?? SessionToolInfo()
         let nameChanged = info.toolName != toolName
         let statusChanged = info.toolStatus != toolStatus
@@ -152,11 +197,11 @@ final class SessionActivityTracker: ObservableObject {
         if nameChanged {
             info.lastToolChange = Date()
         }
-        if nameChanged || statusChanged {
+        if nameChanged || statusChanged || newBlock {
             info.lastActivity = Date()
         }
         sessionToolInfo[sessionId] = info
-        guard nameChanged || statusChanged else { return }
+        guard nameChanged || statusChanged || newBlock else { return }
         // [T-log-noise-privacy] No `status` text: it is the model's own
         // description of what it is doing right now ("搜索苹果 Q4 财报详情") —
         // user-facing content, written to the log on EVERY tool step of every
@@ -231,8 +276,13 @@ final class SessionActivityTracker: ObservableObject {
         Self.mirrorLock.unlock()
     }
 
-    func setActive(_ sessionId: String, source: String = #function) {
+    func setActive(_ sessionId: String, botID: String? = nil, source: String = #function) {
         let wasPresent = activeSessions.contains(sessionId)
+        if !wasPresent {
+            liveTurns[sessionId] = LiveTurn(startedAt: Date(), botID: botID)
+        } else if let botID, liveTurns[sessionId]?.botID != botID {
+            liveTurns[sessionId]?.botID = botID
+        }
         setFailure(false, for: sessionId)
         activeSessions.insert(sessionId)
         syncMirror()
@@ -242,6 +292,7 @@ final class SessionActivityTracker: ObservableObject {
     func setInactive(_ sessionId: String, source: String = #function) {
         let wasPresent = activeSessions.contains(sessionId)
         activeSessions.remove(sessionId)
+        liveTurns.removeValue(forKey: sessionId)
         sessionToolInfo.removeValue(forKey: sessionId)
         // Drop any alias pointing at this session — if the real session is
         // no longer active, its draft alias should not linger either.
@@ -257,6 +308,14 @@ final class SessionActivityTracker: ObservableObject {
     /// ID. After this, `isActive(draftId)` returns `isActive(realId)`.
     /// Removed automatically when the real session goes inactive.
     func setDraftAlias(draft draftId: String, real realId: String) {
+        // The real key may already have been activated during migration. Keep
+        // the original start and identity until the draft entry is removed.
+        if draftId != realId, activeSessions.contains(draftId), activeSessions.contains(realId),
+           let draftTurn = liveTurns[draftId] {
+            var migrated = draftTurn
+            if migrated.botID == nil { migrated.botID = liveTurns[realId]?.botID }
+            liveTurns[realId] = migrated
+        }
         draftAliases[draftId] = realId
         syncMirror()
         logger.info("🔗[Tracker] setDraftAlias(\(draftId.prefix(8)) → \(realId.prefix(8)))")

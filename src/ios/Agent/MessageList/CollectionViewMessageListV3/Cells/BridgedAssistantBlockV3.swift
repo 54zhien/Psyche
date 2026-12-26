@@ -92,8 +92,8 @@ struct BridgedAssistantBlockV3: View {
     private var row: some View {
         if showsBubble {
             VStack(alignment: .leading, spacing: 0) {
-                if let time = neighbors.botTime {
-                    BotMessageHeading(name: botName, date: time)
+                if neighbors.botTime != nil {
+                    BotMessageHeading(name: botName, neighbors: neighbors)
                 }
                 textBubble
             }

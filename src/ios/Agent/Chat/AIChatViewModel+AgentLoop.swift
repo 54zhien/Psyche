@@ -92,6 +92,10 @@ extension AIChatViewModel {
     }
 
     func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil, fromComposer: Bool? = nil) async throws {
+        if !Task.isCancelled, let sessionId {
+            SessionActivityTracker.shared.beginLiveTurn(sessionId, botID: activeBotId ?? activeBotProfile?.id,
+                                                       startsNewTurn: existingMsgIdx == nil)
+        }
         beginScheduledExecutionFromHistory()
         do {
             if activeBotId == BotProfile.defaultMainId && BotStore.shared.needsMainBotAccessChoice {

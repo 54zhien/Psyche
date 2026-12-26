@@ -50,6 +50,7 @@ struct ModelSettingsView: View {
                 },
                 onClear: { entryId.wrappedValue = nil }
             ))
+            .psycheSettingsScope()
         } label: {
             LabeledContent {
                 HStack(spacing: PsycheSpacing.xs) {
@@ -79,6 +80,7 @@ struct ModelSettingsView: View {
     private func voiceRow(_ title: LocalizedStringKey, id: String?, config: ModelPickerConfig) -> some View {
         NavigationLink {
             UnifiedModelPicker(config: config)
+                .psycheSettingsScope()
         } label: {
             LabeledContent {
                 HStack(spacing: PsycheSpacing.xs) {

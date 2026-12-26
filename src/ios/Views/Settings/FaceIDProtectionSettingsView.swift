@@ -77,6 +77,7 @@ struct FaceIDProtectionSettingsView: View {
                         guard await BiometricAuth.authenticate(reason: reason) else { return }
                         store.clearAllUnlocks()
                         enabled = desired
+                        AgentLiveActivityManager.shared.privacySettingChanged()
                     }
                 }))
                     .settingsSwitchTint()

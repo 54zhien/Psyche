@@ -9,7 +9,6 @@ import SwiftUI
 struct HomeConversationHeader: View {
     @ObservedObject var controls: HomeListControls
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         HStack(spacing: 12) {
@@ -19,9 +18,9 @@ struct HomeConversationHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .layoutPriority(1)
 
-            LinearGradient(colors: [HomeGold.rule, HomeGold.rule.opacity(0)],
+            LinearGradient(colors: [Color.primary.opacity(0.38), Color.primary.opacity(0.18), .clear],
                            startPoint: .leading, endPoint: .trailing)
-                .frame(height: 1 / displayScale)
+                .frame(height: 1)
                 .accessibilityHidden(true)
 
             Menu {
@@ -34,7 +33,7 @@ struct HomeConversationHeader: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    PsycheIconView(systemName: "slider.horizontal.3", size: PsycheIconMetrics.action)
+                    PsycheIconView(systemName: "slider.horizontal.3", size: 18)
                         .foregroundStyle(HomeGold.ink)
                     if controls.filter != nil {
                         Circle()
@@ -43,8 +42,10 @@ struct HomeConversationHeader: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .frame(width: controls.filter == nil ? 44 : 56, height: 44)
+                .frame(width: controls.filter == nil ? 54 : 64, height: 32)
                 .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
+                .frame(height: 44)
+                .contentShape(Rectangle())
                 .animation(PsycheMotion.resolved(.easeInOut(duration: 0.18), reduceMotion: reduceMotion),
                            value: controls.filter != nil)
             }
@@ -104,7 +105,7 @@ private struct HomeFlatRow<Avatar: View, MenuContent: View>: View {
 
                         Spacer(minLength: 0)
 
-                        Text(verbatim: HomeMessageFormatting.listTimestamp(timestamp))
+                        ConversationTimestamp(date: timestamp)
                             .font(.system(size: fontSettings.scaledApp(12.5)))
                             .foregroundStyle(HomeGold.timestamp)
                             .lineLimit(1)
@@ -466,7 +467,7 @@ struct HomeHistoryResults: View {
                     HStack(spacing: 8) {
                         Text(verbatim: title(for: hit) ?? "").font(.body.weight(.medium)).lineLimit(1)
                         Spacer()
-                        Text(verbatim: HomeMessageFormatting.listTimestamp(hit.date))
+                        ConversationTimestamp(date: hit.date)
                             .font(.caption).foregroundStyle(PsycheColors.textTertiary)
                     }
                     HomeHighlightedText(text: hit.snippet, query: query, font: .subheadline,

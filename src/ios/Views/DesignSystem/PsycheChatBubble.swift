@@ -11,6 +11,7 @@ struct BubbleNeighbors: Equatable {
     var above = false
     var below = false
     var separatorDate: Date?
+    var startsDay = false
     var botTime: Date?
 
     var showsAvatar: Bool { !below }
@@ -49,10 +50,12 @@ struct BubbleGroups<Item: Hashable> {
             let stamp = time(item)
             var row = BubbleNeighbors()
             if let date = stamp?.date {
-                let startsGroup = previousDate.map {
-                    abs(date.timeIntervalSince($0)) > 5 * 60 || !calendar.isDate(date, inSameDayAs: $0)
-                } ?? true
-                if startsGroup { row.separatorDate = date }
+                if let previousDate, calendar.isDate(date, inSameDayAs: previousDate) {
+                    if abs(date.timeIntervalSince(previousDate)) > 5 * 60 { row.separatorDate = date }
+                } else {
+                    row.separatorDate = date
+                    row.startsDay = true
+                }
                 previousDate = date
             }
             if let current, current == previous, row.separatorDate == nil {
@@ -147,36 +150,80 @@ private enum ChatClock {
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    static func separator(_ date: Date, now: Date) -> String {
+    /// A calendar day, not a rolling interval of 24 hours. Returning nil for
+    /// today keeps the clock alone in both lists and transcripts.
+    static func day(_ date: Date, now: Date) -> String? {
         let calendar = Calendar.current
-        let clock = time(date)
-        if calendar.isDate(date, inSameDayAs: now) { return clock }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
                                            to: calendar.startOfDay(for: now)).day
-        if days == 1 { return AppLocalized("Yesterday") + " " + clock }
+        if days == 0 { return nil }
+        if days == 1 { return AppLocalized("Yesterday") }
         let language = UserDefaults.standard.string(forKey: "appLanguage") ?? ""
         let locale = language.isEmpty ? Locale.current : Locale(identifier: language)
         let style = Date.FormatStyle(locale: locale, calendar: calendar)
-        let prefix: String
         if let days, (2..<7).contains(days) {
-            prefix = date.formatted(style.weekday(.wide))
-        } else if calendar.isDate(date, equalTo: now, toGranularity: .year) {
-            prefix = date.formatted(style.month(.abbreviated).day())
-        } else {
-            prefix = date.formatted(style.year().month(.abbreviated).day())
+            return date.formatted(style.weekday(.wide))
         }
-        return prefix + " " + clock
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(style.month(.abbreviated).day())
+        }
+        return date.formatted(style.year().month(.abbreviated).day())
+    }
+}
+
+struct ConversationTimestamp: View {
+    enum Placement {
+        case list
+        case divider(startsDay: Bool)
+        case heading
+    }
+
+    let date: Date
+    var placement: Placement = .list
+    @State private var now = Date()
+
+    private var label: String {
+        switch placement {
+        case .list:
+            return ChatClock.day(date, now: now) ?? ChatClock.time(date)
+        case .divider(startsDay: true):
+            if let day = ChatClock.day(date, now: now) {
+                return day + " " + ChatClock.time(date)
+            }
+            return ChatClock.time(date)
+        case .divider(startsDay: false), .heading:
+            return ChatClock.time(date)
+        }
+    }
+
+    var body: some View {
+        Text(verbatim: label)
+            .monospacedDigit()
+            .lineLimit(1)
+            .accessibilityLabel(Text(date.formatted(date: .long, time: .shortened)))
+            .onAppear {
+                if !Calendar.current.isDateInToday(now) { now = Date() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
+                .merge(with: NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification))) { _ in
+                now = Date()
+            }
     }
 }
 
 struct ChatTimeDivider: ViewModifier {
-    let date: Date?
+    let neighbors: BubbleNeighbors
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let date {
+        if let date = neighbors.separatorDate {
             VStack(spacing: 0) {
-                ChatDateLabel(date: date)
+                ConversationTimestamp(date: date, placement: .divider(startsDay: neighbors.startsDay))
+                    .font(PsycheTypography.bodySmall)
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: BubbleNeighbors.separatorHeight)
                 content
             }
         } else {
@@ -185,39 +232,22 @@ struct ChatTimeDivider: ViewModifier {
     }
 }
 
-private struct ChatDateLabel: View {
-    let date: Date
-    @State private var now = Date()
-
-    var body: some View {
-        Text(verbatim: ChatClock.separator(date, now: now))
-            .font(PsycheTypography.bodySmall)
-            .foregroundStyle(PsycheColors.textTertiary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(maxWidth: .infinity)
-            .frame(height: BubbleNeighbors.separatorHeight)
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
-                .merge(with: NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification))) { _ in
-                now = Date()
-            }
-    }
-}
-
 struct BotMessageHeading: View {
     let name: String
-    let date: Date
+    let neighbors: BubbleNeighbors
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: PsycheSpacing.xsPlus) {
             Text(verbatim: name)
                 .font(PsycheTypography.labelLarge)
                 .foregroundStyle(PsycheColors.textPrimary)
-            Text(verbatim: ChatClock.time(date))
-                .font(PsycheTypography.bodySmall)
-                .monospacedDigit()
-                .foregroundStyle(PsycheColors.textTertiary)
-                .layoutPriority(1)
+            // A separator immediately above the heading already shows this time.
+            if let time = neighbors.botTime, neighbors.separatorDate == nil {
+                ConversationTimestamp(date: time, placement: .heading)
+                    .font(PsycheTypography.bodySmall)
+                    .foregroundStyle(PsycheColors.textTertiary)
+                    .layoutPriority(1)
+            }
         }
         .lineLimit(1)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)

@@ -31,15 +31,12 @@ final class AgentLiveActivityManager {
     /// ("1 task completed · 2m 15s") without introducing separate time tracking.
     /// nil when no Live Activity run is in flight.
     var taskStartTime: Date? { startTime }
-    private var carouselIndex: Int = 0
     private var updateCount: Int = 0
-    /// Toggled on every Live Activity refresh to alternate the Dynamic Island
-    /// minimal icon between the latest-tool icon and the session-count badge.
-    private var minimalShowsTool: Bool = false
     private var lastPushedState: Any?
     private var lastPushDate: Date = .distantPast
     private var pendingState: Any?
     private var pendingPushWorkItem: DispatchWorkItem?
+    private var delivery: Task<Void, Never>?
 
     private var lastRenewDate: Date = .distantPast
     private static let minRenewInterval: TimeInterval = 5.0
@@ -141,6 +138,25 @@ final class AgentLiveActivityManager {
         guard Self.isActivityKitAvailable, Self.isUserEnabled else { return }
         if #available(iOS 16.2, *) {
             _updateActivity(sessions: sessions)
+        }
+    }
+
+    /// Hide currently visible details immediately, including a finished card
+    /// that will no longer receive periodic refreshes.
+    func privacySettingChanged() {
+        guard Self.isActivityKitAvailable, Self.isUserEnabled else { return }
+        if #available(iOS 16.2, *),
+           let activity = currentActivity as? Activity<AgentActivityAttributes>,
+           let state = (pendingState ?? lastPushedState) as? AgentActivityAttributes.ContentState {
+            pendingPushWorkItem?.cancel()
+            pendingPushWorkItem = nil
+            pendingState = nil
+            if BackgroundKeepAliveManager.shared.liveActivityPrivacyMode || state.allCompleted {
+                pushState(state, activity: activity)
+            } else {
+                _updateActivity(sessions: BackgroundKeepAliveManager.shared.buildLiveSessionSnapshots(),
+                                bypassRateLimit: true)
+            }
         }
     }
 
@@ -269,6 +285,17 @@ final class AgentLiveActivityManager {
         let sessions = SessionActivityTracker.shared.liveActivitySessions
         logger.info("[LiveActivity][audio] src=\(source) isPlaying=\(audio.isPlaying) isLoaded=\(audio.isLoaded) sessions=\(sessions.count) hasActivity=\(self.currentActivity != nil)")
 
+        // Narration can outlive the last task. Preserve its completion
+        // time, checklist and portrait as the audio controls change.
+        if awaitingDismissal, sessions.isEmpty,
+           let activity = currentActivity as? Activity<AgentActivityAttributes>,
+           let previous = lastPushedState as? AgentActivityAttributes.ContentState,
+           previous.allCompleted {
+            let next = withAudioState(previous)
+            if previous != next { pushState(next, activity: activity) }
+            return
+        }
+
         // Audio gone AND no sessions → let the standard end path run (unless a
         // soft-finished/awaiting-dismissal activity is deliberately lingering).
         if !audio.isLoaded && sessions.isEmpty {
@@ -331,17 +358,17 @@ final class AgentLiveActivityManager {
 
     static func displayName(forTool toolName: String) -> String {
         switch toolName {
-        case "browser", "browser_use":          return "Browser"
-        case "shell", "shell_execute":          return "Shell"
-        case "file_read":                       return "Read File"
-        case "file_write":                      return "Write File"
-        case "file_edit":                       return "Edit File"
-        case "read_image":                      return "Read Image"
-        case "memory":                          return "Memory"
-        case "text":                            return "Responding"
-        case "thinking":                        return "Thinking"
-        case "code_interpret":                  return "Code"
-        default:                                return "Working"
+        case "browser", "browser_use":          return AppLocalized("Browser")
+        case "shell", "shell_execute":          return AppLocalized("Shell")
+        case "file_read":                       return AppLocalized("Read File")
+        case "file_write":                      return AppLocalized("Write File")
+        case "file_edit":                       return AppLocalized("Edit File")
+        case "read_image":                      return AppLocalized("Read Image")
+        case "memory":                          return AppLocalized("Memory")
+        case "text":                            return AppLocalized("Responding")
+        case "thinking":                        return AppLocalized("Thinking")
+        case "code_interpret":                  return AppLocalized("Code")
+        default:                                return AppLocalized("Working…")
         }
     }
 
@@ -395,9 +422,6 @@ final class AgentLiveActivityManager {
                 // deleted) and would otherwise inflate the count — e.g. showing
                 // "8" when only 2 are really running.
                 let liveIds = SessionActivityTracker.shared.liveActivitySessions
-                for sid in completedSessionSnapshots.keys where !liveIds.contains(sid) {
-                    completedSessionSnapshots.removeValue(forKey: sid)
-                }
                 let filteredSessions = prev.sessions.filter { s in
                     liveIds.contains(s.sessionId) || completedSessionSnapshots[s.sessionId] != nil
                 }
@@ -410,12 +434,12 @@ final class AgentLiveActivityManager {
                 let state = AgentActivityAttributes.ContentState(
                     activeSessionCount: liveCount,
                     sessions: filteredSessions,
-                    carouselIndex: carouselIndex < filteredSessions.count ? carouselIndex : 0,
+                    carouselIndex: 0,
                     soulName: Self.currentSoulName(),
                     latestToolIcon: prev.latestToolIcon,
                     minimalShowsTool: prev.minimalShowsTool
                 )
-                renewActivity(with: state)
+                renewActivity(with: withAudioState(state))
             } else {
                 logger.info("[LiveActivity][cleanup src=\(source)] skip: currentActivity is not nil — assuming this process owns it")
             }
@@ -451,6 +475,7 @@ final class AgentLiveActivityManager {
             return
         }
         // A fresh task supersedes any lingering completed activity.
+        if awaitingDismissal { completedSessionSnapshots.removeAll() }
         awaitingDismissal = false
         isFinishing = false
 
@@ -479,7 +504,6 @@ final class AgentLiveActivityManager {
             }
         }
 
-        carouselIndex = 0
         lastPushedState = nil
         lastPushDate = .distantPast
         pendingPushWorkItem?.cancel()
@@ -487,28 +511,13 @@ final class AgentLiveActivityManager {
         pendingState = nil
         lastRenewDate = Date()
         let now = Date()
-        minimalShowsTool = false
 
         // [T-ios-live-activity-task-count] Only trust sessions the tracker still
         // considers active — the caller's `sessions` list can lag when tasks
         // finished between snapshot and start. Completed carryover snapshots
         // stay for their UI card but must NOT be counted as running.
-        let liveIds = SessionActivityTracker.shared.liveActivitySessions
-        let filteredInput = sessions.filter { liveIds.contains($0.sessionId) }
-        let activeSids = Set(filteredInput.map { $0.sessionId })
-        for s in filteredInput where s.isScheduledWait {
-            completedSessionSnapshots.removeValue(forKey: s.sessionId)
-        }
-        var merged = filteredInput
-        for (sid, snap) in completedSessionSnapshots where !activeSids.contains(sid) {
-            merged.append(snap)
-        }
+        let merged = currentChecklist(sessions)
         let liveCount = merged.reduce(0) { $0 + ($1.isCompleted ? 0 : 1) }
-
-        for sid in completedSessionSnapshots.keys where !liveIds.contains(sid) {
-            completedSessionSnapshots.removeValue(forKey: sid)
-        }
-
         // [T-ios-live-activity-audio-toggle] Stamp audio fields on the initial
         // state so an activity started purely by audio (or with audio alongside a
         // task) renders the play/pause control from the very first frame.
@@ -518,10 +527,10 @@ final class AgentLiveActivityManager {
             carouselIndex: 0,
             soulName: Self.currentSoulName(),
             latestToolIcon: Self.latestToolIcon(),
-            minimalShowsTool: minimalShowsTool
+            minimalShowsTool: false
         ))
         let attributes = AgentActivityAttributes(startDate: now)
-        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevanceScore)
+        let content = widgetContent(for: state)
 
         do {
             let activity = try Activity.request(
@@ -546,6 +555,28 @@ final class AgentLiveActivityManager {
     /// completed stays rendered as completed even as other sessions continue
     /// to trigger updates.
     private var completedSessionSnapshots: [String: LiveSessionSnapshot] = [:]
+
+    /// A new run in the same conversation supersedes its previous checkmark.
+    /// Only the current batch's completions are retained for the Lock Screen.
+    private func currentChecklist(_ sessions: [LiveSessionSnapshot]) -> [LiveSessionSnapshot] {
+        let liveIDs = SessionActivityTracker.shared.liveActivitySessions
+        let current = sessions.filter { liveIDs.contains($0.sessionId) && !deletedSessionIds.contains($0.sessionId) }
+        let rows = current.map { row -> LiveSessionSnapshot in
+            guard let done = completedSessionSnapshots[row.sessionId] else { return row }
+            if row.isScheduledWait || (row.startedAt ?? .distantPast) > (done.endedAt ?? .distantFuture) {
+                completedSessionSnapshots.removeValue(forKey: row.sessionId)
+                return row
+            }
+            return done
+        }
+        return rows + recentCompletions(excluding: Set(rows.map(\.sessionId)))
+    }
+
+    private func recentCompletions(excluding ids: Set<String>) -> [LiveSessionSnapshot] {
+        completedSessionSnapshots.values
+            .filter { !ids.contains($0.sessionId) && !deletedSessionIds.contains($0.sessionId) }
+            .sorted { ($0.endedAt ?? .distantPast) > ($1.endedAt ?? .distantPast) }
+    }
 
     /// [T-ios-delete-session-live-activity] Session IDs the user has deleted.
     /// A deleted streaming session's teardown (VM cancel → endBackgroundProcessing)
@@ -603,8 +634,8 @@ final class AgentLiveActivityManager {
         guard let activity = currentActivity as? Activity<AgentActivityAttributes>,
               let prev = lastPushedState as? AgentActivityAttributes.ContentState else { return }
         logger.info("[LiveActivity][sessionDeleted] sid=\(sessionId.prefix(8)) — trimming soft-finished activity to \(remainingShown.count) session(s)")
-        let state = AgentActivityAttributes.ContentState(
-            activeSessionCount: remainingShown.count,
+        var state = AgentActivityAttributes.ContentState(
+            activeSessionCount: remainingShown.filter { !$0.isCompleted }.count,
             sessions: remainingShown,
             carouselIndex: 0,
             soulName: prev.soulName,
@@ -612,7 +643,7 @@ final class AgentLiveActivityManager {
             minimalShowsTool: false,
             allCompleted: prev.allCompleted
         )
-        carouselIndex = 0
+        state.finishedAt = prev.finishedAt
         pushState(state, activity: activity)
     }
 
@@ -622,13 +653,14 @@ final class AgentLiveActivityManager {
             logger.info("[LiveActivity][markCompleted] sid=\(sessionId.prefix(8)) — session was deleted, skipping")
             return
         }
-        let prev = (lastPushedState as? AgentActivityAttributes.ContentState)?
-            .sessions.first { $0.sessionId == sessionId }
+        let prev = (pendingState as? AgentActivityAttributes.ContentState)?.sessions.first { $0.sessionId == sessionId }
+            ?? (lastPushedState as? AgentActivityAttributes.ContentState)?.sessions.first { $0.sessionId == sessionId }
         var snap = prev ?? LiveSessionSnapshot(
             sessionId: sessionId, title: AppLocalized("Agent Task"),
             toolIcon: "checkmark.circle.fill", toolStatus: "", loopIteration: 0
         )
         snap.isCompleted = true
+        snap.endedAt = Date()
         snap.scheduledWaiting = nil
         snap.nextRunAt = nil
         snap.runCounter = nil
@@ -636,6 +668,10 @@ final class AgentLiveActivityManager {
         snap.toolStatus = AppLocalized("Completed")
         snap.lastMessage = Self.collapseLastMessage(lastMessage)
         completedSessionSnapshots[sessionId] = snap
+        // Keep the recent checklist until this batch finishes, with bounded memory.
+        for old in recentCompletions(excluding: []).dropFirst(5) {
+            completedSessionSnapshots.removeValue(forKey: old.sessionId)
+        }
         logger.info("[LiveActivity][markCompleted] sid=\(sessionId.prefix(8)) — other sessions still active, updating in-place")
         BackgroundKeepAliveManager.shared.updateLiveActivityIfNeeded(source: "sessionCompleted")
     }
@@ -667,37 +703,8 @@ final class AgentLiveActivityManager {
         // and can carry entries whose tasks finished before this update landed;
         // if we forward them verbatim the Dynamic Island keeps showing a stale
         // running count (repro: 8 shown while only 2 isRunning).
-        let liveIds = SessionActivityTracker.shared.liveActivitySessions
-        let filteredInput = sessions.filter { liveIds.contains($0.sessionId) }
-        let activeSids = Set(filteredInput.map { $0.sessionId })
-        // [T-live-activity-scheduled] A conversation waiting for its next
-        // scheduled run shows its waiting card, never an older "completed" one.
-        for s in filteredInput where s.isScheduledWait {
-            completedSessionSnapshots.removeValue(forKey: s.sessionId)
-        }
-        var mergedSessions: [LiveSessionSnapshot] = filteredInput.map { s in
-            guard let snap = completedSessionSnapshots[s.sessionId] else { return s }
-            return snap
-        }
-        for (sid, snap) in completedSessionSnapshots where !activeSids.contains(sid) {
-            mergedSessions.append(snap)
-        }
+        let mergedSessions = currentChecklist(sessions)
         let liveCount = mergedSessions.reduce(0) { $0 + ($1.isCompleted ? 0 : 1) }
-
-        // Prune completed snapshots whose sessions are no longer tracked.
-        // They get one last push above, then are removed so sessions.count
-        // converges to the tracker's active count instead of growing forever.
-        for sid in completedSessionSnapshots.keys where !liveIds.contains(sid) {
-            completedSessionSnapshots.removeValue(forKey: sid)
-        }
-
-        if mergedSessions.count > 1 {
-            carouselIndex = (carouselIndex + 1) % mergedSessions.count
-        } else {
-            carouselIndex = 0
-        }
-        let toolIcon = Self.latestToolIcon()
-        minimalShowsTool = toolIcon.isEmpty ? false : !minimalShowsTool
 
         // [T-ios-live-activity-audio-toggle] Stamp audio fields NOW so the dedup
         // comparison below sees them — otherwise a pure audio play/pause change
@@ -707,13 +714,18 @@ final class AgentLiveActivityManager {
         let state = withAudioState(AgentActivityAttributes.ContentState(
             activeSessionCount: liveCount,
             sessions: mergedSessions,
-            carouselIndex: carouselIndex,
+            carouselIndex: 0,
             soulName: Self.currentSoulName(),
-            latestToolIcon: toolIcon,
-            minimalShowsTool: minimalShowsTool
+            latestToolIcon: Self.latestToolIcon(),
+            minimalShowsTool: false
         ))
 
         if let prev = lastPushedState as? AgentActivityAttributes.ContentState, prev == state {
+            // A newer change can undo a pending change before its throttle
+            // expires. Do not later publish an obsolete Bot or task count.
+            pendingPushWorkItem?.cancel()
+            pendingPushWorkItem = nil
+            pendingState = nil
             logger.info("[LiveActivity][update] #\(self.updateCount) DEDUP-SKIP (state unchanged)")
             return
         }
@@ -775,48 +787,135 @@ final class AgentLiveActivityManager {
         s.isAudioPlaying = audio.isPlaying
         s.isAudioLoaded = audio.isLoaded
         s.audioTitle = audio.title
+        s.sessions = s.sessions.filter { !$0.isCompleted } + s.sessions.filter { $0.isCompleted }
         return withPrivacyRedaction(s)
     }
 
-    /// [T-ios-live-activity-privacy-mode] Data-layer redaction: strip every
-    /// conversation-derived field (session title / tool status / tool icon /
-    /// last message) right before the state is pushed, so the widget degrades
-    /// to "task position + status + timer" without restructuring any view.
-    /// The Soul name is NOT redacted (user-chosen persona label). Chained from
-    /// `withAudioState`, which is the single decorator every LIVE state passes
-    /// through (both `pushState` and the initial `Activity.request`), so no
-    /// construction site needs editing and no live route can bypass it.
-    ///
-    /// What deliberately survives redaction: `activeSessionCount`, `isCompleted`
-    /// / `allCompleted` (drive the "N sessions" vs "N completed" text and the
-    /// green checkmark), the audio-control fields, and `attributes.startDate`
-    /// (the elapsed timer lives there, not in ContentState).
+    // Keep the activity's full list in the app. Only send the rows that can
+    // actually fit in the widget, together with a single transparent portrait.
+    private let portraits: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.countLimit = 32
+        return cache
+    }()
+
+    private func portrait(of bot: BotProfile, pixels: Int) -> Data? {
+        let shape = bot.flatShape.olympusShape ?? bot.flatShape
+        let hex = bot.flatColor ?? shape.avatarHex
+        let key = "\(shape.rawValue)/\(bot.flatExpression.rawValue)/\(hex)/\(pixels)" as NSString
+        if let data = portraits.object(forKey: key) { return data as Data }
+        let style = BloubStyle(
+            shape: shape, expression: bot.flatExpression,
+            ink: BloubStyle.color(hex), paper: BloubStyle.paper(for: hex, dark: true, shape: shape),
+            size: CGFloat(pixels), scale: 1, border: .clear, width: 0,
+            lightParticles: BloubStyle.isBlack(hex),
+            contrastEdge: BloubStyle.needsContrastEdge(hex, dark: true)
+        )
+        // The same vector pose as the chat header, without waiting behind
+        // scrolling portraits on BloubEngine's serial animation queue.
+        guard let motion = OlympusMotion(style, .idle) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        format.preferredRange = .standard
+        let size = CGSize(width: style.size, height: style.size)
+        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { renderer in
+            motion.draw(in: renderer.cgContext, elapsed: nil)
+        }
+        portraits.setObject(data as NSData, forKey: key)
+        return data
+    }
+
+    /// ActivityKit limits the combined attributes and state to 4 KB. Budget
+    /// the encoded bytes (including base64), leaving room for the start date.
+    /// A self-signed widget need not share an App Group to render the Bot.
+    @available(iOS 16.2, *)
+    private func widgetContent(for source: AgentActivityAttributes.ContentState) -> ActivityContent<AgentActivityAttributes.ContentState> {
+        var state = withPrivacyRedaction(source)
+        let encoder = JSONEncoder()
+        func fits() -> Bool {
+            guard let data = try? encoder.encode(state) else { return false }
+            return data.count <= 3680
+        }
+        func line(_ text: String, limit: Int) -> String {
+            let prefix = String(text.prefix(limit)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            var result = prefix[...]
+            while result.utf8.count > 240 { result = result.dropLast() }
+            return String(result)
+        }
+
+        state.totalSessionCount = state.sessions.count
+        state.soulName = line(state.soulName, limit: 28)
+        state.audioTitle = line(state.audioTitle, limit: 48)
+        let lead = state.sessions.first
+        state.sessions = state.sessions.prefix(5).map { raw in
+            var row = raw
+            row.botID = nil
+            row.title = line(row.title, limit: 52)
+            row.toolStatus = line(row.toolStatus, limit: 64)
+            row.lastMessage = line(row.lastMessage, limit: 64)
+            return row
+        }
+        if let lead, !state.privacyMode, lead.isRedacted != true,
+           let id = lead.botID, let bot = BotStore.shared.bot(id: id), !bot.isPrivate {
+            state.botName = line(bot.name, limit: 26)
+            // Prefer a sharp image. Smaller encodings leave more room for
+            // long titles in multilingual, simultaneous tasks.
+            for pixels in [48, 36, 26, 20] {
+                guard let png = portrait(of: bot, pixels: pixels) else { continue }
+                state.botAvatarPNG = png
+                if fits() { break }
+            }
+        }
+        if !fits() {
+            for index in state.sessions.indices {
+                state.sessions[index].title = line(state.sessions[index].title, limit: 24)
+                state.sessions[index].toolStatus = line(state.sessions[index].toolStatus, limit: 28)
+                state.sessions[index].lastMessage = line(state.sessions[index].lastMessage, limit: 28)
+            }
+        }
+        while !fits(), state.sessions.count > 1 { state.sessions.removeLast() }
+        if !fits() { state.botAvatarPNG = nil }
+        return ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevanceScore)
+    }
+
     @available(iOS 16.2, *)
     private func withPrivacyRedaction(_ state: AgentActivityAttributes.ContentState) -> AgentActivityAttributes.ContentState {
-        guard BackgroundKeepAliveManager.shared.liveActivityPrivacyMode else { return state }
         var s = state
-        s.privacyMode = true
-        // [T-ios-live-activity-privacy-duration] soulName deliberately survives
-        // redaction now: it is the user's chosen Soul persona (an identity
-        // label), not conversation content — forcing "Psyche" made Privacy Mode
-        // gratuitously anonymous. The remaining redactions still strip
-        // everything conversation-derived.
-        // Neutral icon for the Dynamic Island trailing/expanded glyphs, and never
-        // let the minimal icon flip to a tool glyph (it would leak which tool ran).
-        s.latestToolIcon = s.allCompleted ? "checkmark.circle.fill" : Self.privacyNeutralIcon
-        s.minimalShowsTool = false
+        let hideAll = state.privacyMode || BackgroundKeepAliveManager.shared.liveActivityPrivacyMode
+        let locks = SessionLockStore.shared.protectedSessionIds
+        s.privacyMode = hideAll
+        s.botName = nil
+        s.botAvatarPNG = nil
         s.sessions = s.sessions.map { snap in
+            let bot = snap.botID.flatMap { BotStore.shared.bot(id: $0) }
+            // A referenced profile may still be loading, or may have been deleted.
+            // Never assume it was public just because lookup returned nil.
+            let hideBot = snap.botID != nil && bot?.isPrivate != false
+            guard hideAll || snap.isRedacted == true || locks.contains(snap.sessionId) || hideBot else { return snap }
             var redacted = snap
-            // "Agent Task" + the view's existing "1/2" index chip reads as
-            // "第 1/2 个智能体任务" — task position without task content.
+            redacted.isRedacted = true
+            redacted.botID = nil
+            redacted.runCounter = nil
+            redacted.scheduledWaiting = nil
+            redacted.nextRunAt = nil
+            redacted.startedAt = nil
+            redacted.endedAt = nil
+            redacted.loopIteration = 0
             redacted.title = Self.privacyTaskTitle
-            // In-flight rows get a content-free "working" label; completed rows
-            // show a content-free "Completed" beside the checkmark (the slot
-            // where the reply summary appears outside Privacy Mode).
             redacted.toolStatus = snap.isCompleted ? "" : Self.privacyWorkingStatus
             redacted.toolIcon = snap.isCompleted ? "checkmark.circle.fill" : Self.privacyNeutralIcon
             redacted.lastMessage = snap.isCompleted ? Self.privacyCompletedStatus : ""
             return redacted
+        }
+        if hideAll || s.sessions.first?.isRedacted == true {
+            s.soulName = "Psyche"
+        }
+        if hideAll || s.sessions.contains(where: { $0.isRedacted == true }) {
+            // Audio can belong to any task, including one below the fold.
+            s.audioTitle = ""
+            s.latestToolIcon = s.allCompleted ? "checkmark.circle.fill" : Self.privacyNeutralIcon
+            s.minimalShowsTool = false
         }
         return s
     }
@@ -829,21 +928,30 @@ final class AgentLiveActivityManager {
     private static let privacyNeutralIcon = "circle.dashed"
 
     @available(iOS 16.2, *)
-    private func pushState(_ rawState: AgentActivityAttributes.ContentState, activity: Activity<AgentActivityAttributes>) {
+    @discardableResult
+    private func pushState(_ rawState: AgentActivityAttributes.ContentState, activity: Activity<AgentActivityAttributes>) -> Task<Void, Never> {
         let state = withAudioState(rawState)
         lastPushedState = state
         lastPushDate = Date()
         updateCount += 1
         let count = updateCount
-        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevanceScore)
         // [T-bka-loc-pulse] Location / lifecycle state with every push, to line
         // up a push with whether the Lock Screen actually changed.
         logger.info("[LiveActivity][push] #\(count) active=\(state.activeSessionCount) sessions=\(state.sessions.count) \(BackgroundKeepAliveManager.shared.liveActivityPushDiag)")
-        let t0 = Date()
-        Task {
+        // Never let an older progress update overtake a privacy change or
+        // the final checklist. Coalesce any states still waiting to be sent.
+        let previous = delivery
+        let next = Task { @MainActor in
+            await previous?.value
+            guard self.updateCount == count,
+                  (self.currentActivity as? Activity<AgentActivityAttributes>)?.id == activity.id else { return }
+            let content = self.widgetContent(for: state)
+            let t0 = Date()
             await activity.update(content)
             logger.info("[LiveActivity][push] #\(count) activity.update() returned in \(Int(Date().timeIntervalSince(t0) * 1000))ms activityState=\(String(describing: activity.activityState))")
         }
+        delivery = next
+        return next
     }
 
     /// [T-bka-la-after-task] Re-create the Live Activity so it is the NEWEST
@@ -876,7 +984,7 @@ final class AgentLiveActivityManager {
             logger.info("[LiveActivity][islandRestart] skip (\(reason)) - no activity / state yet")
             return
         }
-        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevanceScore)
+        let content = widgetContent(for: state)
         do {
             let fresh = try Activity.request(
                 attributes: AgentActivityAttributes(startDate: startTime ?? Date()),
@@ -924,14 +1032,14 @@ final class AgentLiveActivityManager {
         logger.info("[LiveActivity][renew] ending old id=\(oldId) after \(sinceLastRenew)s to reset budget")
 
         currentActivity = nil
-        let finalContent = ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevanceScore)
+        let finalContent = widgetContent(for: state)
 
         Task {
             await oldActivity.end(finalContent, dismissalPolicy: .immediate)
             logger.info("[LiveActivity][renew] old id=\(oldId) ended")
 
             let attributes = AgentActivityAttributes(startDate: self.startTime ?? Date())
-            let content = ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevanceScore)
+            let content = widgetContent(for: state)
             do {
                 let newActivity = try Activity.request(
                     attributes: attributes,
@@ -969,7 +1077,7 @@ final class AgentLiveActivityManager {
             return
         }
         let attributes = AgentActivityAttributes(startDate: startTime ?? Date())
-        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: Self.relevanceScore)
+        let content = widgetContent(for: state)
         do {
             let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
             currentActivity = activity
@@ -998,8 +1106,11 @@ final class AgentLiveActivityManager {
             _endActivity()
             return
         }
-        guard let running = lastPushedState as? AgentActivityAttributes.ContentState,
-              !running.sessions.isEmpty else {
+        let queued = pendingState as? AgentActivityAttributes.ContentState
+        let previous = lastPushedState as? AgentActivityAttributes.ContentState
+        guard let running = [queued, previous].compactMap({ $0 }).first(where: { state in
+            state.sessions.contains { !$0.isCompleted }
+        }) ?? queued ?? previous, !running.sessions.isEmpty else {
             logger.info("[LiveActivity][finish] no running snapshot — ending instead")
             _endActivity()
             return
@@ -1011,7 +1122,12 @@ final class AgentLiveActivityManager {
 
         // [T-ios-delete-session-live-activity] Never soft-finish into a state
         // that displays a deleted session. If every session was deleted, hard-end.
-        let runningSessions = running.sessions.filter { !deletedSessionIds.contains($0.sessionId) }
+        var runningSessions = running.sessions
+            .filter { !deletedSessionIds.contains($0.sessionId) }
+            .map { completedSessionSnapshots[$0.sessionId] ?? $0 }
+        for completed in recentCompletions(excluding: Set(runningSessions.map(\.sessionId))) {
+            runningSessions.append(completed)
+        }
         guard !runningSessions.isEmpty else {
             logger.info("[LiveActivity][finish] all sessions deleted — ending instead of soft-finish")
             _endActivity()
@@ -1020,19 +1136,25 @@ final class AgentLiveActivityManager {
         awaitingDismissal = true
 
         let soul = Self.currentSoulName()
+        let finishedAt = Date()
         var resolvedMessages: [String: String] = [:]
         for s in runningSessions {
             let raw: String
-            if let msg = provided[s.sessionId], !msg.isEmpty {
+            if s.isRedacted == true {
+                raw = ""
+            } else if s.isCompleted, !s.lastMessage.isEmpty {
+                raw = s.lastMessage
+            } else if let msg = provided[s.sessionId], !msg.isEmpty {
                 raw = msg
             } else {
                 raw = await ChatStore.shared.getSession(s.sessionId)?.lastMessage ?? ""
             }
             resolvedMessages[s.sessionId] = Self.collapseLastMessage(raw)
         }
-        let completedSessions = runningSessions.map { s -> LiveSessionSnapshot in
+        let completedSessions = runningSessions.filter { !deletedSessionIds.contains($0.sessionId) }.map { s -> LiveSessionSnapshot in
             var c = s
             c.isCompleted = true
+            c.endedAt = c.endedAt ?? finishedAt
             c.toolStatus = AppLocalized("Completed")
             // [T-live-activity-scheduled] A waiting card that ends up in the
             // finished state stops counting down.
@@ -1047,7 +1169,7 @@ final class AgentLiveActivityManager {
         // is often still playing, and the user should be able to pause it from the
         // lingering Live Activity.
         var finishedRaw = AgentActivityAttributes.ContentState(
-            activeSessionCount: completedSessions.count,
+            activeSessionCount: 0,
             sessions: completedSessions,
             carouselIndex: 0,
             soulName: soul,
@@ -1057,17 +1179,14 @@ final class AgentLiveActivityManager {
         )
         // [T-ios-live-activity-privacy-duration] Stamp the finish moment so the
         // widget can show the static total run time in the resting state.
-        finishedRaw.finishedAt = Date()
+        finishedRaw.finishedAt = finishedAt
         let finished = withAudioState(finishedRaw)
-        guard self.awaitingDismissal,
-              self.currentActivity as? Activity<AgentActivityAttributes> != nil else {
+        guard self.awaitingDismissal, !completedSessions.isEmpty,
+              (self.currentActivity as? Activity<AgentActivityAttributes>)?.id == activity.id else {
             logger.info("[LiveActivity][finish] dropped completed push — activity already dismissed")
             return
         }
-        let content = ActivityContent(state: finished, staleDate: nil, relevanceScore: Self.relevanceScore)
-        await activity.update(content)
-        self.lastPushedState = finished
-        self.lastPushDate = Date()
+        await pushState(finished, activity: activity).value
         logger.info("[LiveActivity][finish] activity id=\(activity.id) flipped to completed (\(completedSessions.count) session(s)) — awaiting foreground dismissal")
     }
 
@@ -1134,6 +1253,5 @@ final class AgentLiveActivityManager {
 
         currentActivity = nil
         startTime = nil
-        carouselIndex = 0
     }
 }

@@ -61,32 +61,30 @@ extension ContentView {
                     homeNavDestination(route)
                 }
         }
-        .allowsHitTesting(!showHomeInbox)
-        .accessibilityHidden(showHomeInbox)
-        .overlay {
-            HomeInboxPresentation(
-                isPresented: showHomeInbox,
-                sessions: sessions,
-                onDismiss: { showHomeInbox = false },
-                onOpenBot: { botId in
-                    guard let bot = botStore.bot(id: botId) else { return }
-                    showHomeInbox = false
-                    openBot(bot)
-                },
-                onOpenRoom: { roomId in
-                    showHomeInbox = false
-                    openRoom(roomId)
-                },
-                onOpenSession: { sessionId in
-                    showHomeInbox = false
-                    switchToSession(sessionId, animated: true)
-                }
-            )
-            .allowsHitTesting(showHomeInbox)
+        .sheet(isPresented: $showHomeInbox, onDismiss: navigateFromInbox) {
+            HomeInboxPresentation(sessions: sessions) { target in
+                pendingInboxTarget = target
+                showHomeInbox = false
+            }
+            .appFontScale()
         }
         .appFontScale()
         .overlay {
             PsycheLaunchHandoff(isHome: navigationPath.isEmpty)
+        }
+    }
+
+    private func navigateFromInbox() {
+        guard let target = pendingInboxTarget else { return }
+        pendingInboxTarget = nil
+        guard navigationPath.isEmpty else { return }
+        switch target {
+        case .bot(let id):
+            if let bot = botStore.bot(id: id) { openBot(bot) }
+        case .room(let id):
+            openRoom(id)
+        case .session(let id):
+            switchToSession(id, animated: true)
         }
     }
 

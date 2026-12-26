@@ -19,32 +19,46 @@ struct BotModelChooser: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
+    private var matchingEntries: [ModelEntry] {
+        providers.chatEntries.filter { entry in
+            let provider = providers.instance(for: entry.providerInstanceId)?.label ?? ""
+            return query.isEmpty || entry.model.displayName.localizedCaseInsensitiveContains(query)
+                || provider.localizedCaseInsensitiveContains(query)
+        }
+    }
+
     var body: some View {
         PsycheSettingsScrollPage {
-            VStack(spacing: 8) {
+            PsycheSettingsNovaSection("Select a model") {
+                let entries = matchingEntries
                 if allowDefault && query.isEmpty {
                     choice(nil, title: AppLocalized("Default"), provider: "")
                 }
-                ForEach(providers.chatEntries) { entry in
+                ForEach(entries) { entry in
                     let name = entry.model.displayName
                     let provider = providers.instance(for: entry.providerInstanceId)?.label ?? ""
-                    if query.isEmpty || name.localizedCaseInsensitiveContains(query)
-                        || provider.localizedCaseInsensitiveContains(query) {
-                        choice(entry, title: name, provider: provider)
+                    if (allowDefault && query.isEmpty) || entry.id != entries.first?.id {
+                        PsycheSettingsNovaDivider(leadingInset: 0)
                     }
+                    choice(entry, title: name, provider: provider)
                 }
-                if providers.chatEntries.isEmpty {
-                    Text("No available models").foregroundStyle(.secondary)
+                if entries.isEmpty {
+                    Text(LocalizedStringKey(query.isEmpty ? "No available models" : "No matches"))
+                        .foregroundStyle(.secondary)
+                        .frame(minHeight: 52)
                 }
+                PsycheSettingsNovaDivider(leadingInset: 0)
                 NavigationLink { ProviderInstancesView() } label: {
                     PsycheLabel("Add AI Provider", icon: .plus)
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
+                .buttonStyle(.plain)
             }
         }
         .searchable(text: $query)
         .navigationTitle("Select a model")
         .navigationBarTitleDisplayMode(.inline)
+        .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
     }
 
     private func choice(_ entry: ModelEntry?, title: String, provider: String) -> some View {
@@ -66,10 +80,9 @@ struct BotModelChooser: View {
                     PsycheIconView(systemName: "checkmark", size: 18).foregroundStyle(.tint)
                 }
             }
-            .padding(.horizontal, 18)
             .padding(.vertical, 8)
             .frame(minHeight: 56)
-            .psycheSettingsCapsulePill()
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(entry?.id == selection ? .isSelected : [])

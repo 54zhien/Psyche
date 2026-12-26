@@ -269,11 +269,8 @@ private struct ChatTitlePortrait: View {
 }
 
 struct ChatHeaderFade: View {
-    var overlap: CGFloat = ConversationChromeGeometry.overlap
-
     var body: some View {
         ConversationEdgeFade(edge: .top)
-            .padding(.bottom, -overlap)
             .ignoresSafeArea(.container, edges: .top)
     }
 }

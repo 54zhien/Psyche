@@ -36,11 +36,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
         self.delegate = self
     }
 
-    /// [T-ios-table-inline-code-rounded] TextKit1 stack backed by a
-    /// PsycheLayoutManager so inline-code spans (marked with
-    /// `.inlineCodeBackground`) draw the same rounded background as body
-    /// inline code via fillBackgroundRectArray. The default UITextView layout
-    /// manager only paints square `.backgroundColor`.
+    /// Match the TextKit stack used for body text and selections.
     convenience init() {
         let textStorage = NSTextStorage()
         let layoutManager = PsycheLayoutManager()
@@ -319,88 +315,6 @@ final class TableCellLabel: UILabel, UIGestureRecognizerDelegate, UIContextMenuI
     deinit {
         removeDismissTap()
         activeTextView?.removeFromSuperview()
-    }
-
-    // MARK: Rounded inline-code background
-
-    // [T-ios-table-inline-code-rounded] The label has no NSLayoutManager, so
-    // the body painter (fillBackgroundRectArray) can't reach it. Setting the
-    // standard `.backgroundColor` would paint SQUARE corners. Instead we strip
-    // `.backgroundColor` from the displayed text (keeping `.inlineCodeBackground`
-    // as the range marker) and paint rounded rects ourselves in drawText.
-    // `selectableAttributedText` is left untouched — the promoted UITextView
-    // keeps `.backgroundColor` so its PsycheLayoutManager painter still fires.
-
-    override var attributedText: NSAttributedString? {
-        get { super.attributedText }
-        set { super.attributedText = newValue.map(Self.strippingSquareCodeBackground) }
-    }
-
-    /// Returns a copy with `.backgroundColor` removed from any inline-code
-    /// range (ranges carrying `.inlineCodeBackground`), leaving other
-    /// background colors — if any — intact.
-    private static func strippingSquareCodeBackground(_ attr: NSAttributedString) -> NSAttributedString {
-        let full = NSRange(location: 0, length: attr.length)
-        var hasCode = false
-        attr.enumerateAttribute(.inlineCodeBackground, in: full, options: []) { value, _, stop in
-            if value != nil { hasCode = true; stop.pointee = true }
-        }
-        guard hasCode else { return attr }
-        let mutable = NSMutableAttributedString(attributedString: attr)
-        attr.enumerateAttribute(.inlineCodeBackground, in: full, options: []) { value, range, _ in
-            if value != nil { mutable.removeAttribute(.backgroundColor, range: range) }
-        }
-        return mutable
-    }
-
-    override func drawText(in rect: CGRect) {
-        paintInlineCodeBackgrounds()
-        super.drawText(in: rect)
-    }
-
-    /// Lay the attributed text out in a transient TextKit1 stack matching the
-    /// label's bounds, then fill a rounded rect behind each inline-code range.
-    private func paintInlineCodeBackgrounds() {
-        guard let attr = super.attributedText, attr.length > 0,
-              let ctx = UIGraphicsGetCurrentContext() else { return }
-        let full = NSRange(location: 0, length: attr.length)
-        var codeRanges: [NSRange] = []
-        attr.enumerateAttribute(.inlineCodeBackground, in: full, options: []) { value, range, _ in
-            if value != nil { codeRanges.append(range) }
-        }
-        guard !codeRanges.isEmpty else { return }
-
-        let storage = NSTextStorage(attributedString: attr)
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        container.maximumNumberOfLines = numberOfLines
-        container.lineBreakMode = lineBreakMode
-        manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
-        manager.ensureLayout(for: container)
-
-        // Vertically center the laid-out text the same way UILabel does so the
-        // painted rects line up with the glyphs super draws.
-        let usedHeight = manager.usedRect(for: container).height
-        let yOffset = max(0, (bounds.height - usedHeight) / 2)
-
-        let bgColor = psycheInlineCodeBackgroundColor.resolvedColor(with: traitCollection)
-        ctx.saveGState()
-        ctx.setFillColor(bgColor.cgColor)
-        for range in codeRanges {
-            let glyphRange = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            manager.enumerateEnclosingRects(forGlyphRange: glyphRange,
-                                            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                                            in: container) { rectPtr, _ in
-                let r = rectPtr.offsetBy(dx: 0, dy: yOffset).insetBy(dx: -1, dy: -0.5)
-                guard r.width > 2 else { return }
-                let path = UIBezierPath(roundedRect: r, cornerRadius: 5)
-                ctx.addPath(path.cgPath)
-            }
-        }
-        ctx.fillPath()
-        ctx.restoreGState()
     }
 
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {

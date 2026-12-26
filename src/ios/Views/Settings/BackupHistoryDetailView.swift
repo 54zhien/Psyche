@@ -199,6 +199,7 @@ struct BackupHistoryDetailView: View {
                 } else {
                     NavigationLink {
                         BackupSkippedFilesView(record: record)
+                            .psycheSettingsScope()
                     } label: {
                         LabeledContent("Files excluded",
                                        value: "\(record.skippedFiles) file(s)")
@@ -309,6 +310,7 @@ struct BackupHistoryDetailView: View {
                 if let remote = remote(for: d) {
                     NavigationLink {
                         BackupDestinationDetailView(target: .remote(remote), onChanged: {})
+                            .psycheSettingsScope()
                     } label: {
                         destinationRow(d)
                     }

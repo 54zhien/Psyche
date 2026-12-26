@@ -1,143 +1,200 @@
 import SwiftUI
+import MetalKit
 
-/// Stay in viewport coordinates even when the first pinned row scrolls away.
-/// A simultaneous tap observes the scroll view without becoming a hit-test layer.
+/// Resolve the heading in the background's coordinates. Dynamic Type, paging
+/// and scrolling all change the boundary without changing the temple geometry.
+struct HomeTempleHeaderBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct HomeTempleScene: ViewModifier {
-    static let headroom: CGFloat = 96
-    private static let duration: TimeInterval = 1.65
+    static let headroom: CGFloat = 44
 
     let visible: Bool
     let topInset: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
-    @State private var wave: TempleWave?
+    @Environment(\.colorScheme) private var scheme
+    @State private var impulses: [TempleImpulse] = []
 
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                guard visible, !reduceMotion, phase == .active, wave == nil else { return }
-                wave = TempleWave(origin: tap.location, duration: Self.duration)
+                guard visible, !reduceMotion, phase == .active else { return }
+                let now = CACurrentMediaTime()
+                let impulse = TempleImpulse(origin: tap.location, start: now, phase: .random(in: 0...6.2832))
+                impulses = Array(impulses.filter { $0.isLive(at: now) }.suffix(7)) + [impulse]
             })
-            .background {
+            .backgroundPreferenceValue(HomeTempleHeaderBounds.self) { heading in
                 if visible {
-                    HomeTemplePlate(topInset: topInset)
-                        .equatable()
-                        .modifier(TempleRefraction(wave: wave))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .task(id: wave?.start) {
-                guard let current = wave else { return }
-                do {
-                    try await Task.sleep(for: .seconds(current.duration))
-                    if wave?.start == current.start { wave = nil }
-                } catch { return }
-            }
-            .onChange(of: visible) { if !$0 { wave = nil } }
-            .onChange(of: reduceMotion) { if $0 { wave = nil } }
-            .onChange(of: phase) { if $0 != .active { wave = nil } }
-            .onDisappear { wave = nil }
-    }
-}
-
-private struct TempleWave {
-    let start = Date()
-    let origin: CGPoint
-    let duration: TimeInterval
-}
-
-/// The static canvas is the only input to the shader. No scroll content,
-/// text, live avatars or interactive glass is rasterized by this effect.
-private struct TempleRefraction: ViewModifier {
-    let wave: TempleWave?
-
-    func body(content: Content) -> some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            let origin = wave?.origin ?? .zero
-            let reach = hypot(max(origin.x, size.width - origin.x),
-                              max(origin.y, size.height - origin.y))
-            TimelineView(.animation(paused: wave == nil)) { clock in
-                let t = wave.map { min(1, max(0, clock.date.timeIntervalSince($0.start) / $0.duration)) } ?? 1
-                if #available(iOS 17.0, *) {
-                    // These are uniform across the entire viewport for this frame.
-                    let front = (Double(reach) + 140) * (1 - pow(1 - t, 1.45)) - 28
-                    let attack = min(1, t / 0.06)
-                    content.layerEffect(
-                        ShaderLibrary.psycheTempleWave(
-                            .float2(origin), .float(Float(front)), .float(Float(attack)), .float(Float(t * 9))
-                        ),
-                        maxSampleOffset: CGSize(width: 9, height: 9),
-                        isEnabled: wave != nil
-                    )
-                } else {
-                    // Older devices can brighten the moving band without re-sampling the grid.
-                    content.overlay {
-                        if wave != nil {
-                            let radius = CGFloat(t) * (reach + 80)
-                            Circle()
-                                .stroke(Color.white, lineWidth: 52)
-                                .frame(width: radius * 2, height: radius * 2)
-                                .position(origin)
-                                .opacity(0.52 * sin(.pi * t))
-                                .mask(content)
-                        }
+                    GeometryReader { proxy in
+                        TempleParticleSurface(
+                            topInset: topInset,
+                            blurStart: heading.map { proxy[$0].minY } ?? 0,
+                            dark: scheme == .dark,
+                            impulses: impulses
+                        )
+                        .frame(width: proxy.size.width, height: proxy.size.height)
                     }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
-        }
+            .onChange(of: visible) { if !$0 { impulses = [] } }
+            .onChange(of: reduceMotion) { if $0 { impulses = [] } }
+            .onChange(of: phase) { if $0 != .active { impulses = [] } }
+            .onDisappear { impulses = [] }
     }
 }
 
-/// Sample in display points, with denser rows on the long doorway and shafts.
-/// The pediment keeps its own proportions and clears the entire top fade.
-private struct HomeTemplePlate: View, Equatable {
+private struct TempleImpulse: Equatable {
+    let origin: CGPoint
+    let start: CFTimeInterval
+    let phase: Float
+
+    func isLive(at now: CFTimeInterval) -> Bool { now - start < 1 }
+}
+
+private struct TempleParticleSurface: UIViewRepresentable, Equatable {
     let topInset: CGFloat
-    @Environment(\.colorScheme) private var scheme
+    let blurStart: CGFloat
+    let dark: Bool
+    let impulses: [TempleImpulse]
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.topInset == rhs.topInset }
+    func makeUIView(context: Context) -> TempleParticleView {
+        let view = TempleParticleView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        view.configure()
+        return view
+    }
 
-    var body: some View {
-        let dark = scheme == .dark
-        let top = topInset
-        Canvas(rendersAsynchronously: true) { context, size in
-            context.withCGContext { cg in
-                HomeTempleField.draw(in: cg, size: size, topInset: top, dark: dark)
-            }
+    func updateUIView(_ view: TempleParticleView, context: Context) {
+        view.update(self)
+    }
+
+    static func dismantleUIView(_ view: TempleParticleView, coordinator: ()) {
+        view.isPaused = true
+    }
+}
+
+/// The GPU moves individual dots. The roster, glass controls and portraits
+/// remain native views, and the display link sleeps between taps.
+private final class TempleParticleView: MTKView {
+    private var queue: MTLCommandQueue?
+    private var pipeline: MTLRenderPipelineState?
+    private var surface: TempleParticleSurface?
+    private var vertices: MTLBuffer?
+    private var count = 0
+    private var plateSize = CGSize.zero
+
+    func configure() {
+        isOpaque = false
+        backgroundColor = .clear
+        clearColor = MTLClearColorMake(0, 0, 0, 0)
+        isUserInteractionEnabled = false
+        isPaused = true
+        enableSetNeedsDisplay = true
+        preferredFramesPerSecond = 60
+        guard let device, let library = device.makeDefaultLibrary() else { return }
+        queue = device.makeCommandQueue()
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "psycheTempleParticles")
+        descriptor.fragmentFunction = library.makeFunction(name: "psycheTempleDot")
+        descriptor.inputPrimitiveTopology = .point
+        let color = descriptor.colorAttachments[0]!
+        color.pixelFormat = colorPixelFormat
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.sourceAlphaBlendFactor = .one
+        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
+    }
+
+    func update(_ next: TempleParticleSurface) {
+        guard surface != next else { return }
+        if surface?.topInset != next.topInset { plateSize = .zero }
+        surface = next
+        let animate = next.impulses.last?.isLive(at: CACurrentMediaTime()) == true
+        if animate && pipeline != nil {
+            enableSetNeedsDisplay = false
+            isPaused = false
+        } else {
+            pauseDrawing()
+            setNeedsDisplay()
         }
+    }
+
+    private func pauseDrawing() {
+        if !isPaused { isPaused = true }
+        if !enableSetNeedsDisplay { enableSetNeedsDisplay = true }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if plateSize != bounds.size && isPaused { setNeedsDisplay() }
+    }
+
+    override func draw(_ rect: CGRect) {
+        let now = CACurrentMediaTime()
+        guard let surface else { return }
+        let taps = surface.impulses.filter { $0.isLive(at: now) }
+        if taps.isEmpty { pauseDrawing() }
+
+        let size = bounds.size
+        guard let device, let pipeline, size.width > 0, size.height > 0 else { return }
+        if plateSize != size {
+            let points = HomeTempleField.points(width: size.width, topInset: surface.topInset)
+            count = points.count
+            vertices = points.withUnsafeBytes { bytes in
+                guard let base = bytes.baseAddress else { return nil }
+                return device.makeBuffer(bytes: base, length: bytes.count, options: .storageModeShared)
+            }
+            plateSize = size
+        }
+        guard let vertices, let command = queue?.makeCommandBuffer(),
+              let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
+              let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
+
+        let ink = surface.dark ? SIMD3<Float>(1, 0.83, 0.41) : SIMD3<Float>(0.76, 0.54, 0.09)
+        var frameData = [
+            SIMD4<Float>(Float(size.width), Float(size.height),
+                         Float(drawableSize.width / size.width), Float(surface.blurStart)),
+            SIMD4<Float>(ink, Float(taps.count))
+        ]
+        for tap in taps {
+            frameData.append(SIMD4<Float>(Float(tap.origin.x), Float(tap.origin.y),
+                                          Float(now - tap.start), tap.phase))
+        }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setVertexBuffer(vertices, offset: 0, index: 0)
+        frameData.withUnsafeBytes { bytes in
+            encoder.setVertexBytes(bytes.baseAddress!, length: bytes.count, index: 1)
+        }
+        encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count)
+        encoder.endEncoding()
+        command.present(drawable)
+        command.commit()
     }
 }
 
 private enum HomeTempleField {
-    static func draw(in cg: CGContext, size: CGSize, topInset: CGFloat, dark: Bool) {
-        let width = size.width
-        let height = size.height - topInset - HomeDockMetrics.pillHeight - 38
-        guard width > 0, height > 0 else { return }
-        let scale = width / 320
-        let roof = min(height * 0.34, min(94, width * 0.225))
-        let base = min(height * 0.17, 62)
-        let step = max(2.75, sqrt(width * height / 30_000))
-        let rows = Int(height / step)
-        let columns = Int(ceil(width / (2 * step)))
-        let ink = dark ? CGColor(red: 1, green: 0.83, blue: 0.41, alpha: 1)
-                       : CGColor(red: 0.76, green: 0.54, blue: 0.09, alpha: 1)
-        cg.setFillColor(ink)
+    /// Model coordinates share a single zoom factor. Crop the two wings at
+    /// the viewport edges, leaving the full apex below the navigation fade.
+    static func points(width: CGFloat, topInset: CGFloat) -> [SIMD4<Float>] {
+        let scale = min(width / 196, max(2.6, width / 290))
+        let step = max(2.75, width / 184)
+        let rows = Int(ceil(148 * scale / step))
+        let columns = Int(ceil((width / 2 + 22) / step))
+        var points: [SIMD4<Float>] = []
+        points.reserveCapacity(rows * columns)
         for row in 0...rows {
             let y = CGFloat(row) * step
-            let sampleY: CGFloat
-            if y < roof {
-                sampleY = 11 + 69 * y / roof
-            } else if y < height - base {
-                sampleY = 80 + 53 * (y - roof) / (height - base - roof)
-            } else {
-                sampleY = 133 + 25 * (y - height + base) / base
-            }
-            // Give the list its own quiet contrast even on a very tall screen.
-            let quiet = fade(roof * 0.8, roof + 112, y)
-            let density = (dark ? 0.72 : 0.61) * (1 - 0.78 * quiet)
+            let sampleY = 12 + y / scale
             for column in -columns...columns {
                 let x = CGFloat(column) * step
                 let u = abs(x / scale)
@@ -160,10 +217,10 @@ private enum HomeTempleField {
                 let px = width / 2 + x + (random() - 0.5) * jitter
                 let py = topInset + y + (random() - 0.5) * jitter
                 let r = (0.38 + 0.55 * sqrt(weight) + random() * 0.14) * min(1.8, step / 2.65)
-                cg.setAlpha(density * alpha)
-                cg.fillEllipse(in: CGRect(x: px - r, y: py - r, width: 2 * r, height: 2 * r))
+                points.append(SIMD4<Float>(Float(px), Float(py), Float(r), Float(alpha)))
             }
         }
+        return points
     }
 
     private static func fade(_ a: CGFloat, _ b: CGFloat, _ value: CGFloat) -> CGFloat {

@@ -25,6 +25,13 @@ struct LiveSessionSnapshot: Codable, Hashable {
     /// The chat pill's run counter ("2/30", "#7"); nil for a one-shot task.
     var runCounter: String? = nil
 
+    /// Per-turn timing survives renewals of the containing Live Activity.
+    var startedAt: Date? = nil
+    var endedAt: Date? = nil
+    /// Internal lookup key. Removed when producing the widget payload.
+    var botID: String? = nil
+    var isRedacted: Bool? = nil
+
     var isScheduledWait: Bool { scheduledWaiting == true && !isCompleted }
 }
 
@@ -35,22 +42,18 @@ struct AgentActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
         var activeSessionCount: Int
         var sessions: [LiveSessionSnapshot]
-        /// Index into `sessions` for the currently displayed session (rotates each update).
+        // Kept for decoding activities started by older versions.
         var carouselIndex: Int
         var soulName: String
-        /// SF Symbol for the most-recently-invoked tool across all sessions.
-        /// The Dynamic Island minimal icon alternates between this tool icon
-        /// and the session-count icon on each refresh. Empty when no tool is
-        /// active yet. Defaulted so existing ContentState construction sites
-        /// (end / cleanup states with no sessions) compile unchanged.
         var latestToolIcon: String = ""
-        /// Drives the minimal-icon alternation: when true the minimal Dynamic
-        /// Island shows `latestToolIcon`, otherwise the session-count badge.
-        /// Flipped by the manager on every refresh so it alternates even with a
-        /// single session (where `carouselIndex` would stay 0).
         var minimalShowsTool: Bool = false
+
+        /// One bounded, transparent portrait shared by all presentations.
+        var botName: String? = nil
+        var botAvatarPNG: Data? = nil
+        var totalSessionCount: Int? = nil
         /// True when ALL tasks have finished and the Live Activity is in its
-        /// "completed" resting state: it stops the carousel, shows a checkmark +
+        /// "completed" resting state: it shows a checkmark +
         /// each session's last message, and lingers (instead of ending instantly)
         /// until the user taps it and Psyche decides whether to dismiss it.
         /// [T-ios-live-activity-soft-finish]

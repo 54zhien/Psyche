@@ -37,12 +37,12 @@ struct NavTitleFrameModifier: ViewModifier {
     }
 }
 
-// [T-agent-transcript-navbar] Shared with HelperTranscriptPage; logic unchanged.
 struct NavBarStyleModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            // The transcript extends behind the bar so UIKit can apply Apple's
-            // official `.soft` top scroll-edge effect underneath the navigation bar.
+            // Helper transcripts use the system bar's soft edge. The main
+            // transcript opts out on its list alone, leaving any sheets and
+            // other scroll views free to use the system treatment.
             content
                 .ignoresSafeArea(.container, edges: .top)
                 .scrollEdgeEffectStyle(.soft, for: .top)

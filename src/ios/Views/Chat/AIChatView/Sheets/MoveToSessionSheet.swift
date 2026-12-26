@@ -109,7 +109,7 @@ struct MoveToSessionSheet: View {
                                     .lineLimit(1)
                                 }
                                 Spacer(minLength: PsycheSpacing.xs)
-                                Text(relativeDate(session.updatedAt))
+                                ConversationTimestamp(date: session.updatedAt)
                                     .font(PsycheTypography.bodySmall.monospacedDigit())
                                     .foregroundStyle(PsycheColors.textTertiary)
                             }
@@ -209,34 +209,5 @@ struct MoveToSessionSheet: View {
             .foregroundStyle(color)
             .frame(width: 26, height: 26)
             .accessibilityHidden(true)
-    }
-
-    private func relativeDate(_ date: Date) -> String {
-        let now = Date()
-        let calendar = Calendar.current
-        let seconds = Int(now.timeIntervalSince(date))
-        if calendar.isDateInToday(date) {
-            if seconds < 60 {
-                return AppLocalized("Just now")
-            } else if seconds < 3600 {
-                let mins = seconds / 60
-                return "\(mins) min ago"
-            } else {
-                let hrs = seconds / 3600
-                return "\(hrs) hr ago"
-            }
-        } else if calendar.isDateInYesterday(date) {
-            return AppLocalized("Yesterday")
-        } else {
-            let diff = calendar.dateComponents([.day], from: date, to: now)
-            if let days = diff.day, days < 7 {
-                let formatter = DateFormatter()
-                formatter.dateFormat = "EEEE"
-                return formatter.string(from: date)
-            }
-            let formatter = DateFormatter()
-            formatter.dateFormat = "M/d"
-            return formatter.string(from: date)
-        }
     }
 }

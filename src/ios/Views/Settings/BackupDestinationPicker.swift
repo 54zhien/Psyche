@@ -60,6 +60,7 @@ struct BackupDestinationPicker: View {
                     reload()
                     onChanged()
                 }
+                .psycheSettingsScope()
             }
             .sheet(isPresented: $showFolderPicker) {
                 BackupFolderPicker { url in
@@ -94,6 +95,7 @@ struct BackupDestinationPicker: View {
                             reload()
                             onChanged()
                         }
+                        .psycheSettingsScope()
                     } label: {
                         HStack(spacing: 12) {
                             icon(RcloneBackendCatalog.backend(for: r.backend)?.icon
@@ -132,6 +134,7 @@ struct BackupDestinationPicker: View {
                             reload()
                             onChanged()
                         }
+                        .psycheSettingsScope()
                     } label: {
                         HStack(spacing: 12) {
                             icon("folder.fill", .indigo)

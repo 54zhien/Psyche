@@ -869,6 +869,7 @@ struct StorageManagementView: View {
         } else {
             NavigationLink {
                 SessionStorageDetailView(sessionId: session.id, fallback: session, vm: vm)
+                    .psycheSettingsScope()
             } label: {
                 sessionLabel(session, busy: busy)
             }
@@ -1085,6 +1086,7 @@ struct SessionStorageDetailView: View {
                 if currentPsycheSize > 0 {
                     NavigationLink {
                         FileBrowserView(rootPath: psycheURL)
+                            .psycheSettingsScope()
                     } label: {
                         HStack {
                             Text("Browse Files")

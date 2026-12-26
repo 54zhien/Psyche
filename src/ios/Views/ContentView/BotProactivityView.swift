@@ -30,6 +30,7 @@ struct BotProactivityView: View {
                         }
                         .listRowSeparator(.hidden)
                     }
+                    .settingsOutlinedListRows()
                 } else {
                     statusSection
                     lastRunSection
@@ -37,6 +38,8 @@ struct BotProactivityView: View {
                     openItemsSection
                 }
             }
+            .psycheSettingsFlatListCanvas()
+            .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
             .navigationTitle(Text("Proactivity"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -58,8 +61,9 @@ struct BotProactivityView: View {
                 Text(verbatim: bot?.name ?? botName)
             }
         } header: {
-            Text("Status")
+            Text("Status").settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
     }
 
     private var lastRunSection: some View {
@@ -80,8 +84,9 @@ struct BotProactivityView: View {
                     .foregroundStyle(PsycheColors.textSecondary)
             }
         } header: {
-            Text("Last proactive run")
+            Text("Last proactive run").settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
     }
 
     private var routinesSection: some View {
@@ -96,8 +101,9 @@ struct BotProactivityView: View {
                     .foregroundStyle(PsycheColors.textSecondary)
             }
         } header: {
-            Text("Recent routines")
+            Text("Recent routines").settingsSectionHeading()
         }
+        .settingsOutlinedListRows()
     }
 
     private var openItemsSection: some View {
@@ -122,10 +128,11 @@ struct BotProactivityView: View {
                     .foregroundStyle(PsycheColors.textSecondary)
             }
         } header: {
-            Text("Open findings")
+            Text("Open findings").settingsSectionHeading()
         } footer: {
-            Text("Open findings also appear in Findings, where you can mark them resolved.")
+            Text("Open findings also appear in Findings, where you can mark them resolved.").settingsSectionFooter()
         }
+        .settingsOutlinedListRows()
     }
 
     private func routineResultRow(_ result: BotRoutineResult) -> some View {

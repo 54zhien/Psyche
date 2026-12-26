@@ -2,7 +2,6 @@ import SwiftUI
 
 enum HomeGold {
     static let canvasUI = PsycheUIColors.bgCanvas
-    static let header = PsycheColors.bgCanvas
     static let ink = PsycheColors.textPrimary
     static let secondary = PsycheColors.textSecondary
     static let timestamp = PsycheColors.textTertiary

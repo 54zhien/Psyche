@@ -882,13 +882,12 @@ struct AIChatView: View {
                 chatNavigationBar { dismiss() }
                 if !titleIsVisuallyLocked { topBanners }
             }
-            // The system navigation bar is hidden. Attach the fade to the
-            // actual header so it survives interactive back gestures, search
-            // and changes in status-bar or banner height.
-            .background { ChatHeaderFade() }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
             }
+            // Measure the controls alone. The blur stays attached to the bar
+            // during interactive back gestures and can extend past its bounds.
+            .background { ChatHeaderFade() }
         }
         .overlay {
             ChatScrollIndicator(source: transcriptIndicator)
@@ -1444,34 +1443,10 @@ struct AIChatView: View {
             if speechManager.state == .recording {
                 speechManager.stopRecording()
             }
-            // [T-inputbar-keyboard-leaks-to-home] Cut the ONLY channel by which
-            // chat composer geometry can reach the HOME screen.
-            //
-            // `inputBarHeight` is per-view @State and only feeds the message
-            // list's bottom inset — it cannot touch home. What CAN is a stranded
-            // first responder: leaving the chat while the composer (or the voice
-            // transcript editor) still holds focus leaves the keyboard's inset
-            // reserved on the WINDOW, and SwiftUI's automatic keyboard avoidance
-            // applies that window-wide. The home screen's New/Search FAB row is a
-            // `.safeAreaInset(edge: .bottom)` (ContentView 1213/1326) with no
-            // `.ignoresSafeArea(.keyboard)` opt-out, so it reads that inflated
-            // bottom safe area and floats upward — the reported symptom. Same
-            // failure class as the offscreen-WebView phantom keyboard (8232308a)
-            // and the voice-editor stranded responder (4c530bf4); this closes the
-            // remaining door, the chat→home transition itself.
-            //
-            // Blanket-disabling keyboard avoidance on the home FAB row would be
-            // the wrong fix — its inline search field legitimately needs to rise
-            // with the keyboard. Releasing the responder at the source is correct
-            // and is a no-op when nothing is focused.
+            // The chat releases its responder in viewWillDisappear. A
+            // window-wide dismissal here could resign the home search field
+            // if it has already become first responder during the transition.
             inputFocused = false
-            let keyWindow = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows)
-                .first(where: \.isKeyWindow)
-            if let keyWindow, keyWindow.endEditing(true) {
-                AppLogger(category: "InputBarLayout").info("chat onDisappear — released a lingering first responder (would have left a phantom keyboard inset on the window)")
-            }
             // [Psyche#433] A new chat left with unsent text keeps it, like
             // an existing session does: the next new chat for the same group
             // resumes this VM. No-op once the chat has a session id. Runs after

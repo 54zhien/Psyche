@@ -648,20 +648,16 @@ final class SelectableMarkdownTextView: UITextView, UIGestureRecognizerDelegate 
     private let tapLogger = AppLogger(category: "MarkdownTap")
 
     private func showCopiedFeedback(at charIndex: Int) {
-        var effectiveRange = NSRange()
-        guard textStorage.attribute(.inlineCodeText, at: charIndex, effectiveRange: &effectiveRange) != nil else { return }
-        let glyphRange = layoutManager.glyphRange(forCharacterRange: effectiveRange, actualCharacterRange: nil)
-        let rect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
-
-        let flash = UIView(frame: rect.insetBy(dx: -2, dy: -1))
-        flash.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.18)
-        flash.layer.cornerRadius = 4
-        flash.isUserInteractionEnabled = false
-        addSubview(flash)
+        // Anchor feedback to the actual line tapped. The bounding rectangle
+        // of an entire wrapped span can cover surrounding prose and list markers.
+        let glyph = layoutManager.glyphIndexForCharacter(at: charIndex)
+        guard glyph < layoutManager.numberOfGlyphs else { return }
+        let rect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer)
+            .offsetBy(dx: textContainerInset.left, dy: textContainerInset.top)
 
         // Show "Copied" toast near the code
         let toast = UILabel()
-        toast.text = "Copied"
+        toast.text = AppLocalized("Copied")
         toast.font = .systemFont(ofSize: 11, weight: .medium)
         toast.textColor = .white
         toast.backgroundColor = UIColor.black.withAlphaComponent(0.75)
@@ -680,10 +676,8 @@ final class SelectableMarkdownTextView: UITextView, UIGestureRecognizerDelegate 
 
         UIView.animate(withDuration: 0.15) { toast.alpha = 1 }
         UIView.animate(withDuration: 0.3, delay: 0.8, options: []) {
-            flash.alpha = 0
             toast.alpha = 0
         } completion: { _ in
-            flash.removeFromSuperview()
             toast.removeFromSuperview()
         }
     }

@@ -30,7 +30,11 @@ import WebKit
 enum PsycheComposerGeometry {
     static let baseHeight: CGFloat = 48
     static let cornerRadius: CGFloat = baseHeight / 2
-    static let sendSize = CGSize(width: 36, height: 36)
+    static let sendSize = CGSize(width: 46, height: 36)
+    // Keep the button's right cap concentric with the field, including its
+    // larger touch target. The same inset on all sides preserves both arcs.
+    static let sendHitInset = (PsycheMetrics.Composer.buttonHitSize - sendSize.height) / 2
+    static let sendHitWidth = sendSize.width + 2 * sendHitInset
     static let verticalPadding = (baseHeight - sendSize.height) / 2
     static let horizontalPadding = verticalPadding
     static let controlSpacing: CGFloat = PsycheMetrics.Composer.buttonSpacing
@@ -53,13 +57,18 @@ enum PsycheComposerGeometry {
         RoundedRectangle(cornerRadius: cornerRadius, style: .circular)
     }
 
-    /// Both resting arcs share the display's corner centers. Keep this width
-    /// when the keyboard rises, so the text caret never jumps horizontally.
+    /// Rest against the display corners. Above the keyboard, expand to the
+    /// safe width with the same small side inset as the home search field.
     @MainActor
     static func outerInsets(edgeToEdge: Bool, raised: Bool) -> EdgeInsets {
-        let horizontal = edgeToEdge
-            ? PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: baseHeight)
-            : PsycheMetrics.Composer.outerMarginH
+        let horizontal: CGFloat
+        if raised {
+            horizontal = PsycheMetrics.Composer.raisedMarginH
+        } else if edgeToEdge {
+            horizontal = PsycheDisplayGeometry.concentricEdgeInset(forCapsuleHeight: baseHeight)
+        } else {
+            horizontal = PsycheMetrics.Composer.outerMarginH
+        }
         let bottom: CGFloat
         if raised {
             bottom = raisedBottomSpacing
@@ -69,6 +78,28 @@ enum PsycheComposerGeometry {
             bottom = PsycheMetrics.Composer.outerMarginBottom
         }
         return EdgeInsets(top: 0, leading: horizontal, bottom: bottom, trailing: horizontal)
+    }
+}
+
+/// Only this outer margin reads the keyboard motion. The field keeps its
+/// identity, text selection and glass surface throughout an interactive drag.
+struct ComposerDockWidth: ViewModifier {
+    let edgeToEdge: Bool
+    let panelPresented: Bool
+    let followsKeyboard: Bool
+    @State private var lift: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let resting = PsycheComposerGeometry.outerInsets(edgeToEdge: edgeToEdge, raised: false).leading
+        let raised = PsycheMetrics.Composer.raisedMarginH
+        let progress: CGFloat = panelPresented ? 1 : (followsKeyboard ? lift : 0)
+        content
+            .padding(.horizontal, resting + (raised - resting) * progress)
+            .background {
+                PsycheKeyboardLift(fraction: $lift)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 }
 

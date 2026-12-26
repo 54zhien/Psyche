@@ -36,6 +36,7 @@ struct ServerRestorePickerSheet: View {
                             }
                             NavigationLink {
                                 ServerPackageListView(remote: r, onPicked: onPicked)
+                                    .psycheSettingsScope()
                             } label: {
                                 HStack(spacing: PsycheSpacing.md) {
                                     VStack(alignment: .leading, spacing: 2) {

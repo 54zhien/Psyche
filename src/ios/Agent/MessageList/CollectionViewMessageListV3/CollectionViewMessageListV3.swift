@@ -160,7 +160,6 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         coord.replyOnly = replyOnly
         coord.rebindViewModelIfNeeded(vm)
         vc.composerBlurHeight = composerBlurHeight
-        coord.composerBlurHeightOffset = (composerBlurHeight ?? 0) > 0 ? 0 : nil
         coord.onRetryMessage = onRetryMessage
         coord.onOpenSoulSettings = onOpenSoulSettings
         coord.onEdit = onEdit

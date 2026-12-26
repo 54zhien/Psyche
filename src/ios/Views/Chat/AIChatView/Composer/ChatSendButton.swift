@@ -430,6 +430,21 @@ private extension EnvironmentValues {
     }
 }
 
+/// Only the primary composer action uses colored glass. The surrounding
+/// field and every other control retain their system material.
+private struct ComposerSendGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let shape = Capsule().inset(by: PsycheComposerGeometry.sendHitInset)
+        if #available(iOS 26.0, *), !MacOS27GlassWorkaround.isActive, !reduceTransparency {
+            content.glassEffect(.regular.tint(PsycheColors.glassButtonGold).interactive(), in: shape)
+        } else {
+            content.background(PsycheColors.glassButtonGold, in: shape)
+        }
+    }
+}
+
 /// Keep the glass outside the capsule's clipping and glass container. Only
 /// this layer moves. The menu and the field retain their SwiftUI identities.
 struct ComposerSendReveal: ViewModifier {
@@ -441,19 +456,19 @@ struct ComposerSendReveal: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let diameter = PsycheComposerGeometry.sendSize.height
+        let width = PsycheComposerGeometry.sendHitWidth
         let hit = PsycheMetrics.Composer.buttonHitSize
         let inset = (PsycheComposerGeometry.baseHeight - hit) / 2
         PsycheLiquidGlassContainer(spacing: 0) {
             content
                 .environment(\.composerActionVisible, visible)
-                .frame(width: hit, height: hit)
-                .modifier(PsycheFloatingGlassSurface(shape: Circle().inset(by: (hit - diameter) / 2)))
-                .contentShape(Circle())
+                .frame(width: width, height: hit)
+                .modifier(ComposerSendGlass())
+                .contentShape(Capsule())
         }
-        .frame(width: hit, height: hit)
+        .frame(width: width, height: hit)
         .scaleEffect(visible || reduceMotion ? 1 : 0.001)
-        .offset(x: visible || reduceMotion ? 0 : diameter * 0.5 - 3)
+        .offset(x: visible || reduceMotion ? 0 : PsycheComposerGeometry.sendSize.width * 0.5 - 3)
         .animation(Self.motion(reduceMotion: reduceMotion), value: visible)
         .opacity(visible ? 1 : 0)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: visible)
@@ -477,8 +492,8 @@ private struct ComposerActionGlyph: ViewModifier {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: visible)
             .offset(x: resting ? 0 : -22, y: resting ? 0 : 18)
             .animation(ComposerSendReveal.motion(reduceMotion: reduceMotion), value: visible)
-            .frame(width: PsycheMetrics.Composer.buttonHitSize, height: PsycheMetrics.Composer.buttonHitSize)
-            .contentShape(Circle())
+            .frame(width: PsycheComposerGeometry.sendHitWidth, height: PsycheMetrics.Composer.buttonHitSize)
+            .contentShape(Capsule())
     }
 }
 
@@ -486,7 +501,7 @@ struct ComposerTranscribingIndicator: View {
     var body: some View {
         ProgressView()
             .controlSize(.small)
-            .tint(PsycheColors.iconPrimary)
+            .tint(PsycheColors.glassButtonLabel)
             .modifier(ComposerActionGlyph())
             .accessibilityElement(children: .ignore)
     }
@@ -498,7 +513,7 @@ struct ComposerSendIcon: View {
 
     var body: some View {
         PsycheIconView(icon, size: PsycheIconMetrics.menu)
-            .foregroundStyle(PsycheColors.iconPrimary)
+            .foregroundStyle(PsycheColors.glassButtonLabel)
             .opacity(enabled ? 1 : PsycheMotion.disabledOpacity)
             .modifier(ComposerActionGlyph())
     }

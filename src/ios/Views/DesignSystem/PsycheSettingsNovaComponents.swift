@@ -53,6 +53,13 @@ extension EnvironmentValues {
     }
 }
 
+extension View {
+    /// Keep the Settings treatment across navigation and sheet boundaries.
+    func psycheSettingsScope() -> some View {
+        environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
+    }
+}
+
 struct PsycheSettingsScrollPage<Content: View>: View {
     var bottomInset: CGFloat = PsycheSpacing.xxxl
     @ViewBuilder let content: () -> Content
@@ -444,9 +451,12 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
         self.trailing = trailing
     }
 
+    @Environment(\.isPsycheSettings) private var settings
+
     private var leadingIcon: PsycheIconView? {
-        if let icon { return PsycheIconView(icon, size: PsycheIconMetrics.action) }
-        return systemImage.map { PsycheIconView(systemName: $0, size: PsycheIconMetrics.action) }
+        let size: CGFloat = settings ? 20 : PsycheIconMetrics.action
+        if let icon { return PsycheIconView(icon, size: size) }
+        return systemImage.map { PsycheIconView(systemName: $0, size: size) }
     }
 
     var body: some View {
@@ -454,7 +464,7 @@ struct PsycheSettingsNovaRowContent<Trailing: View>: View {
         HStack(spacing: PsycheMetrics.Settings.iconSpacing) {
             if showsLeadingIcons, let leadingIcon {
                 leadingIcon
-                    .foregroundStyle(destructive ? PsycheColors.statusErrorText : (tint?.color ?? PsycheColors.iconPrimary))
+                    .foregroundStyle(destructive ? PsycheColors.statusErrorText : (settings ? PsycheColors.iconPrimary : (tint?.color ?? PsycheColors.iconPrimary)))
                     .frame(width: PsycheMetrics.Settings.iconSize, height: PsycheMetrics.Settings.iconSize)
                     .accessibilityHidden(true)
             }

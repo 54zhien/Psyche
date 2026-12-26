@@ -173,6 +173,7 @@ struct BackupSettingsView: View {
                 remotes = RcloneRemoteStore.remotes
                 destinationWarning = nil
             }
+            .psycheSettingsScope()
         }
         .sheet(isPresented: $showShare) {
             if let shareURL {
@@ -634,6 +635,7 @@ struct BackupSettingsView: View {
                     HStack(spacing: 0) {
                         NavigationLink {
                             BackupHistoryDetailView(record: record)
+                                .psycheSettingsScope()
                         } label: {
                             BackupHistoryRow(record: record)
                                 .settingsNovaControlRow(minHeight: PsycheMetrics.Settings.navRowMinHeight)

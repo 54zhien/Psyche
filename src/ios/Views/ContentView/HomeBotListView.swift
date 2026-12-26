@@ -40,7 +40,7 @@ extension ContentView {
             roomLastMessagePreviews: roomLastMessagePreviews,
             sessions: sessions,
             topInset: topHeight,
-            bottomInset: max(homeDockClearance, restingInset + HomeDockMetrics.pillHeight) + 34,
+            bottomInset: restingInset + HomeDockMetrics.pillHeight + 34,
             botPreviewText: { botPreviewText($0) },
             botTimestamp: { botTimestamp($0) },
             onOpenBot: { openBot($0) },
@@ -88,22 +88,17 @@ extension ContentView {
         .overlay(alignment: .top) {
             HomeTopFade(height: topHeight)
         }
-        .overlay {
-            HomeDockHost(
-                height: HomeDockMetrics.pillHeight,
-                restingInset: restingInset,
-                isHome: navigationPath.isEmpty,
-                focused: searchFocused,
-                clearance: $homeDockClearance,
-                dock: HomeBottomSearchDock(
-                    concentricEdgeInset: restingInset,
-                    controls: homeControls,
-                    externalFocused: $searchFocused,
-                    onOpenInbox: { openInbox() },
-                    onDismissSearch: { dismissSearch() }
-                )
+        // The dock and the sheet presenter share the same SwiftUI hierarchy.
+        // The keyboard safe area moves the entire row, including the field.
+        .overlay(alignment: .bottom) {
+            HomeBottomSearchDock(
+                concentricEdgeInset: restingInset,
+                controls: homeControls,
+                externalFocused: $searchFocused,
+                keyboardRaised: $homeKeyboardRaised,
+                onOpenInbox: { openInbox() },
+                onDismissSearch: { dismissSearch() }
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background {
             Color(uiColor: HomeGold.canvasUI)
@@ -112,7 +107,6 @@ extension ContentView {
                 .accessibilityHidden(true)
         }
         .ignoresSafeArea(.container, edges: [.top, .bottom])
-        .ignoresSafeArea(.keyboard, edges: .bottom)
         .overlay(alignment: .top) {
             HStack {
                 homeProfileButton
@@ -201,7 +195,6 @@ extension ContentView {
 
     func openInbox() {
         searchFocused = false
-        dismissNovaKeyboard()
         showHomeInbox = true
     }
 
@@ -374,6 +367,7 @@ private struct HomeBotListScrollBody: View {
                         }
                         if !isSearching {
                             HomeConversationHeader(controls: controls)
+                                .anchorPreference(key: HomeTempleHeaderBounds.self, value: .bounds) { $0 }
                         }
                         if result.rows.isEmpty, activeHomeFilter != nil, !isSearching {
                             Text("Nothing here yet")
@@ -412,6 +406,7 @@ private struct HomeBotListScrollBody: View {
                                                  reduceMotion: reduceMotion), value: result.stars.map(\.id))
             }
             .scrollContentBackground(.hidden)
+            .modifier(ConversationScrollEdges())
             .scrollDismissesKeyboard(isSearching ? .never : .interactively)
             .onChange(of: searchQuery) { _ in
                 reader.scrollTo("home.roster.start", anchor: .top)
@@ -548,31 +543,52 @@ private struct HomeBottomSearchDock: View {
     let concentricEdgeInset: CGFloat
     @ObservedObject var controls: HomeListControls
     @Binding var externalFocused: Bool
+    @Binding var keyboardRaised: Bool
     @FocusState private var fieldFocused: Bool
+    @State private var keyboardLift: CGFloat = 0
     let onOpenInbox: () -> Void
     let onDismissSearch: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var isSearchExpanded: Bool {
         fieldFocused || !controls.searchText.isEmpty
     }
 
     var body: some View {
-        // The text field and inbox must have disjoint layout and hit regions,
-        // including while the keyboard is changing the hosting view's position.
-        HStack(spacing: Layout.gap) {
+        let progress = keyboardLift
+        let side = concentricEdgeInset + (PsycheMetrics.Composer.raisedMarginH - concentricEdgeInset) * progress
+        let bottom = concentricEdgeInset + (PsycheSpacing.md - concentricEdgeInset) * progress
+        HStack(spacing: 0) {
             searchCapsule
                 .frame(maxWidth: .infinity)
-            if !isSearchExpanded {
-                inboxButton
-                    .fixedSize()
-                    .transition(.opacity)
-            }
+            inboxButton
+                .fixedSize()
+                .opacity(Double(1 - progress))
+                .frame(width: (Layout.gap + HomeDockMetrics.pillHeight) * (1 - progress), alignment: .trailing)
+                .allowsHitTesting(progress < 0.01)
+                .accessibilityHidden(progress > 0.01)
         }
         .frame(height: HomeDockMetrics.pillHeight)
-        .padding(.horizontal, concentricEdgeInset)
-        .animation(PsycheMotion.resolved(.easeInOut(duration: 0.24), reduceMotion: reduceMotion),
-                   value: isSearchExpanded)
+        .padding(.horizontal, side)
+        .padding(.bottom, bottom)
+        // Measure the live dock, including its current keyboard margin.
+        // Reserving the resting margin here stretches the fade during lift.
+        .background { ConversationBottomFade() }
+        .background {
+            if fieldFocused || keyboardLift > 0 {
+                PsycheKeyboardLift(fraction: $keyboardLift)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onChange(of: keyboardLift > 0) { raised in
+            keyboardRaised = raised
+        }
+        .onDisappear {
+            keyboardRaised = false
+            keyboardLift = 0
+            fieldFocused = false
+            externalFocused = false
+        }
         .onChange(of: fieldFocused) { focused in
             externalFocused = focused
         }
@@ -586,17 +602,17 @@ private struct HomeBottomSearchDock: View {
             PsycheIconView(systemName: "tray", size: PsycheIconMetrics.action)
                 .foregroundStyle(HomeGold.onGlass)
                 .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
-                .contentShape(Circle())
-                .modifier(PsycheFloatingGlassSurface(shape: Circle(), interactive: true))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(PsycheFloatingGlassSurface(shape: Circle()))
         .accessibilityLabel(Text("Inbox"))
         .accessibilityIdentifier("home.inbox")
     }
 
     private var searchCapsule: some View {
         HStack(spacing: PsycheSpacing.sm) {
-            PsycheIconView(systemName: "magnifyingglass", size: PsycheIconMetrics.action)
+            PsycheIconView(.search, size: PsycheIconMetrics.action)
                 .foregroundStyle(HomeGold.onGlass)
                 .accessibilityHidden(true)
                 .onTapGesture {
@@ -616,8 +632,8 @@ private struct HomeBottomSearchDock: View {
 
             if isSearchExpanded {
                 Button(action: clearSearch) {
-                    PsycheIconView(systemName: "xmark.circle.fill", size: PsycheIconMetrics.action)
-                        .foregroundStyle(PsycheColors.iconSecondary)
+                    PsycheIconView(.close, size: PsycheIconMetrics.action)
+                        .foregroundStyle(HomeGold.onGlass)
                         .frame(width: HomeDockMetrics.pillHeight, height: HomeDockMetrics.pillHeight)
                         .contentShape(Rectangle())
                 }

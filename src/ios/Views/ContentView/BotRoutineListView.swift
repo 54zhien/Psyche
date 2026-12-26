@@ -29,6 +29,7 @@ struct BotRoutineListView: View {
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .settingsOutlinedListRows()
                 }
 
                 if isLoading {
@@ -40,10 +41,12 @@ struct BotRoutineListView: View {
                         }
                         .listRowSeparator(.hidden)
                     }
+                    .settingsOutlinedListRows()
                 } else if routines.isEmpty {
                     Section {
                         emptyState
                     }
+                    .settingsOutlinedListRows()
                 } else {
                     Section {
                         ForEach(routines) { routine in
@@ -57,12 +60,15 @@ struct BotRoutineListView: View {
                                 }
                         }
                     } header: {
-                        Text("Routines")
+                        Text("Routines").settingsSectionHeading()
                     } footer: {
-                        Text("Routines run this Bot on a schedule, even when you are not in the chat.")
+                        Text("Routines run this Bot on a schedule, even when you are not in the chat.").settingsSectionFooter()
                     }
+                    .settingsOutlinedListRows()
                 }
             }
+            .psycheSettingsFlatListCanvas()
+            .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
             .navigationTitle(Text("Routines"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -225,9 +231,6 @@ struct BotRoutineListView: View {
         return Text(verbatim: label)
             .font(PsycheTypography.labelSmall)
             .foregroundStyle(color)
-            .padding(.horizontal, PsycheSpacing.xsPlus)
-            .padding(.vertical, PsycheSpacing.xxs)
-            .background(PsycheColors.bgTertiary, in: Capsule())
     }
 
     private func scheduleText(_ schedule: BotRoutineSchedule) -> String {
@@ -376,7 +379,7 @@ private struct BotRoutineCreateSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if let errorMessage {
                     Section {
                         Text(verbatim: errorMessage)
@@ -384,6 +387,7 @@ private struct BotRoutineCreateSheet: View {
                             .foregroundStyle(PsycheColors.statusErrorText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .settingsOutlinedListRows()
                 }
 
                 Section {
@@ -391,10 +395,11 @@ private struct BotRoutineCreateSheet: View {
                     TextField("Prompt", text: $prompt, axis: .vertical)
                         .lineLimit(3...6)
                 } header: {
-                    Text("Routine")
+                    Text("Routine").settingsSectionHeading()
                 } footer: {
-                    Text("The prompt is what \(botName) receives each time this routine runs.")
+                    Text("The prompt is what \(botName) receives each time this routine runs.").settingsSectionFooter()
                 }
+                .settingsOutlinedListRows()
 
                 Section {
                     Picker("Schedule", selection: $scheduleKind) {
@@ -420,11 +425,14 @@ private struct BotRoutineCreateSheet: View {
                         DatePicker("Run at", selection: $onceDate, in: Date()...)
                     }
                 } header: {
-                    Text("Schedule")
+                    Text("Schedule").settingsSectionHeading()
                 } footer: {
                     scheduleFooter
                 }
+                .settingsOutlinedListRows()
             }
+            .psycheSettingsFlatListCanvas()
+            .environment(\.psycheSettingsSectionGap, PsycheMetrics.Settings.sectionGap)
             .navigationTitle(Text("New Routine"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -457,16 +465,14 @@ private struct BotRoutineCreateSheet: View {
                             }
                         } label: {
                             Text(weekdayName(day))
-                                .font(PsycheTypography.labelSmall)
-                                .foregroundStyle(weekdays.contains(day) ? Color.white : PsycheColors.textSecondary)
+                                .font(PsycheTypography.labelSmall.weight(weekdays.contains(day) ? .semibold : .regular))
+                                .foregroundStyle(weekdays.contains(day) ? PsycheColors.textPrimary : PsycheColors.textSecondary)
                                 .padding(.horizontal, PsycheSpacing.sm)
                                 .padding(.vertical, PsycheSpacing.xs)
-                                .background(
-                                    weekdays.contains(day) ? PsycheColors.textAccent : PsycheColors.bgTertiary,
-                                    in: Capsule()
-                                )
+                                .modifier(PsycheFloatingGlassSurface(shape: Capsule()))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(weekdays.contains(day) ? .isSelected : [])
                     }
                 }
                 .padding(.vertical, PsycheSpacing.xxs)

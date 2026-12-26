@@ -153,6 +153,7 @@ struct SettingsSheet<Actions: View>: View {
         }
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
+        .psycheSettingsScope()
     }
 
     @ViewBuilder
@@ -456,7 +457,7 @@ extension View {
     /// Grouped lists keep headings in the scrolling content.
     func psycheSettingsFlatListCanvas() -> some View {
         self
-            .listStyle(.grouped)
+            .modifier(SettingsListStyle())
             .listSectionSeparator(.hidden)
             .modifier(SettingsListSectionSpacing())
             .scrollContentBackground(.hidden)
@@ -483,6 +484,19 @@ extension View {
     func settingsSectionFooter() -> some View {
         settingsNovaFooter()
             .modifier(SettingsListNoteInsets(heading: false))
+    }
+}
+
+private struct SettingsListStyle: ViewModifier {
+    @Environment(\.isPsycheSettings) private var settings
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if settings {
+            content.listStyle(.plain)
+        } else {
+            content.listStyle(.grouped)
+        }
     }
 }
 

@@ -66,37 +66,55 @@ extension BackgroundKeepAliveManager {
     func buildSessionSnapshots() -> [LiveSessionSnapshot] {
         guard #available(iOS 16.2, *) else { return [] }
         let tracker = SessionActivityTracker.shared
-        let running = tracker.activeSessions.sorted().map { sid in
+        // Keep the most recently working Bot at the front. A newly started
+        // turn has no tool events yet and still takes precedence immediately.
+        func owner(_ sid: String) -> String? {
+            tracker.liveBotID(sid) ?? BotStore.shared.bots.first { $0.activeSessionId == sid }?.id
+        }
+        let running = tracker.activeSessions.sorted { lhs, rhs in
+            let left = max(tracker.liveTaskStart(lhs) ?? .distantPast,
+                           tracker.sessionToolInfo[lhs]?.lastActivity ?? .distantPast)
+            let right = max(tracker.liveTaskStart(rhs) ?? .distantPast,
+                            tracker.sessionToolInfo[rhs]?.lastActivity ?? .distantPast)
+            return left == right ? lhs < rhs : left > right
+        }.map { sid in
             let info = tracker.sessionToolInfo[sid]
-            let title = info?.title ?? ""
-            let toolName = info?.toolName ?? ""
-            let toolStatus = info?.toolStatus ?? ""
+            let title = info?.title ?? tracker.knownTitles[sid] ?? ""
+            let start = tracker.liveTaskStart(sid)
+            let current = (info?.lastActivity ?? .distantPast) >= (start ?? .distantPast)
+            let toolName = current ? (info?.toolName ?? "") : ""
+            let toolStatus = current ? (info?.toolStatus ?? "") : ""
             let icon = AgentLiveActivityManager.sfSymbol(forTool: toolName)
             let displayName = AgentLiveActivityManager.displayName(forTool: toolName)
             let statusText: String
-            if toolName.isEmpty {
+            if toolName == "text" && (toolStatus == "streaming" || toolStatus.isEmpty) {
+                statusText = AppLocalized("Responding")
+            } else if toolName.isEmpty {
                 statusText = AppLocalized("Working...")
-            } else if toolStatus.isEmpty {
+            } else if toolStatus.isEmpty || RawMessage.isInternalBridgeText(toolStatus) {
                 statusText = displayName
             } else {
                 statusText = "\(displayName) · \(toolStatus)"
             }
-            logger.info("[LiveActivity][snapshot] sid=\(sid.prefix(8)) toolName=\(toolName) icon=\(icon) status=\(statusText) title=\(title.prefix(20))")
             return LiveSessionSnapshot(
                 sessionId: sid,
-                title: title.isEmpty ? AppLocalized("Agent Task") : title,
+                title: title.isEmpty || RawMessage.isInternalBridgeText(title) ? AppLocalized("Agent Task") : title,
                 toolIcon: icon,
                 toolStatus: statusText,
-                loopIteration: info?.loopIteration ?? 0
+                loopIteration: current ? (info?.loopIteration ?? 0) : 0,
+                startedAt: start,
+                botID: owner(sid)
             )
         }
         // [T-live-activity-scheduled] Plus a card per conversation waiting for
         // its next scheduled run, built from the chat pill's own data.
         let waiting = ScheduledBannerModel.liveActivityWaitCards(
             for: tracker.scheduledSessions.subtracting(tracker.activeSessions).sorted(),
-            titles: tracker.knownTitles)
-        for card in waiting {
-            logger.info("[LiveActivity][snapshot] sid=\(card.sessionId.prefix(8)) scheduled status=\(card.toolStatus) next=\(card.nextRunAt.map { String(Int($0.timeIntervalSinceNow)) } ?? "-")s")
+            titles: tracker.knownTitles
+        ).map { snapshot in
+            var waiting = snapshot
+            waiting.botID = owner(snapshot.sessionId)
+            return waiting
         }
         return running + waiting
     }

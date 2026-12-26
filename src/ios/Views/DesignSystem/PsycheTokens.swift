@@ -96,6 +96,9 @@ enum PsycheMetrics {
         static let buttonHitSize = PsycheControlHeight.standard
         static let buttonSpacing = PsycheSpacing.sm
         static let outerMarginH = PsycheSpacing.lg
+        /// The keyboard has a straight top edge. Reclaim the screen-corner
+        /// allowance when the conversation or home dock lifts above it.
+        static let raisedMarginH = PsycheSpacing.sm
         static let outerMarginBottom = PsycheSpacing.sm
     }
 

@@ -47,6 +47,7 @@ struct ConfigAuditView: View {
                         // readable description plus the full raw change.
                         NavigationLink {
                             ConfigAuditDetailView(entry: entry)
+                                .psycheSettingsScope()
                         } label: {
                             HStack(spacing: PsycheSpacing.sm) {
                                 auditRow(entry)

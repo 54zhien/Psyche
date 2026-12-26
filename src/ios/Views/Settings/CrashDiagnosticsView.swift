@@ -202,6 +202,7 @@ struct CrashDiagnosticsView: View {
                     }
                     NavigationLink {
                         CrashDiagnosticTextView(id: item.id, title: item.title)
+                            .psycheSettingsScope()
                     } label: {
                         HStack(spacing: PsycheSpacing.sm) {
                             Text(verbatim: item.title)
