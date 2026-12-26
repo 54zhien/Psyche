@@ -942,6 +942,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 // the keyboard on a sub agent's callback.
                 turnWasSilentProgrammatic = programmaticSilentTurn
                 programmaticSilentTurn = false
+                // An accepted send can stop before reaching the agent loop
+                // (for example while waiting for a concurrency slot).
+                finishScheduledExecutionFromHistory()
                 programmaticTurnOrigin = nil  // [T-user-ask]
                 // [T-ios-context-usage-hint] Offer the usage line for this
                 // turn. Only for a turn the user started and let finish:
@@ -1769,6 +1772,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// run (Shortcut / CLI / job) — such a run has no one to ask, so user_ask
     /// is not exposed. Cleared on every isProcessing → false transition.
     var programmaticTurnOrigin: ProgrammaticPromptOrigin?
+    /// Identifies the exact scheduled fire currently owning this turn.
+    var activeScheduledExecution: ScheduledExecutionIdentity?
     /// [T-user-ask] Whether this run exposes user_ask, decided with the tool
     /// list so the system prompt's fragment agrees with it for the whole run.
     var userAskExposedThisRun: Bool?

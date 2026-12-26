@@ -593,8 +593,7 @@ extension AIChatViewModel {
                     // the user is scrolling during streaming.
                     if let textIdx, !assistantText.isEmpty {
                         lastTextDeltaFlushedLength = assistantText.count
-                        let prepared = prepareMarkdownForRender(assistantText)
-                        let parsed = MarkdownContent(prepared)
+                        let parsed = PsycheTextBudget.parsed(assistantText)
                         await MainActor.run {
                             guard msgIdx < messages.count, textIdx < messages[msgIdx].blocks.count else { return }
                             // Write content directly, bypassing suspend check
@@ -744,8 +743,7 @@ extension AIChatViewModel {
                         lastTextDeltaFlushedLength = len
                         let snapshot = result.assistantText
                         // Parse markdown off main thread — cmark + math extraction + regex transforms
-                        let prepared = prepareMarkdownForRender(snapshot)
-                        let parsed = MarkdownContent(prepared)
+                        let parsed = PsycheTextBudget.parsed(snapshot)
                         await MainActor.run {
                             guard msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count else { return }
                             self.setStreamingTextBlockContent(
@@ -916,7 +914,7 @@ extension AIChatViewModel {
                 // throttled-flush parse. Done here because we're still on
                 // the stream-processing actor, not MainActor.
                 let freshParsedMarkdown: MarkdownContent? = (textIdx != nil && !assistantText.isEmpty)
-                    ? MarkdownContent(prepareMarkdownForRender(assistantText))
+                    ? PsycheTextBudget.parsed(assistantText)
                     : nil
 
                 let blockIdx: Int = await MainActor.run {
@@ -1100,7 +1098,7 @@ extension AIChatViewModel {
                         msgIdx: msgIdx,
                         blockIdx: blockIdx,
                         text: cancelledText,
-                        parsedMarkdown: MarkdownContent(prepareMarkdownForRender(cancelledText)),
+                        parsedMarkdown: PsycheTextBudget.parsed(cancelledText),
                         cacheAttributedString: true,
                         requestScroll: false
                     )

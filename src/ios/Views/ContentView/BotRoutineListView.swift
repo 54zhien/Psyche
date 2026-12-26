@@ -123,7 +123,7 @@ struct BotRoutineListView: View {
             } label: {
                 PsycheLabel("Create a routine", systemName: "plus")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(PsycheSecondaryActionStyle())
             .padding(.top, PsycheSpacing.xxs)
         }
         .padding(.vertical, PsycheSpacing.sm)

@@ -9,10 +9,8 @@ private let logger = AppLogger(category: "ScheduledJobRunner")
 // Task and, when it fires, lands the job's prompt on its target through
 // component A (`submitProgrammaticPrompt`).
 //
-// Everything here is best effort within the process lifetime (design v4
-// §8.3 / §12): iOS has no AlarmManager, so a timer dies with the app. The
-// insurance notification (§3 of the schedule design) is the only thing that
-// survives a kill, and it is honest about that — it never claims a result.
+// Timers run only while iOS gives Psyche execution time. Local schedules and
+// dispatch claims survive termination and are reconciled on the next launch.
 
 @MainActor
 enum ScheduledJobRunner {
@@ -40,10 +38,13 @@ enum ScheduledJobRunner {
         switch job.trigger {
         case .immediate:
             job.nextFireAt = Date()
-            job.task = Task { @MainActor in await fire(job) ; finishIfExhausted(job) }
+            job.task = Task { @MainActor in
+                await fire(job)
+                finishIfExhausted(job)
+            }
 
         case .once(let after):
-            let at = preclaimed ? Date() : Date().addingTimeInterval(after)
+            let at = preclaimed ? Date() : (firstFireAt ?? Date().addingTimeInterval(after))
             job.nextFireAt = at
             scheduleInsurance(job, at: at)
             job.task = Task { @MainActor in
@@ -52,7 +53,7 @@ enum ScheduledJobRunner {
                     return
                 }
                 await fire(job, claimed: preclaimed)
-                AgentJobRegistry.shared.finish(job.id, state: .done, result: nil, keepIfChildRunning: true)
+                finishIfExhausted(job)
             }
 
         case .loop(let interval, _):
@@ -72,7 +73,8 @@ enum ScheduledJobRunner {
                     // Re-armed while firing (skipNext): the new task owns the schedule.
                     if Task.isCancelled { return }
                     if let r = job.remaining, r <= 0 {
-                        AgentJobRegistry.shared.finish(job.id, state: .done, result: nil, keepIfChildRunning: true)
+                        job.nextFireAt = nil
+                        finishIfExhausted(job)
                         return
                     }
                     next = Date().addingTimeInterval(interval)
@@ -101,13 +103,28 @@ enum ScheduledJobRunner {
                         if claimed { job.fireInFlight = false }
                         return
                     }
+                    // A suspended process can wake long after its timer fired.
+                    // Expired calendar slots are skipped, with no replay burst.
+                    if Date().timeIntervalSince(slot) > 30 * 60 || end.map({ Date() > $0 }) == true {
+                        if claimed { job.fireInFlight = false; claimed = false }
+                        guard let n = nextCronDate(hour: hour, minute: minute, days: days, start: start, end: end,
+                                                   from: Date()) else {
+                            job.nextFireAt = nil
+                            finishIfExhausted(job)
+                            return
+                        }
+                        next = n; slot = n; job.nextFireAt = n
+                        scheduleInsurance(job, at: n)
+                        continue
+                    }
                     job.firingSlot = slot
                     await fire(job, claimed: claimed)
                     claimed = false
                     if Task.isCancelled { return }
                     guard let n = nextCronDate(hour: hour, minute: minute, days: days, start: start, end: end,
                                                from: ScheduledFireClaim.cronSearchStart(now: Date(), consumedSlot: slot)) else {
-                        AgentJobRegistry.shared.finish(job.id, state: .done, result: nil, keepIfChildRunning: true)
+                        job.nextFireAt = nil
+                        finishIfExhausted(job)
                         return
                     }
                     next = n
@@ -120,13 +137,27 @@ enum ScheduledJobRunner {
         case .onCompletion(let ofJobId):
             job.nextFireAt = nil
             job.task = Task { @MainActor in
+                let registry = AgentJobRegistry.shared
+                if let upstream = registry.job(id: ofJobId),
+                   upstream.state != .pending && upstream.state != .running {
+                    guard !Task.isCancelled, job.isEnabled else { return }
+                    await fire(job, upstreamJobId: ofJobId)
+                    finishIfExhausted(job)
+                    return
+                }
+                guard registry.job(id: ofJobId) != nil else {
+                    job.isEnabled = false
+                    registry.jobsDidChange()
+                    return
+                }
                 let seq = NotificationCenter.default.notifications(named: .agentJobDidFinish)
                 for await note in seq {
                     if Task.isCancelled { return }
                     if (note.object as? String) == ofJobId { break }
                 }
+                guard !Task.isCancelled, job.isEnabled else { return }
                 await fire(job, upstreamJobId: ofJobId)
-                AgentJobRegistry.shared.finish(job.id, state: .done, result: nil, keepIfChildRunning: true)
+                finishIfExhausted(job)
             }
         }
         logger.info("[Sched] ARMED \(job.logLabel) next=\(job.nextFireAt.map { Self.iso($0) } ?? "event")")
@@ -252,8 +283,11 @@ enum ScheduledJobRunner {
             Task { @MainActor in await fire(job) }
             return ["fired": false, "deferred": true, "session_id": NSNull()]
         }
+        let before = job.firedCount
         let sid = await fire(job)
-        return ["fired": sid != nil, "session_id": sid ?? NSNull()]
+        let phase = job.firedCount > before ? job.fireLog.last?.phase.rawValue : nil
+        return ["fired": sid != nil, "session_id": sid ?? NSNull(),
+                "status": phase ?? (sid == nil ? "not_started" : "running")]
     }
 
     /// [T-limits-per-parent] Poll interval while a scheduled child waits for a
@@ -300,6 +334,22 @@ enum ScheduledJobRunner {
             }
         }
         defer { job.fireInFlight = false }
+        guard job.isEnabled, job.state == .pending, !job.hasPendingFire else {
+            logger.info("[Sched] FIRE \(job.logLabel) skipped — previous delivery is still pending")
+            return nil
+        }
+        // Write the claim before any await or external side effect.
+        job.dispatchStartedAt = Date()
+        if job.origin != .tool, job.trigger != .immediate, !ScheduledJobPersistence.shared.saveNow() {
+            job.dispatchStartedAt = nil
+            AgentJobRegistry.shared.setEnabled(jobId: job.id, enabled: false)
+            logger.error("[Sched] Dispatch paused because the run could not be recorded")
+            return nil
+        }
+        defer {
+            job.dispatchStartedAt = nil
+            ScheduledJobPersistence.shared.saveNow()
+        }
         let registry = AgentJobRegistry.shared
         var prompt = job.prompt ?? ""
         if let up = upstreamJobId, let upstream = registry.job(id: up) {
@@ -320,11 +370,24 @@ enum ScheduledJobRunner {
                 registry.recordFire(job.id, sessionId: nil, ok: false)
                 return nil
             }
-            let creatorBotId: String? = if let creatorSid = job.creatorSessionId {
-                await ChatStore.shared.getSession(creatorSid)?.botId
-                    ?? ViewModelCache.shared.get(for: creatorSid)?.activeBotId
-            } else { nil }
-            let targetBotId = creatorBotId ?? BotStore.shared.mainBot?.id ?? BotProfile.defaultMainId
+            let targetBotId: String
+            if let bound = job.scheduledBotId {
+                targetBotId = bound
+            } else if let creatorSid = job.creatorSessionId {
+                guard let creator = await ChatStore.shared.getSession(creatorSid) else {
+                    registry.recordFire(job.id, sessionId: nil, ok: false)
+                    return nil
+                }
+                targetBotId = creator.botId ?? BotProfile.defaultMainId
+            } else {
+                targetBotId = BotStore.shared.mainBot?.id ?? BotProfile.defaultMainId
+            }
+            guard BotStore.shared.bot(id: targetBotId) != nil else {
+                logger.warning("[Sched] bound Bot no longer exists: \(targetBotId.prefix(8))")
+                registry.recordFire(job.id, sessionId: nil, ok: false)
+                return nil
+            }
+            job.scheduledBotId = targetBotId
             let session = await ChatStore.shared.createSession(modelId: entry.model.id,
                                                                title: job.label.map { "Scheduled · \($0)" },
                                                                source: sourceTag,
@@ -338,39 +401,63 @@ enum ScheduledJobRunner {
             let (vm, _) = ViewModelCache.shared.getOrCreate(for: session.id)
             await vm.loadSession()
             vm.sessionSource = sourceTag
+            guard job.isEnabled, job.state == .pending,
+                  let index = registry.queueScheduledFire(job.id, sessionId: session.id) else { return nil }
             let outcome = vm.submitProgrammaticPrompt(text, origin: .job(jobId: job.id), silent: true,
                                                      presetToolCall: presetFor(job))
             logger.info("[Sched] FIRE \(job.logLabel) → new session \(session.id.prefix(8)) outcome=\(String(describing: outcome))")
-            if case .rejected = outcome { registry.recordFire(job.id, sessionId: session.id, ok: false) }
-            else { registry.recordFire(job.id, sessionId: session.id, ok: true) }
+            if case .rejected = outcome {
+                registry.updateScheduledFire(job.id, index: index, sessionId: session.id, phase: .failed)
+                return nil
+            }
+            if outcome == .sent { vm.trackScheduledSubmission(jobId: job.id, index: index, sessionId: session.id) }
             return session.id
 
         case .followUp(let sid):
-            guard await ChatStore.shared.getSession(sid) != nil else {
-                logger.warning("[Sched] fire \(job.id.prefix(8)): follow-up session \(sid.prefix(8)) is gone — abort")
+            guard let targetSession = await ChatStore.shared.getSession(sid),
+                  matchesBoundBot(job, session: targetSession) else {
+                logger.warning("[Sched] fire \(job.id.prefix(8)): follow-up session or bound Bot unavailable — abort")
                 registry.recordFire(job.id, sessionId: nil, ok: false)
                 return nil
             }
             let (vm, fresh) = ViewModelCache.shared.getOrCreate(for: sid)
             if fresh || vm.messages.isEmpty { await vm.loadSession() }
             applyThinkingLevel(job, sessionId: sid, entry: vm.resolveCurrentEntry())
+            guard job.isEnabled, job.state == .pending,
+                  let index = registry.queueScheduledFire(job.id, sessionId: sid) else { return nil }
             let outcome = vm.submitProgrammaticPrompt(text, origin: .job(jobId: job.id), silent: true,
                                                      presetToolCall: presetFor(job))
             logger.info("[Sched] FIRE \(job.logLabel) → follow-up \(sid.prefix(8)) outcome=\(String(describing: outcome))")
-            if case .rejected = outcome { registry.recordFire(job.id, sessionId: sid, ok: false) }
-            else { registry.recordFire(job.id, sessionId: sid, ok: true) }
+            if case .rejected = outcome {
+                registry.updateScheduledFire(job.id, index: index, sessionId: sid, phase: .failed)
+                return nil
+            }
+            if outcome == .sent { vm.trackScheduledSubmission(jobId: job.id, index: index, sessionId: sid) }
             return sid
 
         case .rerun(let sid, let messageId):
-            // The sessions bridge blocks its caller with a semaphore and
-            // hops to the main actor inside — never call it from here directly.
-            let ok: Bool = await Task.detached {
-                let dict = SessionsOffloadBridge.retryMessage(sessionId: sid, messageId: messageId, attachmentPaths: [])
-                return (dict["ok"] as? Bool) ?? false
-            }.value
-            logger.info("[Sched] FIRE \(job.logLabel) → rerun \(sid.prefix(8))/\(messageId.prefix(8)) ok=\(ok)")
-            registry.recordFire(job.id, sessionId: sid, ok: ok)
-            return ok ? sid : nil
+            guard let targetSession = await ChatStore.shared.getSession(sid),
+                  matchesBoundBot(job, session: targetSession) else {
+                registry.recordFire(job.id, sessionId: nil, ok: false)
+                return nil
+            }
+            let (vm, fresh) = ViewModelCache.shared.getOrCreate(for: sid)
+            if fresh { await vm.loadSession() }
+            guard !vm.isProcessing, let mid = UUID(uuidString: messageId),
+                  vm.messages.contains(where: { $0.id == mid && $0.role == .user }),
+                  job.isEnabled, job.state == .pending,
+                  let index = registry.queueScheduledFire(job.id, sessionId: sid)
+            else {
+                registry.recordFire(job.id, sessionId: sid, ok: false)
+                return nil
+            }
+            vm.trackScheduledSubmission(jobId: job.id, index: index, sessionId: sid)
+            guard await vm.retryFromMessage(mid) else {
+                vm.finishScheduledExecution(phase: .failed)
+                return nil
+            }
+            logger.info("[Sched] FIRE \(job.logLabel) → rerun \(sid.prefix(8))/\(messageId.prefix(8))")
+            return sid
 
         case .childOfCurrent(let parentSid, _):
             // [T-agents-debug-only] Defence in depth behind the CLI check:
@@ -389,6 +476,12 @@ enum ScheduledJobRunner {
                 logger.info("[Sched] fire \(job.id.prefix(8)): abandoned while waiting for a sub agent slot")
                 return nil
             }
+            guard job.isEnabled, job.state == .pending,
+                  let parentSession = await ChatStore.shared.getSession(parentSid),
+                  matchesBoundBot(job, session: parentSession) else {
+                if job.isEnabled, job.state == .pending { registry.recordFire(job.id, sessionId: nil, ok: false) }
+                return nil
+            }
             let slotReservation = "sched:\(job.id)"
             registry.reserveChildStart(key: slotReservation, parent: parentSid)
             defer { registry.releaseChildStart(key: slotReservation) }
@@ -400,15 +493,7 @@ enum ScheduledJobRunner {
                 return nil
             }
             let title = job.label ?? job.title
-            let parentSessionBotId: String?
-            if let activeId = parentVM.activeBotId {
-                parentSessionBotId = activeId
-            } else {
-                parentSessionBotId = await ChatStore.shared.getSession(parentSid)?.botId
-            }
-            let targetBotId = parentSessionBotId
-                ?? BotStore.shared.mainBot?.id
-                ?? BotProfile.defaultMainId
+            let targetBotId = parentSession.botId ?? BotProfile.defaultMainId
             let session = await ChatStore.shared.createSession(modelId: resolution.entry.model.id,
                                                                title: AgentJobRegistry.childSessionTitle(title),
                                                                source: sourceTag,
@@ -434,6 +519,7 @@ enum ScheduledJobRunner {
             // the job carries its identity so the completion callback and
             // the transcript page still say what it ran on.
             job.modelIdentity = HelperModelIdentity.make(resolution: resolution)
+            guard job.isEnabled, job.state == .pending, !Task.isCancelled else { return nil }
             let outcome = child.submitProgrammaticPrompt(text, origin: .job(jobId: job.id), silent: true,
                                                      presetToolCall: presetFor(job))
             logger.info("[Sched] FIRE \(job.logLabel) → child \(session.id.prefix(8)) of \(parentSid.prefix(8)) outcome=\(String(describing: outcome))")
@@ -463,9 +549,19 @@ enum ScheduledJobRunner {
         return ScheduledPresetToolCallRequest(jobId: job.id, call: preset, title: job.label ?? job.title)
     }
 
+    private static func matchesBoundBot(_ job: AgentJob, session: ChatSession) -> Bool {
+        let botId = session.botId ?? BotProfile.defaultMainId
+        guard BotStore.shared.bot(id: botId) != nil,
+              job.scheduledBotId == nil || job.scheduledBotId == botId else { return false }
+        job.scheduledBotId = botId
+        return true
+    }
+
     private static func finishIfExhausted(_ job: AgentJob) {
-        if job.state == .pending {
-            AgentJobRegistry.shared.finish(job.id, state: .done, result: nil, keepIfChildRunning: true)
+        if job.isEnabled, job.state == .pending, !job.hasPendingFire {
+            let failed = job.fireLog.last?.ok == false
+            AgentJobRegistry.shared.finish(job.id, state: failed ? .failed : .done,
+                                           result: nil, keepIfChildRunning: true)
         }
     }
 
@@ -499,11 +595,10 @@ enum ScheduledJobRunner {
     }
 
     static func scheduledEnvelope(_ job: AgentJob, prompt: String) -> String {
-        var fireIndex: Int?
+        var fireIndex: Int? = job.firedCount + 1
         var remaining: Int?
         switch job.trigger {
         case .loop, .cron:
-            fireIndex = job.firedCount + 1
             remaining = job.remaining.map { max(0, $0 - 1) }
         default:
             break
@@ -584,7 +679,7 @@ enum ScheduledJobRunner {
 
     private static func resolveModel(for job: AgentJob) -> ModelEntry? {
         let store = ProviderConfigStore.shared
-        if let override = job.modelEntryId, let e = store.entry(for: override) { return e }
+        if let override = job.modelEntryId { return store.entry(for: override) }
         return store.defaultPrimaryEntry
     }
 
@@ -671,6 +766,7 @@ enum ScheduledJobRunner {
     // MARK: - Insurance
 
     private static func scheduleInsurance(_ job: AgentJob, at date: Date) {
+        ScheduledJobPersistence.shared.scheduleSave()
         let name = job.label ?? job.title
         JobInsuranceNotification.schedule(
             jobId: job.id, at: date.addingTimeInterval(5),

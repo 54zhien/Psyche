@@ -408,6 +408,47 @@ struct BackupBlobIndexEntry: Codable {
 
 // MARK: - JSONL records
 
+/// Map legacy per-device model UUIDs to the stable provider/model identity.
+/// A bare wire model name is deliberately never matched across providers.
+struct BackupSessionModelReferences {
+    private var entries: [String: ModelEntry] = [:]
+    private var wireIds: [String: Set<String>] = [:]
+
+    init(_ models: [ModelEntry]) {
+        for model in models {
+            wireIds[model.baseModel.id, default: []].insert(model.id)
+            entries[model.id] = model
+            entries[model.uuid] = model
+            entries[model.legacyColonCompositeKey] = model
+        }
+    }
+
+    func normalized(_ binding: SessionModelBinding) -> SessionModelBinding {
+        var result = binding
+        result.primarySource = normalized(binding.primarySource)
+        result.subModelSource = binding.subModelSource.map { normalized($0) }
+        return result
+    }
+
+    /// Old chat records may carry only the wire name. Resolve it only when
+    /// the package identifies exactly one provider for that name.
+    func legacySource(_ reference: String) -> SessionModelSource {
+        if let entry = entries[reference] { return entry.sessionSource }
+        if let ids = wireIds[reference], ids.count == 1, let id = ids.first, let entry = entries[id] {
+            return entry.sessionSource
+        }
+        return .directEntry(modelEntryId: reference, compositeKey: nil)
+    }
+
+    private func normalized(_ source: SessionModelSource) -> SessionModelSource {
+        switch source {
+        case .directEntry(let id, let composite):
+            guard let entry = entries[composite ?? id] else { return source }
+            return .directEntry(modelEntryId: entry.uuid, compositeKey: entry.id)
+        }
+    }
+}
+
 /// Envelope for every `data/*.jsonl` line (§2.2 rule 3): `t` dispatches, `v`
 /// allows per-record migration on the way in.
 struct BackupRecordEnvelope<Payload: Codable>: Codable {

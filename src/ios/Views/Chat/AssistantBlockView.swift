@@ -143,6 +143,7 @@ struct AssistantBlockView: View {
         guard let source = block.interactiveSource, message.blocks.count > 1 else { return 0 }
         return message.blocks.prefix(while: { $0.id != block.id }).reduce(0) { count, prior in
             guard prior.kind == .text, prior.interactiveSource == source,
+                  !PsycheTextBudget.needsReader(prior.content),
                   PsycheUIParser.candidate(prior.content) else { return count }
             return count + PsycheUIParser.cardCount(PsycheUIParser.parts(prior.content))
         }
@@ -150,7 +151,9 @@ struct AssistantBlockView: View {
 
     @ViewBuilder
     private var textBlockView: some View {
-        if allowsIntelligentUI, PsycheUIParser.candidate(block.content),
+        if PsycheTextBudget.needsReader(block.content) {
+            PsycheLongMessage(text: block.content)
+        } else if allowsIntelligentUI, PsycheUIParser.candidate(block.content),
            UserDefaults.standard.bool(forKey: PsycheUIOptions.key) {
             let scope = block.interactiveSource.map { "chat:\($0)" } ?? ""
             PsycheUIResponse(text: block.content, scope: scope, precedingCards: precedingCards,

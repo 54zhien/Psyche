@@ -251,6 +251,7 @@ enum ChatSearchUnitBuilder {
     /// Search text of an assistant text block, the way its cell renders it.
     /// Background-safe: parses with the same preparation as the view.
     static func resolveMarkdown(raw: String, blocks: [BlockNode]?, finalised: Bool) -> String {
+        if PsycheTextBudget.needsReader(raw) { return raw }
         let split = finalised ? (prefix: raw, plainSuffix: "") : splitStreamingTableTail(raw)
         let hasSuffix = !split.plainSuffix.isEmpty
         let parsed = (hasSuffix ? nil : blocks) ?? MarkdownContent(prepareMarkdownForRender(split.prefix)).blocks

@@ -1,6 +1,25 @@
 import Compression
 import Foundation
 
+/// Shared by the restore task and the ZIP extractor's worker threads.
+final class BackupExtractionCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    func check() throws {
+        lock.lock()
+        let value = cancelled
+        lock.unlock()
+        if value { throw CancellationError() }
+    }
+}
+
 private let logger = AppLogger(category: "Backup")
 
 /// Full ZIP extraction for the backup importer.
@@ -37,7 +56,8 @@ enum BackupZipExtractor {
     private static let maxCompressedEntryBytes = 256 * 1024 * 1024
 
     /// Extract every entry of `zipURL` under `destination`.
-    static func extract(_ zipURL: URL, to destination: URL) throws {
+    static func extract(_ zipURL: URL, to destination: URL,
+                        cancellation: BackupExtractionCancellation? = nil) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)
 
@@ -59,6 +79,7 @@ enum BackupZipExtractor {
         var jobs: [(Entry, URL)] = []
         jobs.reserveCapacity(entries.count)
         for entry in entries {
+            try cancellation?.check()
             guard let out = try safeDestination(for: entry.name, under: destination) else {
                 throw ExtractError.unsafePath(entry.name)
             }
@@ -78,8 +99,9 @@ enum BackupZipExtractor {
             var seqError: Error?
             for (entry, out) in jobs {
                 do {
-                    try writeEntry(entry, from: handle, to: out)
+                    try writeEntry(entry, from: handle, to: out, cancellation: cancellation)
                 } catch {
+                    if error is CancellationError { throw error }
                     if seqError == nil { seqError = error }
                     try? fm.removeItem(at: out)
                 }
@@ -107,12 +129,13 @@ enum BackupZipExtractor {
             defer { try? local.close() }
             var index = slot
             while index < jobs.count {
+                do { try cancellation?.check() } catch { break }
                 let (entry, out) = jobs[index]
                 index += workers
                 do {
                     // Per-entry pool: writeEntry reads autoreleased NSData, and
                     // 23,000 entries accumulate without draining.
-                    try autoreleasepool { try writeEntry(entry, from: local, to: out) }
+                    try autoreleasepool { try writeEntry(entry, from: local, to: out, cancellation: cancellation) }
                 } catch {
                     // [T-backup-zip-parallel-unpack] Record and KEEP GOING.
                     //
@@ -143,6 +166,7 @@ enum BackupZipExtractor {
                 }
             }
         }
+        try cancellation?.check()
         if let firstError { throw firstError }
     }
 
@@ -205,7 +229,9 @@ enum BackupZipExtractor {
         return out
     }
 
-    private static func writeEntry(_ entry: Entry, from handle: FileHandle, to out: URL) throws {
+    private static func writeEntry(_ entry: Entry, from handle: FileHandle, to out: URL,
+                                   cancellation: BackupExtractionCancellation?) throws {
+        try cancellation?.check()
         guard entry.localHeaderOffset >= 0,
               entry.compressedSize >= 0,
               entry.uncompressedSize >= 0 else {
@@ -244,7 +270,10 @@ enum BackupZipExtractor {
                   raw.count == entry.compressedSize else {
                 throw ExtractError.truncated
             }
-            try sink.write(contentsOf: inflate(raw, expectedSize: entry.uncompressedSize))
+            try cancellation?.check()
+            let plain = try inflate(raw, expectedSize: entry.uncompressedSize)
+            try cancellation?.check()
+            try sink.write(contentsOf: plain)
             return
         }
 
@@ -254,6 +283,7 @@ enum BackupZipExtractor {
         // member until the outer pool turned.
         var remaining = entry.compressedSize
         while remaining > 0 {
+            try cancellation?.check()
             try autoreleasepool {
                 let want = min(remaining, 4 * 1024 * 1024)
                 guard let chunk = try handle.read(upToCount: want), !chunk.isEmpty else {

@@ -100,6 +100,11 @@ extension AIChatViewModel {
     @MainActor
     func cacheAttributedString(for block: AssistantBlock) {
         guard !block.content.isEmpty else { return }
+        guard !PsycheTextBudget.needsReader(block.content) else {
+            if block.cachedMarkdown != nil { block.cachedMarkdown = nil }
+            if block.cachedAttributedString != nil { block.cachedAttributedString = nil }
+            return
+        }
         // [T-limits-per-parent] A sub agent run nobody is looking at does not
         // pre-render: the attributed string exists only to put pixels on a
         // screen, and the view builds it lazily when the transcript is opened
@@ -267,7 +272,10 @@ extension AIChatViewModel {
         // first visible token still needs to trigger snapshot insertion.
         let wasEmpty = !block.isReplyContent
         block.content = text
-        if let parsedMarkdown {
+        if PsycheTextBudget.needsReader(text) {
+            if block.cachedMarkdown != nil { block.cachedMarkdown = nil }
+            if block.cachedAttributedString != nil { block.cachedAttributedString = nil }
+        } else if let parsedMarkdown {
             block.cachedMarkdown = parsedMarkdown
         } else if block.cachedMarkdown == nil {
             block.cachedMarkdown = MarkdownContent(prepareMarkdownForRender(text))

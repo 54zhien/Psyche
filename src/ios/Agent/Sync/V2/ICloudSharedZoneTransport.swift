@@ -130,6 +130,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
 
     /// Pending records to upload, accumulated by SyncCore's send() call
     /// and consumed by the engine's nextRecordZoneChangeBatch delegate.
+    private var preparingMessageAssets = false
     var pendingRecords: [CKRecord] = []
     var pendingDeletes: [CKRecord.ID] = []
 
@@ -774,12 +775,9 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                     var pages = 1
                     while true {
                         for (_, recResult) in result.matchResults {
-                            if case .success(let rec) = recResult {
-                                // toPortable is nonisolated — safe to call off-actor.
-                                // Reads only rec + registry, no instance mutable state.
-                                let p = self.toPortable(rec, registry: registry)
-                                rows.append((rec, p))
-                            }
+                            // Do not advance the incremental cursor past an unreadable row.
+                            let rec = try recResult.get()
+                            rows.append((rec, self.toPortable(rec, registry: registry)))
                         }
                         guard let cursor = result.queryCursor else { break }
                         guard pages < pageCap else { return .success((rows: rows, truncated: true)) }
@@ -1058,7 +1056,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                         byType[type, default: 0] += 1
                         serverRecordCache[rec.recordID] = rec
                         etagCacheDirty = true
-                        portables.append(portable)
+                        portables.append(try await PsycheMessagePayload.expanded(portable))
                     }
                     // Follow the query cursor: a long session easily exceeds
                     // one page (maximumResults), and stopping at page 1 would
@@ -1133,9 +1131,34 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         // pending continuation (the first awaiter would hang forever).
         // SyncCore's isSending guard makes this rare, but migration +
         // observe-driven schedule can interleave under suspension points.
-        if sendCompletion != nil {
+        if sendCompletion != nil || preparingMessageAssets {
             throw SyncTransportError.sendInFlight
         }
+
+        // Keep the asset sources alive until CKSyncEngine settles the send.
+        // A failed staging operation quarantines only its own message.
+        preparingMessageAssets = true
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PsycheMessageTransfers", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var attachments: [SyncRecordID: PortableAsset] = [:]
+        var rejected = Set<SyncRecordID>()
+        for record in batch.records where PsycheMessagePayload.requiresAsset(record, threshold: Self.assetInlineThreshold) {
+            do {
+                attachments[record.id] = try await Task.detached(priority: .utility) {
+                    try PsycheMessagePayload.stage(record, at: folder)
+                }.value
+            } catch {
+                rejected.insert(record.id)
+                pendingOutcomes[record.id.description] = .permanentFailure(
+                    record.id, reason: AppLocalized("Could not prepare this message for iCloud. Check free space."))
+            }
+        }
+        preparingMessageAssets = false
+        defer {
+            if !attachments.isEmpty || !rejected.isEmpty { try? FileManager.default.removeItem(at: folder) }
+        }
+        guard syncEngine === engine else { throw SyncTransportError.notStarted }
 
         // Reset pendingRecords/Deletes from any prior failed-and-not-drained
         // send. The CKSyncEngine state.add below uses recordIDs (deduped by
@@ -1151,6 +1174,7 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         var ckIds: [CKRecord.ID] = []
         var seenIDs: Set<String> = []
         for portable in batch.records {
+            if rejected.contains(portable.id) { continue }
             guard let zoneName = Self.zoneByRecordType[portable.id.type] else {
                 logger.warning("[SyncTransport] no zone mapping for type=\(portable.id.type) id=\(portable.id.id.prefix(8))")
                 continue
@@ -1192,8 +1216,14 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
                 continue
             }
             // Reuse server record (preserves system fields + unknown fields)
-            let ck = serverRecordCache[recordID] ?? CKRecord(recordType: portable.id.type, recordID: recordID)
-            applyPortable(portable, to: ck)
+            let ck = (serverRecordCache[recordID]?.copy() as? CKRecord)
+                ?? CKRecord(recordType: portable.id.type, recordID: recordID)
+            if let minimum = ck["syncMinimumCompatibleVersion"] as? Int, minimum > portable.schemaVersion {
+                pendingOutcomes[recordName] = .permanentFailure(
+                    portable.id, reason: AppLocalized("Update Psyche before syncing this item."))
+                continue
+            }
+            applyPortable(portable, to: ck, messageAsset: attachments[portable.id])
             pendingRecords.append(ck)
             ckIds.append(recordID)
         }
@@ -1223,6 +1253,11 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             }
             pendingDeletes.append(recordID)
             logger.info("[iCloudTrace] queue delete \(d.type):\(d.id.prefix(8)) → zone=\(zoneName)")
+        }
+        if ckIds.isEmpty && pendingDeletes.isEmpty {
+            let local = Array(pendingOutcomes.values)
+            pendingOutcomes.removeAll()
+            return local
         }
         engine.state.add(pendingRecordZoneChanges:
             ckIds.map { .saveRecord($0) } +
@@ -1428,8 +1463,19 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
     /// Fields the local schema doesn't know about are LEFT UNTOUCHED on
     /// the CKRecord. Combined with the serverRecordCache reuse above,
     /// this is what makes write-back forward-compatible (§3.6.4).
-    func applyPortable(_ portable: PortableRecord, to record: CKRecord) {
+    func applyPortable(_ portable: PortableRecord, to record: CKRecord, messageAsset: PortableAsset? = nil) {
+        if portable.id.type == "MessageV2" {
+            if let body = messageAsset {
+                record[body.key] = CKAsset(fileURL: body.fileURL)
+                record[PsycheMessagePayload.sizeKey] = body.size as CKRecordValue
+                for key in PsycheMessagePayload.contentKeys { record[key] = nil }
+            } else {
+                record[PsycheMessagePayload.key] = nil
+                record[PsycheMessagePayload.sizeKey] = nil
+            }
+        }
         for (key, value) in portable.fields {
+            if messageAsset != nil && PsycheMessagePayload.contentKeys.contains(key) { continue }
             switch value {
             case .null:
                 record[key] = nil
@@ -1464,8 +1510,13 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
         }
         // Schema metadata — readable by old / new clients alike.
         record["syncSchemaVersion"] = portable.schemaVersion as CKRecordValue
-        if let mcv = portable.minimumCompatibleVersion {
+        if messageAsset != nil {
+            // Older clients would otherwise turn the absent inline parts into an empty reply.
+            record["syncMinimumCompatibleVersion"] = 2 as CKRecordValue
+        } else if let mcv = portable.minimumCompatibleVersion {
             record["syncMinimumCompatibleVersion"] = mcv as CKRecordValue
+        } else if portable.id.type == "MessageV2" {
+            record["syncMinimumCompatibleVersion"] = nil
         }
     }
 
@@ -1488,6 +1539,19 @@ final class ICloudSharedZoneTransport: NSObject, @preconcurrency SyncTransport {
             // fields/unknownFields and confuse the round-trip.
             if key == "syncSchemaVersion" || key == "syncMinimumCompatibleVersion" { continue }
             let value = record[key]
+            if record.recordType == "MessageV2", key == PsycheMessagePayload.key {
+                // CKAsset URLs are temporary. Retain a mapped snapshot before
+                // returning from the callback, even if hydration is deferred.
+                if let url = (value as? CKAsset)?.fileURL,
+                   let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) {
+                    fields[key] = .data(bytes)
+                } else { fields[key] = .null }
+                continue
+            }
+            if record.recordType == "MessageV2", key == PsycheMessagePayload.sizeKey {
+                fields[key] = .int(value as? Int ?? 0)
+                continue
+            }
             if let asset = value as? CKAsset, let url = asset.fileURL {
                 let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
                 assets[key] = PortableAsset(key: key, fileURL: url, size: size, mimeType: nil)

@@ -264,7 +264,7 @@ struct BackupRestoreView: View {
                 } label: {
                     Text("Cancel")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(PsycheSecondaryActionStyle())
                 .controlSize(.small)
                 .layoutPriority(1)
             }
@@ -537,6 +537,13 @@ struct BackupRestoreView: View {
                     PsycheSettingsNovaDivider()
                     LabeledContent("Unreadable", value: "\(r.totalUnreadable)")
                         .settingsNovaControlRow()
+                }
+                let unavailable = r.categories.reduce(0) { $0 + $1.unavailableModels }
+                if unavailable > 0 {
+                    PsycheSettingsNovaDivider()
+                    LabeledContent("Unavailable model selections", value: "\(unavailable)")
+                        .settingsNovaControlRow()
+                    restoreNotice(Text("Model selections were kept. Configure the original provider or choose another model in the Bot or chat settings."))
                 }
                 let credsRestored = r.categories.reduce(0) { $0 + $1.credentialsRestored }
                 if credsRestored > 0 {

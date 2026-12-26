@@ -47,8 +47,8 @@ extension AIChatViewModel {
     ///      after the switch, on its own schedule.
     ///
     /// This is deliberately NOT `cancel()`. Stop means "stop this conversation":
-    /// it drops queued delegations, cancels live sub agents and kills scheduled
-    /// timers. Switching model means "use a different model from here on" — sub
+    /// it stops the current run and active sub agents, preserving future timers.
+    /// Switching model means "use a different model from here on" — sub
     /// agents, timers and shell commands are not addressed to the old model and
     /// must survive. So this cancels the model-bound work only.
     ///
@@ -173,22 +173,11 @@ extension AIChatViewModel {
                 // reads "cancelled" as a sub-task that failed and delegates it
                 // again: three agents go grey and a fresh one starts, with
                 // nothing touched. Stop has to leave the conversation quiet.
-                AgentJobRegistry.shared.cancelAll(parent: sid, reason: "user stopped the conversation", silent: true)
+                AgentJobRegistry.shared.stopChildrenForConversation(sid)
             }
-            // [T-scheduled-session-ownership] Also stop the TIMERS this
-            // conversation created. `cancelAll(parent:)` above only reaches
-            // `.childOfCurrent` jobs, so a `--target follow-up`/`new` loop
-            // started from here survived Stop and kept firing into the chat the
-            // user had just silenced — the one thing Stop is supposed to
-            // guarantee.
-            //
-            // NOT silent, unlike the sub agent sweep above: that one is quiet
-            // because a cancelled delegation would otherwise wake the parent
-            // and get re-delegated. A timer has no such loop — the user
-            // deliberately cancelled it, and the model should see that its
-            // schedule is gone rather than wait for a fire that never comes.
-            AgentJobRegistry.shared.cancelScheduled(createdBy: sid,
-                                                    reason: "user stopped the conversation")
+            // Stop the current turn only. Future fires remain scheduled until
+            // the user pauses or deletes their configuration.
+            finishScheduledExecution(phase: .cancelled)
         }
         stopCurrentCommand()
         // If the loop is suspended waiting for foreground, resume it so

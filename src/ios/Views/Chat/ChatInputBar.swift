@@ -614,6 +614,13 @@ struct AttachmentPreviewSheet: View {
                 .navigationTitle(attachments.indices.contains(shown) ? attachments[shown].fileName : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        if attachments.indices.contains(shown),
+                           attachments[shown].cacheURL.pathExtension.lowercased() == "pdf"
+                            || attachments[shown].fileName.lowercased().hasSuffix(".pdf") {
+                            PsycheRecognitionLink(url: attachments[shown].cacheURL)
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Done") { onDone() }
                     }

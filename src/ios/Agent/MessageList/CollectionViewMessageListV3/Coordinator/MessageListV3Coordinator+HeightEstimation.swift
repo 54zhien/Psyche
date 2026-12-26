@@ -191,7 +191,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 build = { "w|\(queued ? "q|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
             case .assistantBlock(let mid, let bid):
                 guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return nil }
-                guard b.kind == .text, !PsycheUIParser.needsInteractiveLayout(
+                guard b.kind == .text, !PsycheTextBudget.needsReader(b.content), !PsycheUIParser.needsInteractiveLayout(
                     b.content, enabled: UserDefaults.standard.bool(forKey: PsycheUIOptions.key)
                 ) else { return nil }
                 let content = b.content
@@ -339,6 +339,7 @@ extension CollectionViewMessageListV3.Coordinator {
         static func estimateTextBlockHeight(_ content: String, width: CGFloat) -> CGFloat {
             guard !content.isEmpty else { return 0 }
             let base = FontSettings.shared.scaledMessage(16.5)
+            if PsycheTextBudget.needsReader(content) { return 6 * base * 1.3 + 48 }
             let textWidth = BotBubbleMetrics.textWidth(width)
             let metrics = Self.estimateLineMetrics(base)
             let estimate = MarkdownHeightEstimate(

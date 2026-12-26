@@ -56,28 +56,26 @@ extension AIChatViewModel {
             ))
         }
 
-        // read_bot_findings (+ upstream alias), only for non-private Bots.
-        if !bot.isPrivate {
-            let findingsNames = [BotFindingsTool.readToolName, BotFindingsTool.upstreamReadToolName]
-            for name in findingsNames where !bot.toolsOff.contains(name) {
-                tools.append(AgentToolDefinition(
-                    name: name,
-                    description: "Read what the person's other Bots found: their open items, last proactive run outcome, and recent routine results.",
-                    parameters: [
-                        "tool_title": AgentToolParam(
-                            type: .string,
-                            description: "A concise 5-10 word summary of what this tool call does, shown to the user."
-                        ),
-                        "bot_ids": AgentToolParam(
-                            type: .array,
-                            description: "Optional Bot ids to read; defaults to the Bots this Bot may ask.",
-                            schema: .array(description: nil, items: .string(description: nil))
-                        ),
-                    ],
-                    required: ["tool_title"],
-                    propertyOrdering: ["tool_title", "bot_ids"]
-                ))
-            }
+        // Advertise one Psyche tool. Older stored calls still resolve through the dispatcher.
+        let findingsName = BotFindingsTool.readToolName
+        if !bot.isPrivate && !bot.toolsOff.contains(findingsName) {
+            tools.append(AgentToolDefinition(
+                name: findingsName,
+                description: "Read what the person's other Bots found: their open items, last proactive run outcome, and recent routine results.",
+                parameters: [
+                    "tool_title": AgentToolParam(
+                        type: .string,
+                        description: "A concise 5-10 word summary of what this tool call does, shown to the user."
+                    ),
+                    "bot_ids": AgentToolParam(
+                        type: .array,
+                        description: "Optional Bot ids to read; defaults to the Bots this Bot may ask.",
+                        schema: .array(description: nil, items: .string(description: nil))
+                    ),
+                ],
+                required: ["tool_title"],
+                propertyOrdering: ["tool_title", "bot_ids"]
+            ))
         }
 
         // recall_earlier_results

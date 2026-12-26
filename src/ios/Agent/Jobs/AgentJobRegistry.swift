@@ -5,10 +5,8 @@ import Foundation
 // for every job that can inject a prompt into a session later — a
 // `psyche-scheduled` timer, a `delegate_task` helper run, a completion hook.
 //
-// Deliberately NOT persisted. The app being killed empties it; that is the
-// documented "best effort within the session's lifetime" boundary. Anything
-// that must survive a kill (Android's AlarmManager tasks, the P2 insurance
-// notification) lives elsewhere and only mirrors into here at runtime.
+// ScheduledJobPersistence restores local schedules. Interactive helper
+// execution stays process-local and is never restarted from a timer archive.
 //
 // There is no `kind` field. Purpose is fully expressed by `trigger` (when it
 // fires) and `target` (where it lands); "is this a helper job" is
@@ -21,7 +19,7 @@ import Foundation
 // `delegate_task` and P2's `psyche-scheduled` are the producers.
 
 /// Who created the job.
-enum AgentJobOrigin: String {
+enum AgentJobOrigin: String, Codable {
     /// The model called a tool (`delegate_task`).
     case tool
     /// The sandbox CLI (`psyche-scheduled`).
@@ -31,7 +29,7 @@ enum AgentJobOrigin: String {
 }
 
 /// When the job fires.
-enum AgentJobTrigger: Equatable {
+enum AgentJobTrigger: Equatable, Codable {
     /// Run now (helper runs; `psyche-scheduled run --id`).
     case immediate
     /// Once, after a delay from registration.
@@ -56,7 +54,7 @@ enum AgentJobTrigger: Equatable {
 }
 
 /// Where the job's prompt lands.
-enum AgentJobTarget: Equatable {
+enum AgentJobTarget: Equatable, Codable {
     /// A brand-new top-level session (visible in the home list).
     case new
     /// Appended as a new turn to an existing session.
@@ -89,7 +87,7 @@ enum AgentJobTarget: Equatable {
 }
 
 /// What happens when the job's run finishes.
-enum AgentJobThen: Equatable {
+enum AgentJobThen: Equatable, Codable {
     /// Nothing — the producer is awaiting the run in-process (wait-mode
     /// `delegate_task`) or nobody cares.
     case none
@@ -122,18 +120,18 @@ enum AgentJobState: String {
 @MainActor
 final class AgentJob: Identifiable {
     let id: String
-    let label: String?
+    var label: String?
     let origin: AgentJobOrigin
-    let trigger: AgentJobTrigger
-    let target: AgentJobTarget
+    var trigger: AgentJobTrigger
+    var target: AgentJobTarget
     /// The prompt text for prompt-carrying targets (nil for `.rerun`).
-    let prompt: String?
+    var prompt: String?
     /// Mutable: a wait-mode helper converts to `.followUpParent` when the
     /// user sends a follow-up while it is still running.
     var then: AgentJobThen
     /// User-facing title (helper `tool_title`, scheduled `--label`); shows on
     /// the capsule and in the completion header.
-    let title: String
+    var title: String
 
     private(set) var state: AgentJobState = .pending
     private(set) var firedCount = 0
@@ -179,6 +177,9 @@ final class AgentJob: Identifiable {
     /// (`claimFire` / the end of `fire`), which the armed timer and "Run now"
     /// both go through, so the two can never fire the same run twice.
     var fireInFlight = false
+    /// Persisted before dispatch so a crash cannot silently run the same
+    /// external action a second time.
+    var dispatchStartedAt: Date?
     /// [T-sched-run-now] The cron slot the current fire consumes. Equal to the
     /// fire time for a timer fire; earlier than its slot for "Run now", so the
     /// following run is searched from the slot, not from now.
@@ -200,6 +201,8 @@ final class AgentJob: Identifiable {
     /// stop a timer X had started, and no surface could report that X still
     /// had one planned.
     var creatorSessionId: String?
+    /// Bot identity captured when the schedule was created.
+    var scheduledBotId: String?
     var thinkingLevel: ThinkingLevel?
     /// Producer hook run by `finish` before `then` (background helpers use
     /// it to write the final JSON into the parent's tool block).
@@ -219,15 +222,16 @@ final class AgentJob: Identifiable {
     var summaryLine: String?
     /// Session the most recent fire landed in / last fire outcome.
     private(set) var lastFireOk: Bool?
-    let createdAt = Date()
+    let createdAt: Date
     private(set) var startedAt: Date?
     private(set) var finishedAt: Date?
     /// Final result text (last assistant message), filled by `finish`.
     private(set) var resultText: String?
 
     fileprivate init(id: String, label: String?, title: String, origin: AgentJobOrigin,
-                     trigger: AgentJobTrigger, target: AgentJobTarget, prompt: String?, then: AgentJobThen) {
+                     trigger: AgentJobTrigger, target: AgentJobTarget, prompt: String?, then: AgentJobThen, createdAt: Date = Date()) {
         self.id = id
+        self.createdAt = createdAt
         self.label = label
         self.title = title
         self.origin = origin
@@ -257,24 +261,78 @@ final class AgentJob: Identifiable {
     }
 
     /// [T-scheduled-task-detail] One entry per fire, for the task's detail
-    /// page. In memory only, like the job itself. It is the only record of a
+    /// page. For scheduled jobs this log survives relaunch. It also records a
     /// `rerun` fire (which writes no envelope message) and of a delivery that
     /// failed; fires that did write an envelope are also found in the chat
     /// store, and the page merges both. Bounded so an unbounded loop that runs
     /// for days cannot grow it without limit.
-    struct FireLogEntry: Equatable {
+    enum FirePhase: String, Codable {
+        case queued, running, succeeded, failed, cancelled, interrupted
+
+        var isPending: Bool { self == .queued || self == .running }
+    }
+    struct FireLogEntry: Equatable, Codable {
         let index: Int
         let at: Date
-        let sessionId: String?
-        /// nil = handed to a child run whose outcome is not known yet.
-        let ok: Bool?
+        var sessionId: String?
+        var phase: FirePhase
+        var finishedAt: Date?
+        var ok: Bool? {
+            switch phase {
+            case .queued, .running: return nil
+            case .succeeded: return true
+            case .failed, .cancelled, .interrupted: return false
+            }
+        }
     }
     private(set) var fireLog: [FireLogEntry] = []
     static let fireLogLimit = 500
 
     private func appendFireLog(sessionId: String?, ok: Bool?) {
-        fireLog.append(FireLogEntry(index: firedCount, at: Date(), sessionId: sessionId, ok: ok))
+        let phase: FirePhase = ok.map { $0 ? .succeeded : .failed } ?? .running
+        fireLog.append(FireLogEntry(index: firedCount, at: Date(), sessionId: sessionId,
+                                    phase: phase, finishedAt: ok == nil ? nil : Date()))
         if fireLog.count > Self.fireLogLimit { fireLog.removeFirst(fireLog.count - Self.fireLogLimit) }
+    }
+
+    /// Count delivery when accepted, and keep its outcome pending until its own turn ends.
+    fileprivate func queueFire(sessionId: String) -> Int {
+        firedCount += 1
+        if let r = remaining { remaining = max(0, r - 1) }
+        startedAt = startedAt ?? Date()
+        runSessionId = sessionId
+        fireLog.append(FireLogEntry(index: firedCount, at: Date(), sessionId: sessionId,
+                                    phase: .queued, finishedAt: nil))
+        if fireLog.count > Self.fireLogLimit { fireLog.removeFirst(fireLog.count - Self.fireLogLimit) }
+        lastFireOk = nil
+        return firedCount
+    }
+
+    fileprivate func updateFire(index: Int, phase: FirePhase) {
+        guard let i = fireLog.firstIndex(where: { $0.index == index }),
+              fireLog[i].phase.isPending else { return }
+        fireLog[i].phase = phase
+        if !phase.isPending {
+            fireLog[i].finishedAt = Date()
+            lastFireOk = fireLog[i].ok
+        }
+    }
+
+    var hasPendingFire: Bool { fireLog.contains { $0.phase.isPending } }
+
+    fileprivate func restoreCounters(fired: Int, remaining: Int?, skipped: Int,
+                                     log: [FireLogEntry], lastOk: Bool?) {
+        firedCount = max(0, fired)
+        self.remaining = remaining
+        skippedCount = max(0, skipped)
+        fireLog = Array(log.suffix(Self.fireLogLimit))
+        lastFireOk = lastOk
+    }
+
+    fileprivate func settleScheduledChild(index: Int, phase: FirePhase, result: String?) {
+        updateFire(index: index, phase: phase)
+        state = .pending
+        resultText = result
     }
 
     fileprivate func markFinished(_ final: AgentJobState, result: String?) {
@@ -445,6 +503,7 @@ final class AgentJobRegistry: ObservableObject {
     }
     /// runSessionId → jobId, for closing jobs from the loop-end notification.
     private var jobBySession: [String: String] = [:]
+    private var mutedScheduledChildRuns: Set<String> = []
     private var loopEndObserver: Any?
     private var activityObserver: Any?
 
@@ -499,6 +558,51 @@ final class AgentJobRegistry: ObservableObject {
         return job
     }
 
+    /// Restore a schedule with its stable identity before arming it.
+    func restoreScheduled(id: String, label: String?, title: String, origin: AgentJobOrigin,
+                          trigger: AgentJobTrigger, target: AgentJobTarget, prompt: String?,
+                          then: AgentJobThen, createdAt: Date, fired: Int, remaining: Int?,
+                          skipped: Int, log: [AgentJob.FireLogEntry], lastOk: Bool?) -> AgentJob? {
+        guard jobs[id] == nil else { return nil }
+        let job = AgentJob(id: id, label: label, title: title, origin: origin, trigger: trigger,
+                           target: target, prompt: prompt, then: then, createdAt: createdAt)
+        job.restoreCounters(fired: fired, remaining: remaining, skipped: skipped, log: log, lastOk: lastOk)
+        jobs[id] = job
+        return job
+    }
+
+    @discardableResult
+    func queueScheduledFire(_ jobId: String, sessionId: String) -> Int? {
+        guard let job = jobs[jobId], !job.hasPendingFire else { return nil }
+        let index = job.queueFire(sessionId: sessionId)
+        ScheduledJobPersistence.shared.saveNow()
+        jobsDidChange()
+        return index
+    }
+
+    func updateScheduledFire(_ jobId: String, index: Int, sessionId: String,
+                             phase: AgentJob.FirePhase) {
+        guard let job = jobs[jobId],
+              job.fireLog.contains(where: { $0.index == index && $0.sessionId == sessionId && $0.phase.isPending })
+        else { return }
+        job.updateFire(index: index, phase: phase)
+        if !phase.isPending {
+            switch job.trigger {
+            case .once, .immediate, .onCompletion:
+                if job.state == .pending {
+                    finish(jobId, state: phase == .succeeded ? .done : (phase == .cancelled ? .cancelled : .failed), result: nil)
+                }
+            case .loop where job.remaining == 0, .cron where job.nextFireAt == nil:
+                if job.state == .pending {
+                    finish(jobId, state: phase == .succeeded ? .done : (phase == .cancelled ? .cancelled : .failed), result: nil)
+                }
+            default: break
+            }
+        }
+        ScheduledJobPersistence.shared.saveNow()
+        jobsDidChange()
+    }
+
     func job(id: String) -> AgentJob? { jobs[id] }
 
     func job(label: String) -> AgentJob? {
@@ -512,23 +616,56 @@ final class AgentJobRegistry: ObservableObject {
     func recordFire(_ jobId: String, sessionId: String?, ok: Bool) {
         guard let job = jobs[jobId] else { return }
         job.recordFire(sessionId: sessionId, ok: ok)
+        ScheduledJobPersistence.shared.saveNow()
         logger.info("[Jobs] FIRED \(job.logLabel) session=\(sessionId?.prefix(8) ?? "nil") ok=\(ok) fired=\(job.firedCount) remaining=\(job.remaining.map(String.init) ?? "∞")")
     }
 
     /// `psyche-scheduled enable|disable` — re-arms or disarms the trigger.
     func setEnabled(jobId: String, enabled: Bool) {
-        guard let job = jobs[jobId] else { return }
+        guard let job = jobs[jobId], job.state == .pending || job.state == .running else { return }
         job.isEnabled = enabled
         if enabled {
-            ScheduledJobRunner.arm(job)
+            if job.state == .pending {
+                let next = job.nextFireAt.flatMap { $0 > Date() ? $0 : nil }
+                ScheduledJobRunner.arm(job, firstFireAt: next)
+            }
         } else {
             job.task?.cancel()
             job.task = nil
-            job.nextFireAt = nil
             JobInsuranceNotification.cancel(jobId: jobId)
         }
         logger.info("[Jobs] \(enabled ? "ENABLE" : "DISABLE") \(job.logLabel)")
+        ScheduledJobPersistence.shared.saveNow()
         jobsDidChange()
+    }
+
+    /// Apply edits while retaining the stable job identity and fire history.
+    /// Editing a live dispatch is deferred until it has settled.
+    @discardableResult
+    func editScheduled(jobId: String, title: String, prompt: String,
+                       trigger: AgentJobTrigger, firstFireAt: Date? = nil) -> Bool {
+        guard let job = jobs[jobId], job.state == .pending, !job.fireInFlight,
+              !job.hasPendingFire, job.origin != .tool,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              (!prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || {
+                  if case .rerun = job.target { return true }
+                  return false
+              }()) else { return false }
+        job.task?.cancel()
+        job.title = title
+        job.label = title
+        job.prompt = prompt.isEmpty ? nil : prompt
+        job.trigger = trigger
+        if case .loop(_, let count) = trigger {
+            job.remaining = count.map { max(0, $0 - job.firedCount - job.skippedCount) }
+        } else {
+            job.remaining = nil
+        }
+        job.nextFireAt = firstFireAt
+        if job.isEnabled { ScheduledJobRunner.arm(job, firstFireAt: firstFireAt) }
+        ScheduledJobPersistence.shared.saveNow()
+        jobsDidChange()
+        return true
     }
 
     /// Drop a job entirely (after cancel).
@@ -681,6 +818,10 @@ final class AgentJobRegistry: ObservableObject {
     func markRunning(_ jobId: String, sessionId: String?) {
         guard let job = jobs[jobId] else { return }
         job.markRunning(sessionId: sessionId)
+        if job.origin != .tool, job.target.isChildOfCurrent, let index = job.fireLog.last?.index {
+            job.updateFire(index: index, phase: .queued)
+        }
+        ScheduledJobPersistence.shared.saveNow()
         if let sid = sessionId { jobBySession[sid] = jobId }
         logger.info("[Jobs] RUNNING \(job.logLabel) session=\(sessionId?.prefix(8) ?? "nil") fired=\(job.firedCount)")
         jobsDidChange()
@@ -715,7 +856,12 @@ final class AgentJobRegistry: ObservableObject {
         // minute rather than a line per run.
         PerfProbe.subAgentEnd(job: job.id, agent: job.subAgentName,
                               outcome: final.rawValue, started: job.startedAt)
+        if job.target.isChildOfCurrent, let last = job.fireLog.last, last.phase.isPending {
+            let phase: AgentJob.FirePhase = final == .done ? .succeeded : (final == .cancelled ? .cancelled : .failed)
+            job.updateFire(index: last.index, phase: phase)
+        }
         job.markFinished(final, result: result)
+        ScheduledJobPersistence.shared.saveNow()
         // [T-agent-model-identity] Last chance to read what the child really
         // ran on before the callback / completion hook serialise it.
         if let sid = job.runSessionId, let vm = ViewModelCache.shared.get(for: sid) {
@@ -924,6 +1070,7 @@ final class AgentJobRegistry: ObservableObject {
     /// otherwise see a timer end. Cheap (a pass over a small map); the tracker
     /// publishes only when a set actually changes.
     func jobsDidChange() {
+        ScheduledJobPersistence.shared.scheduleSave()
         updateSubAgentActivities()
         SessionActivityTracker.shared.setJobSessions(scheduled: sessionsKeptActiveBySchedule,
                                                      delegating: parentsWithActiveChildren)
@@ -977,6 +1124,27 @@ final class AgentJobRegistry: ObservableObject {
 
     func cancel(label: String, reason: String) {
         for job in jobs.values where job.label == label { cancel(jobId: job.id, reason: reason) }
+    }
+
+    /// Stop active child runs without deleting their future schedules.
+    func stopChildrenForConversation(_ parentSessionId: String) {
+        for job in activeChildren(parent: parentSessionId) {
+            if job.origin == .tool || job.trigger == .immediate {
+                cancel(jobId: job.id, reason: "user stopped the conversation", silent: true)
+            } else if job.state == .running {
+                stopScheduledChildRun(job)
+            }
+        }
+    }
+
+    private func stopScheduledChildRun(_ job: AgentJob) {
+        guard job.state == .running, let sid = job.runSessionId else { return }
+        mutedScheduledChildRuns.insert(job.id)
+        if let vm = ViewModelCache.shared.get(for: sid), vm.isProcessing {
+            vm.cancel()
+        } else {
+            settleScheduledChild(job, state: .cancelled, result: nil)
+        }
     }
 
     /// Cascade: the parent session stopped or was deleted.
@@ -1073,8 +1241,12 @@ final class AgentJobRegistry: ObservableObject {
         // Snapshot before mutating: `cancel` calls `finish`, which mutates
         // `jobs` (and can drain the queue into it).
         for job in activeChildren(parent: parent) where targets.contains(job.runSessionId ?? "") {
-            cancel(jobId: job.id, reason: reason, silent: true)
-            cancelled += 1
+            if job.origin != .tool, job.trigger != .immediate {
+                if job.state == .running { stopScheduledChildRun(job); cancelled += 1 }
+            } else {
+                cancel(jobId: job.id, reason: reason, silent: true)
+                cancelled += 1
+            }
         }
         return cancelled
     }
@@ -1104,6 +1276,31 @@ final class AgentJobRegistry: ObservableObject {
 
     // MARK: - Loop end → job end
 
+    private func settleScheduledChild(_ job: AgentJob, state: AgentJobState, result: String?) {
+        guard job.state == .running, let last = job.fireLog.last else { return }
+        let muted = mutedScheduledChildRuns.remove(job.id) != nil
+        let phase: AgentJob.FirePhase = state == .done ? .succeeded : (state == .cancelled ? .cancelled : .failed)
+        let repeats: Bool = switch job.trigger {
+        case .loop: job.remaining.map { $0 > 0 } ?? true
+        case .cron(let h, let m, let days, let start, let end):
+            ScheduledJobRunner.nextCronDate(hour: h, minute: m, days: days, start: start, end: end, from: Date()) != nil
+        default: false
+        }
+        guard repeats else {
+            if muted { job.then = .none }
+            finish(job.id, state: state, result: result)
+            return
+        }
+        if let sid = job.runSessionId { jobBySession[sid] = nil }
+        job.settleScheduledChild(index: last.index, phase: phase, result: result)
+        if !muted { runThen(for: job, outcome: state) }
+        if job.isEnabled, job.task == nil {
+            ScheduledJobRunner.arm(job, firstFireAt: job.nextFireAt.flatMap { $0 > Date() ? $0 : nil })
+        }
+        ScheduledJobPersistence.shared.saveNow()
+        jobsDidChange()
+    }
+
     private func sessionLoopDidEnd(_ sessionId: String) {
         guard let jobId = jobBySession[sessionId], let job = jobs[jobId], job.state == .running else { return }
         // The producer that awaits the run in-process (wait-mode helper)
@@ -1120,8 +1317,13 @@ final class AgentJobRegistry: ObservableObject {
             // can run before the runner's own finish(.timeout), so it has to
             // name that ending itself or the job closes as `cancelled`.
             let state: AgentJobState = vm?.helperStoppedForTimeout == true ? .timeout
-                : (cancelled ? .cancelled : .done)
-            self.finish(jobId, state: state, result: text)
+                : (cancelled ? .cancelled : (vm?.canResume == true ? .failed : .done))
+            if job.origin != .tool, job.target.isChildOfCurrent {
+                let finalState: AgentJobState = state == .done && !(text.map { AIChatViewModel.isFinalAnswer($0) } ?? false) ? .failed : state
+                self.settleScheduledChild(job, state: finalState, result: text)
+            } else {
+                self.finish(jobId, state: state, result: text)
+            }
         }
     }
 
@@ -1155,7 +1357,7 @@ final class AgentJobRegistry: ObservableObject {
 
     // MARK: - then
 
-    private func runThen(for job: AgentJob) {
+    private func runThen(for job: AgentJob, outcome: AgentJobState? = nil) {
         switch job.then {
         case .none:
             // Wait mode: this job returns through its own tool result, so
@@ -1195,7 +1397,7 @@ final class AgentJobRegistry: ObservableObject {
             } else {
                 // [T-p3-agent-callback-cell] Fixed XML so the parent UI can
                 // draw this as a callback cell rather than a user bubble.
-                text = Self.completionCallback(for: job, result: result).xml
+                text = Self.completionCallback(for: job, result: result, outcome: outcome).xml
             }
             // [T-sub-agents-batch-callback] A completion is NEVER held back.
             //
@@ -1305,12 +1507,12 @@ final class AgentJobRegistry: ObservableObject {
         return "Other sub agents in this conversation: " + parts.joined(separator: ", ") + "."
     }
 
-    static func completionCallback(for job: AgentJob, result: String) -> AgentCallback {
+    static func completionCallback(for job: AgentJob, result: String, outcome: AgentJobState? = nil) -> AgentCallback {
         AgentCallback(kind: .finished,
                       jobId: job.id,
                       childSessionId: job.runSessionId,
                       title: job.title,
-                      status: job.state.rawValue,
+                      status: (outcome ?? job.state).rawValue,
                       tier: job.modelOrigin,
                       elapsed: Self.elapsedClock(job.elapsed),
                       tool: nil, activity: nil, turn: nil,

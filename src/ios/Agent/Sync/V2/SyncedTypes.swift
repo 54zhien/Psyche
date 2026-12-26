@@ -140,7 +140,7 @@ struct SyncedMessage: Syncable {
                 F.optionalString("providerInstanceId", \SyncedMessage.providerInstanceId),
             ],
             conflictPolicy: .lastWriteWinsByField(\SyncedMessage.updatedAt),
-            version: 1
+            version: 2
         )
     }()
 

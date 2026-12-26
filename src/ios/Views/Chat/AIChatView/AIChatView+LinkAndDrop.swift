@@ -64,6 +64,7 @@ extension AIChatView {
         if previewMarkdownFile != nil { previewMarkdownFile = nil }
         if previewHTMLFile != nil { previewHTMLFile = nil }
         if previewDocumentFile != nil { previewDocumentFile = nil }
+        if previewPDFFile != nil { previewPDFFile = nil }
         if shareFile != nil { shareFile = nil }
         if safariURL != nil { safariURL = nil }
         if shareRequest != nil { shareRequest = nil }
@@ -211,6 +212,8 @@ extension AIChatView {
                     previewTextFile = fileURL
                 } else if psycheHTMLExtensions.contains(ext) {
                     previewHTMLFile = fileURL
+                } else if ext == "pdf" {
+                    previewPDFFile = fileURL
                 } else if psycheDocumentExtensions.contains(ext) {
                     previewDocumentFile = fileURL
                 } else {

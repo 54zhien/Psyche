@@ -95,10 +95,9 @@ private struct OffloadPermissionDialogContent: View {
                     Text("Allow in Session")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .frame(minHeight: 28)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.blue)
+                .buttonStyle(PsychePrimaryCapsuleButtonStyle())
 
                 Button {
                     OffloadPermissionManager.shared.respond(to: request.id, allowed: false)
@@ -106,10 +105,9 @@ private struct OffloadPermissionDialogContent: View {
                     Text("Deny in Session")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .frame(minHeight: 28)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .buttonStyle(PsycheSecondaryActionStyle(destructive: true))
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)

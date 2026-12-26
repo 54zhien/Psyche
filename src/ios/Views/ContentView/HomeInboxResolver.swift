@@ -35,6 +35,7 @@ struct HomeInboxItem: Identifiable, Equatable, Sendable {
     let target: HomeInboxTarget
     /// Set for approval items so the row can offer Allow / Deny in place.
     let approvalId: String?
+    var questionID: String? = nil
 }
 
 @MainActor
@@ -105,7 +106,7 @@ enum HomeInboxResolver {
             let title = room?.name
                 ?? nonEmpty(ask.sessionTitle)
                 ?? botName
-            let question = ask.questions.first?.question
+            let question = (ask.questions.indices.contains(ask.currentIndex) ? ask.questions[ask.currentIndex] : ask.questions.first)?.question
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let detail = question.isEmpty
                 ? AppLocalized("A Bot is waiting for your reply.")
@@ -128,7 +129,7 @@ enum HomeInboxResolver {
                 detail: detail,
                 timestamp: ask.createdAt,
                 target: target,
-                approvalId: nil
+                approvalId: nil, questionID: ask.requestId
             ))
         }
 

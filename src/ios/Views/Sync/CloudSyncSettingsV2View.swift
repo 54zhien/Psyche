@@ -21,6 +21,10 @@ struct CloudSyncSettingsV2View: View {
     @State private var maxFileSizeMB: Int = 1
     @State private var remoteDevices: [SyncDevice] = []
     @State private var statusText: String = ""
+    @State private var issues: [PsycheSyncIssue] = []
+    @State private var retrying: Set<String> = []
+    @State private var retryError: String?
+    @State private var issueLimit = 5
     // [T-ios-migration-timer-sessionlist-uaf-crash] 5s refresh cadence is driven by
     // a `.task` async loop (see refreshLoop), NOT a process-lived
     // `Timer.publish(every:5).autoconnect()` + `.onReceive`. A graph-bound Combine
@@ -38,6 +42,7 @@ struct CloudSyncSettingsV2View: View {
             if v2Enabled {
                 deviceSection
                 uploadSection
+                if #available(iOS 17.0, *), !issues.isEmpty { issueSection }
                 VStack(alignment: .leading, spacing: PsycheSpacing.xs) {
                     roomSyncSection
                     if syncRooms, categoriesEnabled[.chatSessions] != false, !roomSync.status.isEmpty {
@@ -68,8 +73,54 @@ struct CloudSyncSettingsV2View: View {
         // that pattern caused — see refreshIntervalSeconds). SwiftUI cancels this Task
         // on teardown.
         .task { await refreshLoop() }
+        .alert("Could not retry sync", isPresented: Binding(
+            get: { retryError != nil }, set: { if !$0 { retryError = nil } }
+        )) { Button("OK") { retryError = nil } } message: { Text(verbatim: retryError ?? "") }
         .sheet(isPresented: $showDeviceNameEditor) {
             deviceNameEditor
+        }
+    }
+
+    @available(iOS 17.0, *)
+    private var issueSection: some View {
+        PsycheSettingsNovaSection("Items needing attention",
+            footer: "Other items continue syncing. Retrying uses the latest local changes.") {
+            ForEach(issues.prefix(issueLimit)) { issue in
+                if issue.id != issues.first?.id { PsycheSettingsNovaDivider() }
+                HStack(spacing: PsycheSpacing.sm) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        let kind = issue.direction == "download" ? AppLocalized("Download") : (issue.operation == "delete" ? AppLocalized("Delete") : AppLocalized("Upload"))
+                        let name = issue.record.type == "MessageV2" ? AppLocalized("Message") : issue.record.type
+                        Text(verbatim: "\(kind) · \(name) · \(issue.record.id.prefix(8))")
+                            .font(PsycheTypography.bodySmall).lineLimit(2)
+                        let downloadError = issue.reason == "deferred"
+                            ? AppLocalized("Wait for the chat to sync and finish running, then retry.")
+                            : AppLocalized("A cloud message could not be decoded.")
+                        Text(verbatim: issue.direction == "download" ? downloadError : issue.reason)
+                            .font(.caption).foregroundStyle(PsycheColors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        guard retrying.insert(issue.id).inserted else { return }
+                        Task { @MainActor in
+                            defer { retrying.remove(issue.id) }
+                            do { try await SyncCore.shared.retryTransfer(issue) }
+                            catch { retryError = error.localizedDescription }
+                            issues = await ChatStore.shared.transferIssues()
+                        }
+                    } label: {
+                        if retrying.contains(issue.id) { ProgressView() }
+                        else { Text("Retry") }
+                    }
+                    .disabled(retrying.contains(issue.id))
+                    .buttonStyle(PsycheSecondaryActionStyle())
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+            }
+            if issues.count > issueLimit {
+                Button("Show more") { issueLimit += 10 }.padding(.vertical, 12)
+            }
         }
     }
 
@@ -297,6 +348,7 @@ struct CloudSyncSettingsV2View: View {
     @MainActor
     private func refresh() async {
         refreshSyncStatus()
+        issues = await ChatStore.shared.transferIssues()
         deviceName = UploadPolicy.customDeviceName ?? DeviceIdentity.deviceName
         for cat in UploadPolicy.Category.allCases {
             categoriesEnabled[cat] = UploadPolicy.isEnabled(cat)

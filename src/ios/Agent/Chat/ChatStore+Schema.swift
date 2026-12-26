@@ -281,6 +281,24 @@ extension ChatStore {
                 PRIMARY KEY (record_type, record_id)
             )
         """)
+        // Failed transfers live outside the active queue so a rejected item
+        // cannot monopolize the next batch. A new edit supersedes an old failure.
+        exec("""
+            CREATE TABLE IF NOT EXISTS sync_transfer_issues (
+                record_type TEXT NOT NULL, record_id TEXT NOT NULL,
+                direction TEXT NOT NULL, operation TEXT NOT NULL,
+                reason TEXT NOT NULL, failed_at REAL NOT NULL,
+                PRIMARY KEY(record_type,record_id,direction)
+            )
+        """)
+        exec("""
+            CREATE TRIGGER IF NOT EXISTS sync_transfer_superseded
+            AFTER INSERT ON sync_dirty_records
+            BEGIN
+                DELETE FROM sync_transfer_issues WHERE record_type=NEW.record_type
+                   AND record_id=NEW.record_id AND direction='upload';
+            END
+        """)
         // Distinct recordIDs that have ever been confirmed saved to
         // iCloud (via CKSyncEngine SentRecordZoneChanges). Used by the
         // migration progress UI to show a real "unique records pushed"

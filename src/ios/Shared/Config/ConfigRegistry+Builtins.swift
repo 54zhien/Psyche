@@ -126,7 +126,7 @@ extension ConfigRegistry {
         r.register(ClosureField(
             path: "soul.name",
             displayName: "Soul name",
-            description: "Assistant display name. Shown in the sidebar title, chat bubble header, and substituted into the identity line of the system prompt (`You are <name>, a capable AI assistant ...`).",
+            description: "Fallback identity for conversations without a Bot. Edit a Bot profile to change that Bot’s name.",
             valueSchema: .string(maxLength: 64),
             risk: .normal, revertable: true,
             readable: ConfigReadable(.text()),

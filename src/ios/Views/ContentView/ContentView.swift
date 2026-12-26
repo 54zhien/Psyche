@@ -476,6 +476,7 @@ struct ContentView: View {
             await botStore.bootstrapIfNeeded()
             CrashBreadcrumbs.record("home.rooms", detail: "begin")
             await botRoomStore.bootstrapIfNeeded()
+            ScheduledJobPersistence.shared.restoreAtLaunch()
             CrashBreadcrumbs.record("home.sessions", detail: "begin")
             // [T-p1-delegate-task] Hidden child sessions never reach Home;
             // they are entered from their parent's helper block.

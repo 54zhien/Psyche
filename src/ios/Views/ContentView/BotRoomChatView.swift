@@ -515,6 +515,9 @@ struct BotRoomChatView: View {
 
     private var bottomOverlayStack: some View {
         VStack(spacing: PsycheSpacing.sm) {
+            PsychePendingQuestions(sessions: (room?.memberBotIds ?? []).map {
+                BotRoom.sessionId(roomId: roomId, botId: $0)
+            }, roomID: roomId) { isComposerFocused = false }
             roomApprovalBanners
             if let room, room.deliveries.contains(where: \.needsAttention) || (!isRoundActive && !room.deliveries.isEmpty) {
                 RoomDeliveryBanner(room: room)
@@ -1113,10 +1116,14 @@ private struct BotRoomMessageRow: View {
             }
             if !message.text.isEmpty {
                 BubbleTextLayout {
-                    humanText
-                        .font(PsycheTypography.bodyLarge)
-                        .foregroundStyle(.white)
-                        .textSelection(.enabled)
+                    if PsycheTextBudget.needsReader(message.text) {
+                        PsycheLongMessage(text: message.text, outgoing: true).foregroundStyle(.white)
+                    } else {
+                        humanText
+                            .font(PsycheTypography.bodyLarge)
+                            .foregroundStyle(.white)
+                            .textSelection(.enabled)
+                    }
                 }
                 .padding(.horizontal, UserMessageBubbleMetrics.horizontalPadding)
                 .padding(.vertical, UserMessageBubbleMetrics.verticalPadding)
@@ -1134,9 +1141,15 @@ private struct BotRoomMessageRow: View {
                 BotMessageHeading(name: bot?.name ?? message.senderName, date: time)
             }
             if !message.text.isEmpty {
-                PsycheUIResponse(text: message.text, scope: "room:\(message.roomId):\(message.id)") { fallbackText in
-                    RoomMarkdownView(text: fallbackText, members: members,
-                                     mentionedIDs: message.mentionedBotIds, portraits: portraits)
+                Group {
+                    if PsycheTextBudget.needsReader(message.text) {
+                        PsycheLongMessage(text: message.text)
+                    } else {
+                        PsycheUIResponse(text: message.text, scope: "room:\(message.roomId):\(message.id)") { fallbackText in
+                            RoomMarkdownView(text: fallbackText, members: members,
+                                             mentionedIDs: message.mentionedBotIds, portraits: portraits)
+                        }
+                    }
                 }
                 .padding(.horizontal, BotBubbleMetrics.horizontal)
                 .padding(.vertical, BotBubbleMetrics.outerVertical)

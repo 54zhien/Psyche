@@ -92,6 +92,9 @@ extension AIChatViewModel {
 
     /// Remove a queued prompt by ID and its corresponding chat message.
     func removeQueuedPrompt(id: UUID) {
+        if let prompt = promptQueue.first(where: { $0.id == id }) {
+            closeQueuedScheduledExecution(prompt.text, phase: .cancelled)
+        }
         promptQueue.removeAll { $0.id == id }
         messages.removeAll { $0.queuedPromptId == id }
     }
@@ -100,6 +103,9 @@ extension AIChatViewModel {
     func withdrawQueuedMessage(_ messageId: UUID) {
         guard let msg = messages.first(where: { $0.id == messageId }), msg.isQueued,
               let promptId = msg.queuedPromptId else { return }
+        if let prompt = promptQueue.first(where: { $0.id == promptId }) {
+            closeQueuedScheduledExecution(prompt.text, phase: .cancelled)
+        }
         promptQueue.removeAll { $0.id == promptId }
         messages.removeAll { $0.id == messageId }
         logger.info("Withdrew queued message, queue size=\(self.promptQueue.count)")

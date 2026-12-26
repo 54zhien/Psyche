@@ -476,7 +476,7 @@ struct RemoteDeviceSessionsView: View {
                                 PsycheLabel("Fork", icon: .routeSplit, iconSize: 13)
                                     .font(.caption)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(PsycheSecondaryActionStyle())
                             .controlSize(.small)
                         }
                     }
@@ -564,7 +564,7 @@ struct RemoteSkillsListView: View {
                                 Text("Copy to My Device")
                                     .font(.caption)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(PsycheSecondaryActionStyle())
                             .controlSize(.small)
                         }
                     }
@@ -623,7 +623,7 @@ struct RemoteMemoriesListView: View {
                                 Text("Copy to My Device")
                                     .font(.caption)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(PsycheSecondaryActionStyle())
                             .controlSize(.small)
                         }
                     }

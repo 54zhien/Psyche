@@ -52,6 +52,8 @@ actor BackupImporter {
         /// "your backup was incomplete" is something the user must be told
         /// while they still have the source device.
         var missingBlobs = 0
+        /// Restored session model selections that still need a provider or model.
+        var unavailableModels = 0
         /// Providers whose Keychain credentials were written back (§5.4).
         var credentialsRestored = 0
         /// Credentials left alone because a local one already exists — an old
@@ -133,7 +135,13 @@ actor BackupImporter {
         let work = fm.temporaryDirectory
             .appendingPathComponent("psychebak-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: work) }
-        let root = try unpack(packageURL, to: work)
+        let cancellation = BackupExtractionCancellation()
+        let root = try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try unpack(packageURL, to: work, cancellation: cancellation)
+        } onCancel: {
+            cancellation.cancel()
+        }
 
         progress?(AppLocalized("Reading manifest…"))
         let manifest = try readManifest(at: root)
@@ -151,7 +159,7 @@ actor BackupImporter {
         // the user is even asked for a passphrase.
         if !options.skipIntegrityCheck {
             progress?(AppLocalized("Verifying integrity…"))
-            let (checked, failed) = verifyIntegrity(manifest: manifest, root: root)
+            let (checked, failed) = try verifyIntegrity(manifest: manifest, root: root)
             report.integrityChecked = checked
             report.integrityFailed = failed
             guard failed.isEmpty else { throw ImportError.integrityFailed(failed) }
@@ -210,7 +218,7 @@ actor BackupImporter {
 
         // Index the package's file tree once; every file-carrying category
         // filters this rather than re-reading the index per category.
-        let fileIndex = readFileIndex(at: root)
+        let fileIndex = try readFileIndex(at: root)
 
         // [T-ios-backup-rollback-persistence] The rollback snapshot must NOT
         // live under `work`, which the `defer` above deletes: on the one
@@ -239,6 +247,7 @@ actor BackupImporter {
             progress?(String(format: AppLocalized("Restoring %@…"), category.localizedName))
             var snapshot: BackupRollbackSnapshot?
             do {
+                try Task.checkCancellation()
                 snapshot = try snapshotForRollback(category: category, staging: staging)
                 var cat = try await importCategory(category, root: root, fileIndex: fileIndex,
                                                    options: options)
@@ -258,6 +267,12 @@ actor BackupImporter {
                 report.categories.append(cat)
                 if let snapshot, (try? rollback(snapshot)) != nil {
                     report.rolledBack.append(category.rawValue)
+                }
+                // Cancellation stops the remaining categories after restoring
+                // any file snapshot for this category.
+                if error is CancellationError {
+                    await reloadStores(for: wanted)
+                    throw error
                 }
                 // §8.3: a failed category does not abort the ones already done.
                 continue
@@ -287,13 +302,15 @@ actor BackupImporter {
     /// Expand the ZIP. Uses the same NSFileCoordinator trick as the exporter in
     /// reverse; the archive nests everything under `psychebak-<uuid>/`, so the
     /// real root is that single child directory.
-    private func unpack(_ packageURL: URL, to work: URL) throws -> URL {
+    private func unpack(_ packageURL: URL, to work: URL,
+                        cancellation: BackupExtractionCancellation? = nil) throws -> URL {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         let dest = work.appendingPathComponent("unpacked", isDirectory: true)
 
         do {
-            try BackupZipExtractor.extract(packageURL, to: dest)
+            try BackupZipExtractor.extract(packageURL, to: dest, cancellation: cancellation)
         } catch {
+            if error is CancellationError { throw error }
             throw ImportError.unreadablePackage(error.localizedDescription)
         }
 
@@ -321,6 +338,7 @@ actor BackupImporter {
             }
         }
         for url in members {
+            try Task.checkCancellation()
             let rel = String(url.path.dropFirst(root.path.count + 1))
             let plain = url.deletingPathExtension()
             let isSecrets = plain.lastPathComponent == "secrets.json"
@@ -397,16 +415,19 @@ actor BackupImporter {
     ///
     /// Runs BEFORE any write, so a truncated or tampered package is rejected
     /// while the device is still untouched.
-    private func verifyIntegrity(manifest: BackupManifest, root: URL) -> (Int, [String]) {
+    private func verifyIntegrity(manifest: BackupManifest, root: URL) throws -> (Int, [String]) {
         var checked = 0
         var failed: [String] = []
         for (rel, expected) in manifest.integrity {
+            try Task.checkCancellation()
             let url = root.appendingPathComponent(rel)
             guard fm.fileExists(atPath: url.path) else {
                 failed.append(rel)
                 continue
             }
-            guard let actual = try? BackupBlobStore.sha256OfFile(at: url) else {
+            let actual = try? BackupBlobStore.sha256OfFile(at: url)
+            try Task.checkCancellation()
+            guard let actual else {
                 failed.append(rel)
                 continue
             }
@@ -434,8 +455,8 @@ actor BackupImporter {
     }
 
     private func orderedCategories(_ wanted: Set<BackupCategory>) -> [BackupCategory] {
-        // Deterministic order; chats early so its (larger) work fails fast if
-        // it is going to fail at all.
+        // Providers precede Bots and chats so their model references can
+        // resolve immediately, including on devices that have not fetched a catalog.
         // Environment variables come AFTER providers on purpose: providers is
         // where secrets.json is applied, and that is what puts env-var values
         // into the Keychain. Running it first would create every entry with an
@@ -448,8 +469,8 @@ actor BackupImporter {
         // with `.chats` and only keep their Bot link when the Bot row already
         // exists. Bot rows and files are small, so this costs the chats
         // fail-fast property nothing worth keeping.
-        let order: [BackupCategory] = [.bots, .chats, .sharedFiles, .skills, .memory,
-                                       .providers, .environmentVariables,
+        let order: [BackupCategory] = [.providers, .bots, .chats, .sharedFiles, .skills, .memory,
+                                       .environmentVariables,
                                        .mcpServers, .voiceCorrections]
         return order.filter { wanted.contains($0) }
     }

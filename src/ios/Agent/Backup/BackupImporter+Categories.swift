@@ -18,22 +18,158 @@ struct BackupRollbackSnapshot {
     var files: [(live: URL, saved: URL)] = []
 }
 
+/// Reads one JSONL record at a time. Only the current record and a fixed-size
+/// read buffer are retained, even when an older package has a single huge shard.
+final class BackupJSONLReader<Payload: Codable> {
+    private let files: [URL]
+    private let decoder: JSONDecoder
+    private let enveloped: Bool
+    private var fileIndex = 0
+    private var handle: FileHandle?
+    private var chunk = Data()
+    private var offset = 0
+    private var line = Data()
+    private(set) var unreadable = 0
+
+    init(files: [URL], preciseDates: Bool = false, enveloped: Bool = true) {
+        self.files = files
+        self.enveloped = enveloped
+        decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = preciseDates ? .secondsSince1970 : .iso8601
+    }
+
+    convenience init(directory: URL, base: String, preciseDates: Bool = false) {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { $0 == "\(base).jsonl" || ($0.hasPrefix("\(base)-") && $0.hasSuffix(".jsonl")) }
+            .sorted()
+        self.init(files: names.map { directory.appendingPathComponent($0) }, preciseDates: preciseDates)
+    }
+
+    deinit { try? handle?.close() }
+
+    func next() throws -> Payload? {
+        while true {
+            try Task.checkCancellation()
+            if offset < chunk.count {
+                if let end = chunk[offset...].firstIndex(of: 0x0A) {
+                    line.append(chunk[offset..<end])
+                    offset = end + 1
+                    if let value = decodeLine() { return value }
+                } else {
+                    line.append(chunk[offset...])
+                    offset = chunk.count
+                }
+                continue
+            }
+            if let handle {
+                if let data = try handle.read(upToCount: 64 * 1024), !data.isEmpty {
+                    chunk = data
+                    offset = 0
+                    continue
+                }
+                try handle.close()
+                self.handle = nil
+                chunk = Data()
+                offset = 0
+                if let value = decodeLine() { return value }
+            }
+            guard fileIndex < files.count else { return nil }
+            handle = try FileHandle(forReadingFrom: files[fileIndex])
+            fileIndex += 1
+        }
+    }
+
+    private func decodeLine() -> Payload? {
+        defer { line.removeAll(keepingCapacity: false) }
+        guard !line.isEmpty else { return nil }
+        do {
+            if enveloped { return try decoder.decode(BackupRecordEnvelope<Payload>.self, from: line).d }
+            return try decoder.decode(Payload.self, from: line)
+        } catch {
+            unreadable += 1
+            return nil
+        }
+    }
+}
+
+/// Room history is interleaved in arbitrary order. Spool it by room on disk so
+/// each room can be restored in one database transaction without retaining all
+/// room messages in memory. Filenames are generated locally from UUIDs.
+final class BackupRoomHistorySpool {
+    private let directory: URL
+    private let encoder = JSONEncoder()
+    private var files: [String: URL] = [:]
+    private var handles: [String: FileHandle] = [:]
+    private var recent: [String] = []
+    private(set) var counts: [String: Int] = [:]
+
+    init(parent: URL) throws {
+        directory = parent.appendingPathComponent("room-restore-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        encoder.dateEncodingStrategy = .secondsSince1970
+    }
+
+    deinit {
+        for handle in handles.values { try? handle.close() }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func append(_ message: BotRoomMessage) throws {
+        let id = message.roomId
+        let file: URL
+        if let existing = files[id] {
+            file = existing
+        } else {
+            file = directory.appendingPathComponent(UUID().uuidString + ".jsonl")
+            guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
+                throw BackupImporter.ImportError.unreadablePackage("Cannot stage room history")
+            }
+            files[id] = file
+        }
+        let handle: FileHandle
+        if let open = handles[id] {
+            handle = open
+            recent.removeAll { $0 == id }
+        } else {
+            if recent.count >= 24, let oldest = recent.first {
+                try handles.removeValue(forKey: oldest)?.close()
+                recent.removeFirst()
+            }
+            handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            handles[id] = handle
+        }
+        recent.append(id)
+        var data = try encoder.encode(BackupRecordEnvelope(t: "RoomMessage", d: message))
+        data.append(0x0A)
+        try handle.write(contentsOf: data)
+        counts[id, default: 0] += 1
+    }
+
+    func finishWriting() throws {
+        for handle in handles.values { try handle.close() }
+        handles.removeAll()
+        recent.removeAll()
+    }
+
+    func file(for roomId: String) -> URL? { files[roomId] }
+}
+
 extension BackupImporter {
 
     // MARK: - File index
 
-    func readFileIndex(at root: URL) -> [BackupFileIndexEntry] {
+    func readFileIndex(at root: URL) throws -> [BackupFileIndexEntry] {
         let url = root.appendingPathComponent("files.index.jsonl")
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        let decoder = JSONDecoder()
-        var out: [BackupFileIndexEntry] = []
-        for line in data.split(separator: 0x0A) where !line.isEmpty {
-            // §2.2 rule 3: one bad line is skipped, never fatal.
-            if let e = try? decoder.decode(BackupFileIndexEntry.self, from: Data(line)) {
-                out.append(e)
-            }
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let reader = BackupJSONLReader<BackupFileIndexEntry>(files: [url], enveloped: false)
+        var entries: [BackupFileIndexEntry] = []
+        while let entry = try reader.next() { entries.append(entry) }
+        // An incomplete file index could silently omit user files.
+        guard reader.unreadable == 0 else {
+            throw ImportError.unreadablePackage("Invalid backup file index")
         }
-        return out
+        return entries
     }
 
     // MARK: - Rollback
@@ -158,69 +294,119 @@ extension BackupImporter {
 
         // Folders first: sessions carry a folderId, and applying the folder
         // beforehand means the reference resolves immediately.
-        for env in readJSONL(dataDir, base: "folders", as: ChatFolder.self) {
+        let folders = BackupJSONLReader<ChatFolder>(directory: dataDir, base: "folders")
+        while let env = try folders.next() {
             await store.applyRemoteFolder(env)
         }
+        report.unreadable += folders.unreadable
 
         // Sessions before messages — restoreMessage requires the parent row.
-        var restoredSessionIds: [String] = []
+        var allowedSessions = Set<String>()
         var writtenSessionIds = Set<String>()
+        var pendingBindings: [String: SessionModelBinding] = [:]
+        var pendingInference: [String: SessionInferenceConfig] = [:]
+        // Read legacy references even for a chats-only restore. Only the
+        // preferences of sessions actually written are applied here.
+        let legacyConfig: ProviderConfig? = {
+            guard let data = try? Data(contentsOf: root.appendingPathComponent("data/provider_config.json"))
+            else { return nil }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try? decoder.decode(ProviderConfig.self, from: data)
+        }()
+        let modelReferences = BackupSessionModelReferences(legacyConfig?.modelEntries ?? [])
         struct SessionRecord: Codable {
             let session: ChatSession
             let memoryEnabled: Bool
             let modelBinding: String?
+            let sessionModelBinding: SessionModelBinding?
+            let sessionInference: SessionInferenceConfig?
+            let sessionPreferencesIncluded: Bool?
         }
-        for rec in readJSONL(dataDir, base: "sessions", as: SessionRecord.self) {
-            // The Bot profile may be restored later or on another device.
-            var session = rec.session
-            let sid = session.id
-            // An old package has no Bot linkage. Preserve the local owner if
-            // a newer legacy record updates an already-owned session.
-            if session.botId == nil, let local = await store.getSession(sid), local.botId != nil {
-                session.botId = local.botId
-                session.source = local.source
-                session.segmentIndex = local.segmentIndex
-                session.isArchivedSegment = local.isArchivedSegment
-            }
-            if let botId = session.botId, !BotDirectoryLayout.isValidBotId(botId) {
-                report.unreadable += 1
-                continue
-            }
-            if session.source == "room" {
-                guard let bot = session.botId,
-                      let roomId = BotRoom.roomId(sessionId: sid, botId: bot),
-                      rooms.created.contains(roomId) else {
+        let sessions = BackupJSONLReader<SessionRecord>(directory: dataDir, base: "sessions")
+        do {
+            while let rec = try sessions.next() {
+                // The Bot profile may be restored later or on another device.
+                var session = rec.session
+                let sid = session.id
+                // An old package has no Bot linkage. Preserve the local owner if
+                // a newer legacy record updates an already-owned session.
+                if session.botId == nil, let local = await store.getSession(sid), local.botId != nil {
+                    session.botId = local.botId
+                    session.source = local.source
+                    session.segmentIndex = local.segmentIndex
+                    session.isArchivedSegment = local.isArchivedSegment
+                }
+                if let botId = session.botId, !BotDirectoryLayout.isValidBotId(botId) {
+                    report.unreadable += 1
+                    continue
+                }
+                if session.source == "room" {
+                    guard let bot = session.botId,
+                          let roomId = BotRoom.roomId(sessionId: sid, botId: bot),
+                          rooms.created.contains(roomId) else {
+                        report.skipped += 1
+                        continue
+                    }
+                }
+                // Refuse rather than silently skip: a running agent loop owns its
+                // message list, and writing under it would scramble sort_order.
+                if await store.isSessionRunning(sid) {
                     report.skipped += 1
                     continue
                 }
+                await store.clearRestoreTombstone(sessionId: sid)
+                let outcome = await store.restoreSession(session,
+                                                         memoryEnabled: rec.memoryEnabled,
+                                                         modelBinding: rec.modelBinding)
+                switch outcome {
+                case .inserted, .updated:
+                    if case .inserted = outcome { report.imported += 1 } else { report.updated += 1 }
+                    allowedSessions.insert(sid)
+                    writtenSessionIds.insert(sid)
+                    let legacyBinding: SessionModelBinding? = {
+                        guard rec.sessionPreferencesIncluded != true,
+                              legacyConfig?.sessionBindings[sid] == nil,
+                              !session.modelId.isEmpty else { return nil }
+                        return SessionModelBinding(sessionId: sid,
+                            primarySource: modelReferences.legacySource(session.modelId),
+                            subModelSource: nil, inheritsPrimary: false)
+                    }()
+                    let oldBinding = rec.sessionPreferencesIncluded == true ? nil : legacyConfig?.sessionBindings[sid]
+                    if let binding = rec.sessionModelBinding ?? oldBinding ?? legacyBinding,
+                       binding.sessionId == sid {
+                        var restored = modelReferences.normalized(binding)
+                        // Legacy backups did not distinguish inherited choices from
+                        // explicit ones. Keep the recorded choice until inheritance
+                        // is selected again, even when the provider is offline.
+                        if restored.inheritsPrimary == nil { restored.inheritsPrimary = false }
+                        pendingBindings[sid] = restored
+                    }
+                    let oldInference = rec.sessionPreferencesIncluded == true ? nil : legacyConfig?.sessionInferenceConfigs[sid]
+                    if let inference = rec.sessionInference ?? oldInference {
+                        pendingInference[sid] = inference
+                    }
+                    if pendingBindings.count + pendingInference.count >= 64 {
+                        report.unavailableModels += await Self.restoreSessionPreferences(bindings: pendingBindings, inference: pendingInference)
+                        pendingBindings.removeAll(keepingCapacity: true)
+                        pendingInference.removeAll(keepingCapacity: true)
+                    }
+                    await store.markDirty(recordType: "Session", recordId: sid)
+                case .skippedLocalNewer:
+                    report.skipped += 1
+                    allowedSessions.insert(sid)
+                case .skippedNoParent: report.skipped += 1
+                }
             }
-            // Refuse rather than silently skip: a running agent loop owns its
-            // message list, and writing under it would scramble sort_order.
-            if await store.isSessionRunning(sid) {
-                report.skipped += 1
-                continue
-            }
-            await store.clearRestoreTombstone(sessionId: sid)
-            let outcome = await store.restoreSession(session,
-                                                     memoryEnabled: rec.memoryEnabled,
-                                                     modelBinding: rec.modelBinding)
-            switch outcome {
-            case .inserted:
-                report.imported += 1
-                restoredSessionIds.append(sid)
-                writtenSessionIds.insert(sid)
-            case .updated:
-                report.updated += 1
-                restoredSessionIds.append(sid)
-                writtenSessionIds.insert(sid)
-            case .skippedLocalNewer: report.skipped += 1; restoredSessionIds.append(sid)
-            case .skippedNoParent: report.skipped += 1
-            }
+        } catch {
+            _ = await Self.restoreSessionPreferences(bindings: pendingBindings, inference: pendingInference)
+            throw error
         }
+        report.unreadable += sessions.unreadable
+        report.unavailableModels += await Self.restoreSessionPreferences(bindings: pendingBindings, inference: pendingInference)
 
-        var restoredMessageIds: [String] = []
-        let allowedSessions = Set(restoredSessionIds)
-        for msg in readJSONL(dataDir, base: "messages", as: RawMessage.self) {
+        let messages = BackupJSONLReader<RawMessage>(directory: dataDir, base: "messages")
+        while let msg = try messages.next() {
             guard allowedSessions.contains(msg.sessionId) else { report.skipped += 1; continue }
             guard let partsJson = encodeParts(msg.parts) else {
                 report.unreadable += 1
@@ -241,13 +427,19 @@ extension BackupImporter {
                 errorInfo: msg.errorInfo,
                 reasoningEchoJSON: msg.reasoningEchoJSON)
             switch outcome {
-            case .inserted: report.imported += 1; restoredMessageIds.append(msg.id)
-            case .updated: report.updated += 1; restoredMessageIds.append(msg.id)
+            case .inserted:
+                report.imported += 1
+                await store.markDirty(recordType: "Message", recordId: msg.id)
+            case .updated:
+                report.updated += 1
+                await store.markDirty(recordType: "Message", recordId: msg.id)
             case .skippedLocalNewer, .skippedNoParent: report.skipped += 1
             }
         }
 
-        for marker in readJSONL(dataDir, base: "compact_markers", as: CompactMarker.self) {
+        report.unreadable += messages.unreadable
+        let markers = BackupJSONLReader<CompactMarker>(directory: dataDir, base: "compact_markers")
+        while let marker = try markers.next() {
             guard allowedSessions.contains(marker.sessionId) else { report.skipped += 1; continue }
             switch await store.restoreCompactMarker(marker) {
             case .inserted: report.imported += 1
@@ -255,6 +447,8 @@ extension BackupImporter {
             case .skippedLocalNewer, .skippedNoParent: report.skipped += 1
             }
         }
+
+        report.unreadable += markers.unreadable
 
         // Session file trees: rebuild <sid>/ wholesale (§8.3).
         let files = try restoreFileTree(
@@ -273,25 +467,62 @@ extension BackupImporter {
         report.bytesWritten += files.bytes
         report.missingBlobs += files.missingBlobs
 
-        // §8.3: restored rows go through NORMAL dirty marking so the local sync
-        // engine re-uploads them under this device's identity. They carry no
-        // inbound sync state, and nothing here writes sync_pushed_records.
-        for sid in restoredSessionIds {
-            await store.markDirty(recordType: "Session", recordId: sid)
-        }
-        // restoreMessage writes the row directly (no append path), so it has
-        // no internal dirty marking; without this loop restored messages were
-        // never re-uploaded and peers never saw them. Markers already mark
-        // themselves inside insertCompactMarker.
-        for mid in restoredMessageIds {
-            await store.markDirty(recordType: "Message", recordId: mid)
-        }
         // Old packages may contain chats without a Bot category. Migrate only
         // rows actually written by this import, after restoring their files.
         if !writtenSessionIds.isEmpty {
             await BotStore.shared.migrateLegacyOrphanSessions(only: writtenSessionIds)
         }
         return report
+    }
+
+    /// Keep local explicit choices when merging an older backup. An inherited
+    /// local choice may be replaced by an explicit choice from the package.
+    /// References remain intact even if the provider has not been restored or
+    /// authenticated yet, and always include the provider identity.
+    @MainActor
+    private static func restoreSessionPreferences(bindings: [String: SessionModelBinding],
+                                                  inference: [String: SessionInferenceConfig]) -> Int {
+        guard !bindings.isEmpty || !inference.isEmpty else { return 0 }
+        let store = ProviderConfigStore.shared
+        var config = store.config
+        var changed = false
+        for (id, incoming) in bindings {
+            if var local = config.sessionBindings[id] {
+                var updated = false
+                if local.inheritsPrimary == true, incoming.inheritsPrimary != true {
+                    local.primarySource = incoming.primarySource
+                    local.inheritsPrimary = incoming.inheritsPrimary
+                    updated = true
+                }
+                if local.subModelSource == nil, let sub = incoming.subModelSource {
+                    local.subModelSource = sub
+                    updated = true
+                }
+                if updated { config.sessionBindings[id] = local; changed = true }
+            } else {
+                config.sessionBindings[id] = incoming
+                changed = true
+            }
+        }
+        for (id, incoming) in inference {
+            if let local = config.sessionInferenceConfigs[id] {
+                guard local.inheritsThinkingLevel == true, incoming.inheritsThinkingLevel != true else { continue }
+            }
+            config.sessionInferenceConfigs[id] = incoming
+            changed = true
+        }
+        if changed {
+            store.config = config
+            store.save()
+        }
+        return bindings.keys.filter { id in
+            guard let binding = config.sessionBindings[id] else { return false }
+            if binding.inheritsPrimary != true,
+               case .failure = store.checkedEntry(store.entry(for: binding.primarySource.preferredReference)) { return true }
+            if let sub = binding.subModelSource,
+               case .failure = store.checkedEntry(store.entry(for: sub.preferredReference)) { return true }
+            return false
+        }.count
     }
 
     /// Restore a room only after its bots exist. A colliding room remains
@@ -301,14 +532,22 @@ extension BackupImporter {
         -> (created: Set<String>, imported: Int, skipped: Int, unreadable: Int,
             files: Int, bytes: Int64, missing: Int) {
         let dataDir = root.appendingPathComponent("data", isDirectory: true)
-        let rooms = readJSONL(dataDir, base: "rooms", as: BotRoom.self, preciseDates: true)
-        let messages = Dictionary(grouping: readJSONL(dataDir, base: "room_messages", as: BotRoomMessage.self,
-                                                       preciseDates: true),
-                                  by: \.roomId)
+        let rooms = BackupJSONLReader<BotRoom>(directory: dataDir, base: "rooms", preciseDates: true)
+        let messages = BackupJSONLReader<BotRoomMessage>(directory: dataDir, base: "room_messages", preciseDates: true)
+        let spool = try BackupRoomHistorySpool(parent: root)
+        var invalidMessages = 0
+        while let message = try messages.next() {
+            guard BackupRoomArchive.validRoomId(message.roomId), !message.id.isEmpty else {
+                invalidMessages += 1
+                continue
+            }
+            try spool.append(message)
+        }
+        try spool.finishWriting()
         let store = ChatStore.shared
         let fm = FileManager.default
         var created = Set<String>()
-        var imported = 0, skipped = 0, unreadable = 0, files = 0, missing = 0
+        var imported = 0, skipped = 0, unreadable = messages.unreadable + invalidMessages, files = 0, missing = 0
         var bytes: Int64 = 0
         var index: [String: BackupFileIndexEntry] = [:]
         for entry in fileIndex where entry.category == BackupCategory.chats.rawValue
@@ -318,11 +557,14 @@ extension BackupImporter {
             }
             index[entry.path] = entry
         }
-        for room in rooms {
+        var visited = Set<String>()
+        while let room = try rooms.next() {
             try Task.checkCancellation()
+            visited.insert(room.id)
             guard BackupRoomArchive.validRoomId(room.id) else { unreadable += 1; continue }
             if await store.getRoom(room.id) != nil { skipped += 1; continue }
-            let history = messages[room.id] ?? []
+            let historyFile = spool.file(for: room.id)
+            let history = historyFile.map { BackupJSONLReader<BotRoomMessage>(files: [$0], preciseDates: true) }
             var ownedFiles: [URL] = []
             var seen = Set<String>()
             var roomBytes: Int64 = 0
@@ -333,7 +575,7 @@ extension BackupImporter {
                 guard dir.resolvingSymlinksInPath().standardizedFileURL.path == expectedDir else {
                     throw BackupError.writeFailed("Unsafe room attachment directory", underlying: nil)
                 }
-                for message in history {
+                while let message = try history?.next() {
                     guard message.roomId == room.id else {
                         throw BackupError.writeFailed("Invalid room history", underlying: nil)
                     }
@@ -366,16 +608,22 @@ extension BackupImporter {
                             continue
                         }
                         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                        try fm.copyItem(at: blob, to: dest)
+                        let staged = dir.appendingPathComponent(".restore-\(UUID().uuidString).tmp")
+                        defer { try? fm.removeItem(at: staged) }
+                        try copyRestoreBlob(from: blob, to: staged)
+                        try fm.moveItem(at: staged, to: dest)
                         ownedFiles.append(dest)
                         roomBytes += entry.size
                     }
                 }
-                guard await store.restoreRoom(room, messages: history, createOnly: true) else {
+                if let history, history.unreadable > 0 {
+                    throw BackupError.writeFailed("Invalid staged room history", underlying: nil)
+                }
+                guard try await store.restoreRoom(room, historyFile: historyFile) else {
                     throw BackupError.writeFailed("Could not restore room or its members", underlying: nil)
                 }
                 created.insert(room.id)
-                imported += 1 + history.count
+                imported += 1 + (spool.counts[room.id] ?? 0)
                 files += ownedFiles.count
                 bytes += roomBytes
             } catch {
@@ -385,6 +633,8 @@ extension BackupImporter {
                 logger.error("[Restore] Could not restore room \(room.id): \(error.localizedDescription)")
             }
         }
+        unreadable += rooms.unreadable
+        for (id, count) in spool.counts where !visited.contains(id) { skipped += count }
         return (created, imported, skipped, unreadable, files, bytes, missing)
     }
 
@@ -401,8 +651,20 @@ extension BackupImporter {
         let store = ChatStore.shared
         let dataDir = root.appendingPathComponent("data", isDirectory: true)
 
+        let references: BackupSessionModelReferences = {
+            guard let data = try? Data(contentsOf: root.appendingPathComponent("data/provider_config.json")) else {
+                return BackupSessionModelReferences([])
+            }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let config = try? decoder.decode(ProviderConfig.self, from: data)
+            return BackupSessionModelReferences(config?.modelEntries ?? [])
+        }()
         var restoredIds = Set<String>()
-        for rec in readJSONL(dataDir, base: "bots", as: BackupBotRecord.self) {
+        for var rec in try readJSONL(dataDir, base: "bots", as: BackupBotRecord.self) {
+            if let model = rec.modelIdOverride {
+                rec.modelIdOverride = references.legacySource(model).preferredReference
+            }
             // The id becomes a path component below; anything that could
             // escape `bots/` is refused, exactly like the live code paths.
             guard BotDirectoryLayout.isValidBotId(rec.id) else {
@@ -421,6 +683,13 @@ extension BackupImporter {
                 continue
             }
             restoredIds.insert(rec.id)
+            if let model = rec.modelIdOverride {
+                let unavailable = await MainActor.run { () -> Bool in
+                    if case .failure = ProviderConfigStore.shared.chatModel(sessionId: nil, botModelId: model) { return true }
+                    return false
+                }
+                if unavailable { report.unavailableModels += 1 }
+            }
         }
 
         // Only Bots that actually won above get their files rewritten: a Bot
@@ -495,7 +764,7 @@ extension BackupImporter {
             let isEnabled: Bool, installedAt: Date, updatedAt: Date, body: String
             let sourceURL: String?
         }
-        for rec in readJSONL(dataDir, base: "skills", as: SkillRecord.self) {
+        for rec in try readJSONL(dataDir, base: "skills", as: SkillRecord.self) {
             // importSkillFromSync preserves the id and applies its own LWW,
             // which is exactly Merge semantics; it also skips markDirty, so the
             // rescan below stages the changes instead.
@@ -623,7 +892,14 @@ extension BackupImporter {
         let config = try await MainActor.run {
             try BackupSecretsImporter.providerConfig(from: root, publicConfig: publicConfig)
         }
-        let merged = config
+        // Restore an archive only once per provider and composite model key.
+        // Different providers may legitimately use the same wire model name.
+        var unique = config
+        var instanceIds = Set<String>()
+        unique.instances.removeAll { !instanceIds.insert($0.id).inserted }
+        var modelIds = Set<String>()
+        unique.modelEntries.removeAll { !modelIds.insert($0.id).inserted }
+        let merged = unique
 
         let before = await MainActor.run { ProviderConfigStore.shared.config.instances.count }
         if #available(iOS 17.0, *) {
@@ -631,6 +907,10 @@ extension BackupImporter {
         } else {
             await MainActor.run { Self.mergeProviderConfigFallback(merged) }
         }
+        // A provider can already exist locally without having fetched its model
+        // list. Preserve its backed-up catalog rows so restored chats and Bots
+        // can resolve their exact provider/model references immediately.
+        await MainActor.run { Self.restoreMissingModelEntries(merged.modelEntries) }
         let after = await MainActor.run { ProviderConfigStore.shared.config.instances.count }
 
         // Report what the merge actually did, not the package's instance count:
@@ -658,7 +938,7 @@ extension BackupImporter {
         //
         // Absent in packages written by older builds — that is not an error,
         // the file simply isn't there and `readJSONL` returns [].
-        let rules = readJSONL(root.appendingPathComponent("data", isDirectory: true),
+        let rules = try readJSONL(root.appendingPathComponent("data", isDirectory: true),
                               base: "thinking_rules", as: BackupThinkingRuleRecord.self)
         if !rules.isEmpty {
             let outcome = await Self.importThinkingRules(rules)
@@ -666,7 +946,7 @@ extension BackupImporter {
             report.skipped += outcome.skipped
         }
 
-        let agents = readJSONL(root.appendingPathComponent("data", isDirectory: true),
+        let agents = try readJSONL(root.appendingPathComponent("data", isDirectory: true),
                                base: "sub_agents", as: BackupSubAgentRecord.self)
         if !agents.isEmpty {
             let outcome = await Self.importSubAgents(agents)
@@ -797,6 +1077,25 @@ extension BackupImporter {
     /// model-entry overlay or tombstone reconciliation — those matter for
     /// device-to-device convergence, not for "put my backup back" — but it
     /// must never delete, which is the property that was broken.
+    @MainActor
+    private static func restoreMissingModelEntries(_ entries: [ModelEntry]) {
+        let store = ProviderConfigStore.shared
+        var config = store.config
+        let instances = Set(config.instances.map(\.id))
+        var existing = Set(config.modelEntries.map(\.id))
+        var changed = false
+        for entry in entries where instances.contains(entry.providerInstanceId) {
+            if existing.insert(entry.id).inserted {
+                config.modelEntries.append(entry)
+                changed = true
+            }
+        }
+        if changed {
+            store.config = config
+            store.save()
+        }
+    }
+
     @MainActor
     static func mergeProviderConfigFallback(_ remote: ProviderConfig) {
         let store = ProviderConfigStore.shared
@@ -996,13 +1295,21 @@ extension BackupImporter {
             let backgroundRank: Int?, lastSeen: Double, source: String
         }
 
-        // NOTE: the DB exposes only aggregate upserts (they BUMP frequency
-        // rather than setting it), so counters are not restored verbatim —
-        // a restored dictionary keeps its terms but its frequencies re-converge
-        // through use. Faithful counter restore needs a set-exact API; recorded
-        // as a known limitation rather than silently pretending otherwise.
-        for rec in readJSONL(dataDir, base: "voice_correction", as: ConfusionRecord.self)
+        // The database upserts increment counters. Preserve existing local
+        // rows and skip duplicate keys when the same package is restored again.
+        struct ConfusionKey: Hashable { let phonetic: String; let term: String; let locale: String }
+        struct VocabularyKey: Hashable { let term: String; let locale: String }
+        let confusion = await db.allConfusion(orderBy: "lastSeen", locale: nil, limit: Int(Int32.max))
+        let vocabulary = await db.allVocabulary(orderBy: "lastSeen", limit: Int(Int32.max))
+        var confusionKeys = Set(confusion.map { ConfusionKey(phonetic: $0.phoneticKey, term: $0.correctedTerm, locale: $0.locale) })
+        var vocabularyKeys = Set(vocabulary.map { VocabularyKey(term: $0.term, locale: $0.locale) })
+        for rec in try readJSONL(dataDir, base: "voice_correction", as: ConfusionRecord.self)
         where !rec.correctedTerm.isEmpty {
+            try Task.checkCancellation()
+            guard confusionKeys.insert(ConfusionKey(phonetic: rec.phoneticKey, term: rec.correctedTerm, locale: rec.locale)).inserted else {
+                report.skipped += 1
+                continue
+            }
             await db.upsertConfusion(
                 phoneticKey: rec.phoneticKey,
                 originalVariant: rec.variants.first ?? rec.correctedTerm,
@@ -1010,12 +1317,17 @@ extension BackupImporter {
                 contextSample: nil, asrProvider: "restore", source: rec.source)
             report.imported += 1
         }
-        for rec in readJSONL(dataDir, base: "voice_correction", as: VocabularyRecord.self)
+        for rec in try readJSONL(dataDir, base: "voice_correction", as: VocabularyRecord.self)
         where !rec.term.isEmpty {
+            try Task.checkCancellation()
+            guard vocabularyKeys.insert(VocabularyKey(term: rec.term, locale: rec.locale)).inserted else {
+                report.skipped += 1
+                continue
+            }
             await db.upsertVocabulary(
                 term: rec.term, phoneticKey: rec.phoneticKey, locale: rec.locale,
-                posTag: rec.posTag, backgroundRank: rec.backgroundRank,
-                occurrences: max(rec.frequency, 1),
+                posTag: rec.posTag, backgroundRank: rec.backgroundRank.map { Int(Int32(clamping: $0)) },
+                occurrences: min(max(rec.frequency, 1), Int(Int32.max)),
                 day: Self.dayKey(from: rec.lastSeen))
             report.imported += 1
         }
@@ -1109,6 +1421,7 @@ extension BackupImporter {
         var preserved = 0
 
         for entry in fileIndex where entry.category == category.rawValue {
+            try Task.checkCancellation()
             // §3.4 tombstones carry no content by design — counted, not written.
             if entry.skipped != nil { continue }
             guard let dest = destinationFor(entry.path) else { continue }
@@ -1169,12 +1482,14 @@ extension BackupImporter {
                 let staged = dest.deletingLastPathComponent()
                     .appendingPathComponent(".restore-\(UUID().uuidString).tmp")
                 defer { try? fm.removeItem(at: staged) }
-                try fm.copyItem(at: blob, to: staged)
+                try copyRestoreBlob(from: blob, to: staged)
                 try fm.moveItem(at: staged, to: dest)
                 written += 1
                 bytes += entry.size
             } catch {
-                logger.warning("[Restore] write failed \(entry.path): \(error.localizedDescription)")
+                if error is CancellationError { throw error }
+                if fm.fileExists(atPath: dest.path) { preserved += 1; continue }
+                throw BackupError.writeFailed("Could not restore \(entry.path)", underlying: error)
             }
         }
         if rejectedPaths > 0 {
@@ -1186,27 +1501,29 @@ extension BackupImporter {
         return (written, bytes, missingBlobs, preserved)
     }
 
+    /// Copy in bounded chunks so cancellation can interrupt a large attachment.
+    private func copyRestoreBlob(from source: URL, to destination: URL) throws {
+        let fm = FileManager.default
+        guard fm.createFile(atPath: destination.path, contents: nil) else {
+            throw BackupError.writeFailed("Could not stage backup file", underlying: nil)
+        }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+        while true {
+            try Task.checkCancellation()
+            guard let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty else { break }
+            try output.write(contentsOf: chunk)
+        }
+    }
+
     /// Read every shard of a JSONL stream, unwrapping the `t`/`v`/`d` envelope.
     func readJSONL<T: Codable>(_ dir: URL, base: String, as type: T.Type,
-                               preciseDates: Bool = false) -> [T] {
-        let fm = FileManager.default
-        let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
-            .filter { $0 == "\(base).jsonl" || ($0.hasPrefix("\(base)-") && $0.hasSuffix(".jsonl")) }
-            .sorted()
-
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = preciseDates ? .secondsSince1970 : .iso8601
+                               preciseDates: Bool = false) throws -> [T] {
+        let reader = BackupJSONLReader<T>(directory: dir, base: base, preciseDates: preciseDates)
         var out: [T] = []
-        for name in names {
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { continue }
-            for line in data.split(separator: 0x0A) where !line.isEmpty {
-                // Per-line tolerance (§2.2 rule 3): a record this build cannot
-                // parse is skipped, and the rest of the file still imports.
-                if let env = try? decoder.decode(BackupRecordEnvelope<T>.self, from: Data(line)) {
-                    out.append(env.d)
-                }
-            }
-        }
+        while let record = try reader.next() { out.append(record) }
         return out
     }
 

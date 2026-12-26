@@ -323,6 +323,11 @@ struct HomeInboxView: View {
     // MARK: - Navigation
 
     private func open(_ item: HomeInboxItem) {
+        if let id = item.questionID, let ask = userAskCenter.asks[id], ask.state == .pending {
+            let roomID: String?
+            if case .room(let room) = item.target { roomID = room } else { roomID = nil }
+            PsycheQuestionFocus.shared.open(ask, roomID: roomID)
+        }
         switch item.target {
         case .bot(let botId):
             guard !botId.isEmpty else { return }

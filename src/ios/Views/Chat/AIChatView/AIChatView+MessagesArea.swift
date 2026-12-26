@@ -93,6 +93,9 @@ extension AIChatView {
                     // keyboard, and never competes with the pinned top
                     // banner stack. Empty when nothing is pending.
                     VStack(spacing: 0) {
+                        if let sid = vm.sessionId, !isChatSearchActive {
+                            PsychePendingQuestions(sessions: [sid]) { dismissChatKeyboard() }
+                        }
                         BotApprovalBannerHost(sessionId: vm.sessionId)
                         composerStack
                     }
@@ -111,12 +114,15 @@ extension AIChatView {
                 onRetryMessage: { id in
                     Task { if await vm.retryFromMessage(id) { vm.forceScrollToBottom.send() } }
                 },
-                // [T-ios-assistant-header-open-soul] Routed through the same
-                // handler every `psyche://` link in the transcript uses, so the
-                // identity row and an agent-authored
-                // `[Soul](psyche://settings/soul)` link land identically —
-                // no second navigation path to keep in sync.
+                // The avatar belongs to the active Bot when one is present.
+                // Use the same editor as the chat title for that Bot.
                 onOpenSoulSettings: {
+                    if let bot = vm.activeBotProfile {
+                        guard !isReadOnly else { return }
+                        dismissChatKeyboard()
+                        editingChatBot = BotStore.shared.bot(id: bot.id) ?? bot
+                        return
+                    }
                     guard let url = URL(string: "psyche://settings/soul") else { return }
                     _ = handlePsycheURLTap(url)
                 },
